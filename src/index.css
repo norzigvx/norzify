@@ -1368,3 +1368,18 @@ html[data-3d-tilt='true'][data-theme^='white-'] .mono-surface[data-t3d-active='t
     transparent 72%
   );
 }
+
+/* ==================== PERMANENTLY DISABLE HORIZONTAL SCROLLBARS ==================== */
+html,
+body,
+#root,
+main,
+.overflow-y-auto,
+.overflow-y-scroll {
+  overflow-x: hidden !important;
+}
+
+::-webkit-scrollbar:horizontal {
+  display: none !important;
+  height: 0 !important;
+}

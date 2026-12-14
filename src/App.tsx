@@ -196,44 +196,62 @@ export const App: React.FC = () => {
     settings.enable3dTilt
   ]);
 
-  // Global zero-lag 3D Tilt + 1px cursor-lit border engine for all buttons, panels & track rows
+  // Global zero-lag 3D Tilt + 1px cursor-lit border engine for all panels, buttons & track rows
+  // Tracks parent panel and child button/row independently so hovering a button inside a panel NEVER resets the panel's 3D tilt!
   useEffect(() => {
     const enabled = settings.enable3dTilt ?? true;
     if (!enabled) return;
 
-    let activeEl: HTMLElement | null = null;
-    let activeBaseRect: DOMRect | null = null;
+    let activePanelEl: HTMLElement | null = null;
+    let activePanelRect: DOMRect | null = null;
+    let activeItemEl: HTMLElement | null = null;
+    let activeItemRect: DOMRect | null = null;
 
-    const TILT_SELECTOR =
-      'button:not([data-no-3d="true"]), [data-track-row="true"], [data-tilt-panel="true"]:not([data-no-3d="true"]), .mono-surface:not([data-no-3d="true"]):not([data-tilt-card="true"]):not(input):not(textarea)';
+    const PANEL_SELECTOR =
+      '[data-tilt-panel="true"]:not([data-no-3d="true"]), .mono-surface:not([data-no-3d="true"]):not([data-tilt-card="true"]):not(button):not(input):not(textarea)';
+    const ITEM_SELECTOR = 'button:not([data-no-3d="true"]), [data-track-row="true"]';
 
-    const clearActive = () => {
-      if (activeEl) {
-        activeEl.removeAttribute('data-t3d-active');
-        activeEl.removeAttribute('data-t3d-static');
-        activeEl.style.removeProperty('--t3d-x');
-        activeEl.style.removeProperty('--t3d-y');
-        activeEl.style.removeProperty('--t3d-rx');
-        activeEl.style.removeProperty('--t3d-ry');
-        activeEl = null;
-        activeBaseRect = null;
-      }
+    const clearEl = (el: HTMLElement | null) => {
+      if (!el) return;
+      el.removeAttribute('data-t3d-active');
+      el.removeAttribute('data-t3d-static');
+      el.style.removeProperty('--t3d-x');
+      el.style.removeProperty('--t3d-y');
+      el.style.removeProperty('--t3d-rx');
+      el.style.removeProperty('--t3d-ry');
+    };
+
+    const clearPanel = () => {
+      clearEl(activePanelEl);
+      activePanelEl = null;
+      activePanelRect = null;
+    };
+
+    const clearItem = () => {
+      clearEl(activeItemEl);
+      activeItemEl = null;
+      activeItemRect = null;
+    };
+
+    const clearAll = () => {
+      clearItem();
+      clearPanel();
     };
 
     const isInsideRect = (x: number, y: number, r: DOMRect, pad = 2) =>
       x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
 
-    const applyTilt = (el: HTMLElement, rect: DOMRect, clientX: number, clientY: number) => {
+    const applyTilt = (el: HTMLElement, rect: DOMRect, clientX: number, clientY: number, kind: 'panel' | 'item') => {
       const px = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
       const py = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
-      const isRow = el.hasAttribute('data-track-row');
-      const isPanel = el.classList.contains('mono-surface') || el.hasAttribute('data-tilt-panel');
       let maxX = 6.5;
       let maxY = 7.5;
-      if (isRow) {
-        maxX = 1.6;
-        maxY = 1.2;
-      } else if (isPanel) {
+      if (kind === 'item') {
+        if (el.hasAttribute('data-track-row')) {
+          maxX = 1.6;
+          maxY = 1.2;
+        }
+      } else {
         if (rect.width > 580 || rect.height > 360) {
           maxX = 1.8;
           maxY = 1.8;
@@ -258,73 +276,93 @@ export const App: React.FC = () => {
     const onPointerMove = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) {
-        clearActive();
+        clearAll();
         return;
       }
 
-      const candidate = target.closest(TILT_SELECTOR) as HTMLElement | null;
-      const validCandidate =
-        candidate &&
-        !candidate.closest('[data-no-3d="true"]') &&
-        !(
-          (candidate.classList.contains('mono-surface') || candidate.hasAttribute('data-tilt-panel')) &&
-          candidate.closest('[data-tilt-card="true"]')
-        )
-          ? candidate
+      // 1. Update Panel layer (stays active even while hovering buttons inside it!)
+      const rawPanel = target.closest(PANEL_SELECTOR) as HTMLElement | null;
+      const validPanel =
+        rawPanel && !rawPanel.closest('[data-no-3d="true"]') && !rawPanel.closest('[data-tilt-card="true"]')
+          ? rawPanel
           : null;
 
-      // Edge-jitter prevention: if pointer is still inside the untransformed baseRect of activeEl,
-      // keep activeEl locked unless the pointer moved onto a nested child (e.g. button inside a panel).
-      if (activeEl && activeBaseRect) {
-        if (!activeEl.isConnected) {
-          clearActive();
-        } else if (validCandidate && validCandidate !== activeEl && activeEl.contains(validCandidate)) {
-          // Moving from parent panel into a nested button/row -> switch cleanly
+      if (activePanelEl && activePanelRect) {
+        if (!activePanelEl.isConnected) {
+          clearPanel();
         } else if (
-          isInsideRect(e.clientX, e.clientY, activeBaseRect, 2) &&
-          (!validCandidate || validCandidate === activeEl || validCandidate.contains(activeEl))
+          isInsideRect(e.clientX, e.clientY, activePanelRect, 2) &&
+          (!validPanel || validPanel === activePanelEl || validPanel.contains(activePanelEl))
         ) {
-          applyTilt(activeEl, activeBaseRect, e.clientX, e.clientY);
+          applyTilt(activePanelEl, activePanelRect, e.clientX, e.clientY, 'panel');
+        } else if (validPanel && validPanel !== activePanelEl) {
+          clearPanel();
+          const rect = validPanel.getBoundingClientRect();
+          if (rect.width >= 22 && rect.height >= 20) {
+            if (window.getComputedStyle(validPanel).position === 'static') {
+              validPanel.setAttribute('data-t3d-static', 'true');
+            }
+            activePanelEl = validPanel;
+            activePanelRect = rect;
+            applyTilt(activePanelEl, activePanelRect, e.clientX, e.clientY, 'panel');
+          }
+        } else {
+          clearPanel();
+        }
+      } else if (validPanel) {
+        const rect = validPanel.getBoundingClientRect();
+        if (rect.width >= 22 && rect.height >= 20) {
+          if (window.getComputedStyle(validPanel).position === 'static') {
+            validPanel.setAttribute('data-t3d-static', 'true');
+          }
+          activePanelEl = validPanel;
+          activePanelRect = rect;
+          applyTilt(activePanelEl, activePanelRect, e.clientX, e.clientY, 'panel');
+        }
+      }
+
+      // 2. Update Button / Track Row layer independently
+      const rawItem = target.closest(ITEM_SELECTOR) as HTMLElement | null;
+      const validItem = rawItem && !rawItem.closest('[data-no-3d="true"]') ? rawItem : null;
+
+      if (activeItemEl && activeItemRect) {
+        if (!activeItemEl.isConnected) {
+          clearItem();
+        } else if (
+          isInsideRect(e.clientX, e.clientY, activeItemRect, 2) &&
+          (!validItem || validItem === activeItemEl || validItem.contains(activeItemEl))
+        ) {
+          applyTilt(activeItemEl, activeItemRect, e.clientX, e.clientY, 'item');
           return;
+        } else {
+          clearItem();
         }
       }
 
-      if (!validCandidate) {
-        clearActive();
-        return;
-      }
-
-      if (activeEl !== validCandidate) {
-        clearActive();
-        // Measure untransformed rect BEFORE applying any 3D rotation
-        const baseRect = validCandidate.getBoundingClientRect();
-        if (baseRect.width < 22 || baseRect.height < 20) {
-          return;
+      if (validItem && validItem !== activeItemEl) {
+        const rect = validItem.getBoundingClientRect();
+        if (rect.width >= 22 && rect.height >= 20) {
+          if (window.getComputedStyle(validItem).position === 'static') {
+            validItem.setAttribute('data-t3d-static', 'true');
+          }
+          activeItemEl = validItem;
+          activeItemRect = rect;
+          applyTilt(activeItemEl, activeItemRect, e.clientX, e.clientY, 'item');
         }
-        // Only mark static elements for position:relative so absolute/fixed elements NEVER teleport
-        if (window.getComputedStyle(validCandidate).position === 'static') {
-          validCandidate.setAttribute('data-t3d-static', 'true');
-        }
-        activeEl = validCandidate;
-        activeBaseRect = baseRect;
-      }
-
-      if (activeEl && activeBaseRect) {
-        applyTilt(activeEl, activeBaseRect, e.clientX, e.clientY);
       }
     };
 
     document.addEventListener('pointermove', onPointerMove, { passive: true });
-    document.addEventListener('pointerleave', clearActive, { passive: true });
-    window.addEventListener('scroll', clearActive, { passive: true, capture: true });
-    window.addEventListener('blur', clearActive);
+    document.addEventListener('pointerleave', clearAll, { passive: true });
+    window.addEventListener('scroll', clearAll, { passive: true, capture: true });
+    window.addEventListener('blur', clearAll);
 
     return () => {
-      clearActive();
+      clearAll();
       document.removeEventListener('pointermove', onPointerMove);
-      document.removeEventListener('pointerleave', clearActive);
-      window.removeEventListener('scroll', clearActive, true);
-      window.removeEventListener('blur', clearActive);
+      document.removeEventListener('pointerleave', clearAll);
+      window.removeEventListener('scroll', clearAll, true);
+      window.removeEventListener('blur', clearAll);
     };
   }, [settings.enable3dTilt]);
 
