@@ -17,7 +17,8 @@ import {
   Heart,
   Clock,
   Disc3,
-  Users
+  Users,
+  Orbit
 } from 'lucide-react';
 import {
   CloudProfile,
@@ -82,6 +83,7 @@ export const FriendProfileView: React.FC = () => {
     joinListeningRoom,
     openArtistProfile,
     openFriendProfile,
+    openUserTasteMap,
     setActiveView,
     setToast
   } = usePlayerStore();
@@ -533,6 +535,29 @@ export const FriendProfileView: React.FC = () => {
 
               {/* Friend & Room Actions */}
               <div className="flex items-center gap-2 flex-wrap shrink-0">
+                {/* Cosmic Taste Map Button (available for ANY user, left of Add/Remove Friend!) */}
+                <button
+                  type="button"
+                  onClick={() => openUserTasteMap(profile.id)}
+                  style={{
+                    background: `radial-gradient(circle at 22% 24%, ${accentColor}44 0%, rgba(10, 11, 22, 0.92) 68%)`,
+                    borderColor: `${accentColor}60`,
+                    boxShadow: `0 0 22px ${accentColor}26, inset 0 1px 0 rgba(255,255,255,0.14)`
+                  }}
+                  className="group relative overflow-hidden px-3.5 py-2 rounded-xl border text-white text-xs font-semibold flex items-center gap-1.5 hover:brightness-125 transition-all cursor-pointer"
+                  title={`Открыть карту вкуса ${profile.display_name}`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 opacity-65 bg-pattern-stars"
+                  />
+                  <Orbit
+                    className="relative z-10 w-3.5 h-3.5 transition-transform duration-500 group-hover:rotate-90"
+                    style={{ color: accentColor }}
+                  />
+                  <span className="relative z-10">Карта вкуса</span>
+                </button>
+
                 {user && profile.id !== user.id && (
                   friendship?.status === 'accepted' ? (
                     <button

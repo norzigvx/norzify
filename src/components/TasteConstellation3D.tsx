@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Play, Pause, Check, Lock, X, Music2, ArrowUpRight } from 'lucide-react';
+import { Play, Pause, Check, Lock, X, Music2, ArrowUpRight, ArrowLeft } from 'lucide-react';
 import { ArtistProfile, Track } from '../types';
 import {
   ArtistExplorationState,
@@ -11,6 +11,7 @@ import {
 } from '../services/cloudService';
 import { TiltCard3D } from './TiltCard3D';
 import { decodeProfileFrames, getAvatarFramePng } from './ProfileFrames';
+import { getNickGradientStyle } from './NickGradients';
 import { usePlayerStore } from '../store/usePlayerStore';
 
 export interface ConstellationArtist {
@@ -19,12 +20,25 @@ export interface ConstellationArtist {
   coverUrl: string | null;
 }
 
+export interface TasteMapTargetUser {
+  id: string;
+  displayName: string;
+  username: string;
+  avatarUrl: string | null;
+  badge?: string | null;
+  accentColor?: string | null;
+}
+
 interface TasteConstellation3DProps {
   artists: ConstellationArtist[];
   accentColor: string;
   onSelectArtist: (artist: string) => void;
   onOpenSelfProfile?: () => void;
   fullScreen?: boolean;
+  targetUser?: TasteMapTargetUser | null;
+  targetPlayedTracks?: Array<{ id: string; title: string; artist: string; playCount: number; coverUrl: string | null }>;
+  targetLikedTracks?: Track[];
+  onBack?: () => void;
 }
 
 interface StarNode {
@@ -51,14 +65,6 @@ interface BgStar {
   phase: number;
   speed: number;
   color: string;
-}
-
-interface DistantPlanet {
-  name: 'sun' | 'earth' | 'mars' | 'saturn' | 'neptune';
-  x: number;
-  y: number;
-  z: number;
-  radius: number;
 }
 
 interface ArtistCatalogEntry {
@@ -146,18 +152,31 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   accentColor,
   onSelectArtist,
   onOpenSelfProfile,
-  fullScreen = false
+  fullScreen = false,
+  targetUser = null,
+  targetPlayedTracks,
+  targetLikedTracks,
+  onBack
 }) => {
   const { user, stats, recentTracks, currentTrack, isPlaying, playTrack, togglePlay, setActiveView, setToast } =
     usePlayerStore();
-  const uidKey = user?.id || 'guest';
-  const { avatarFrame: selfAvatarFrame } = useMemo(() => decodeProfileFrames(user?.badge), [user?.badge]);
+  const isViewingOther = Boolean(targetUser && targetUser.id !== user?.id);
+  const effectiveUserId = targetUser?.id || user?.id || 'guest';
+  const effectiveDisplayName = targetUser?.displayName || user?.displayName || user?.username || 'Мой профиль';
+  const effectiveAvatarUrl = targetUser ? targetUser.avatarUrl : user?.avatarUrl || null;
+  const effectiveBadge = targetUser ? targetUser.badge : user?.badge;
+  const uidKey = effectiveUserId;
+
+  const { avatarFrame: selfAvatarFrame, nickGradient: targetNickGradient } = useMemo(
+    () => decodeProfileFrames(effectiveBadge),
+    [effectiveBadge]
+  );
   const selfFramePng = useMemo(() => getAvatarFramePng(selfAvatarFrame), [selfAvatarFrame]);
   const selfFrameImgRef = useRef<HTMLImageElement | null>(null);
   const onOpenSelfRef = useRef(onOpenSelfProfile);
   onOpenSelfRef.current = onOpenSelfProfile;
 
-  // Preload user's equipped avatar frame PNG for 60fps Canvas drawing on the center node
+  // Preload center user's equipped avatar frame PNG for 60fps Canvas drawing on the center node
   useEffect(() => {
     selfFrameImgRef.current = null;
     if (!selfFramePng) return;
@@ -211,6 +230,54 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     setExploration(localState);
 
     const hydrate = async () => {
+      if (isViewingOther && targetUser?.id) {
+        try {
+          const cloudState = await getCloudArtistExploration(targetUser.id);
+          if (!cancelled) setExploration(cloudState);
+        } catch {
+          if (!cancelled) setExploration({ tracksByArtist: {}, completedArtists: [], updatedAt: 0 });
+        }
+
+        const keys = new Set<string>();
+        const byArtist: Record<string, Track[]> = {};
+        const ingestOther = (tr: { id: string; title: string; artist: string; playCount?: number; coverUrl?: string | null }) => {
+          if (!tr || !tr.title) return;
+          const tKey = normalizeExplorationTrackKey(tr.title);
+          if (tr.id) keys.add(String(tr.id));
+          if (tKey) keys.add(tKey);
+          const aKey = normalizeExplorationArtistKey(tr.artist || '');
+          if (aKey) {
+            if (!byArtist[aKey]) byArtist[aKey] = [];
+            if (!byArtist[aKey].some((x) => normalizeExplorationTrackKey(x.title) === tKey)) {
+              byArtist[aKey].push({
+                id: String(tr.id),
+                title: String(tr.title),
+                artist: String(tr.artist || ''),
+                album: '',
+                duration: 0,
+                source: 'soundcloud',
+                sourceUrl: null,
+                localPath: null,
+                coverUrl: tr.coverUrl || null,
+                isOfflineReady: false,
+                isLiked: false,
+                replayGainDb: 0,
+                addedAt: Date.now(),
+                lastPlayedAt: null,
+                playCount: Number(tr.playCount) || 1
+              });
+            }
+          }
+        };
+        (targetPlayedTracks || []).forEach(ingestOther);
+        (targetLikedTracks || []).forEach(ingestOther);
+        if (!cancelled) {
+          setKnownListenedKeys(keys);
+          setKnownTracksByArtist(byArtist);
+        }
+        return;
+      }
+
       // 1. Pull cloud exploration if logged in
       if (user?.id) {
         try {
@@ -306,7 +373,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [uidKey, user?.id, stats.totalPlays, recentTracks.length]);
+  }, [uidKey, user?.id, isViewingOther, targetUser?.id, stats.totalPlays, recentTracks.length, targetPlayedTracks?.length, targetLikedTracks?.length]);
 
   // Also mark currently playing track as known listened
   useEffect(() => {
@@ -321,8 +388,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     });
   }, [currentTrack?.id, currentTrack?.title]);
 
-  // Build infinite multi-shell 3D Fibonacci constellation with User Profile at center (excluding comma/feat artists)
-  const { nodes, edges, bgStars, planets } = useMemo(() => {
+  // Build infinite multi-shell 3D Fibonacci constellation with User Profile at center (>5 plays only, excluding comma/feat artists)
+  const { nodes, edges, bgStars } = useMemo(() => {
     const mergedMap = new Map<string, ConstellationArtist>();
 
     const addArtistCandidate = (nameRaw: string, plays: number, coverUrl: string | null) => {
@@ -334,14 +401,14 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       if (!key) return;
       const prev = mergedMap.get(key);
       if (!prev) {
-        mergedMap.set(key, { artist: name, plays: Math.max(1, plays), coverUrl });
+        mergedMap.set(key, { artist: name, plays: Math.max(0, plays), coverUrl });
       } else {
         prev.plays = Math.max(prev.plays, plays);
         if (!prev.coverUrl && coverUrl) prev.coverUrl = coverUrl;
       }
     };
 
-    (artists || []).forEach((a) => addArtistCandidate(a.artist, a.plays || 1, a.coverUrl || null));
+    (artists || []).forEach((a) => addArtistCandidate(a.artist, a.plays || 0, a.coverUrl || null));
     for (const list of Object.values(knownTracksByArtist)) {
       if (!list?.length) continue;
       const first = list[0];
@@ -349,19 +416,22 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       addArtistCandidate(first.artist, totalP, first.coverUrl || null);
     }
 
-    const sortedArtists = Array.from(mergedMap.values()).sort((a, b) => (b.plays || 0) - (a.plays || 0));
+    // Strict filter: ONLY artists listened to MORE than 5 times (plays > 5)
+    const sortedArtists = Array.from(mergedMap.values())
+      .filter((a) => (a.plays || 0) > 5)
+      .sort((a, b) => (b.plays || 0) - (a.plays || 0));
     const totalPlays = Math.max(1, sortedArtists.reduce((acc, a) => acc + (a.plays || 0), 0));
     const maxPlays = Math.max(1, sortedArtists[0]?.plays || 1);
 
-    // Node 0: User's own account at the center of the Taste Galaxy!
+    // Node 0: Target/Own Account at the center of the Taste Galaxy!
     const selfNode: StarNode = {
       index: 0,
       isSelf: true,
-      artist: user?.displayName || user?.username || 'Мой профиль',
-      artistKey: '__self__',
+      artist: effectiveDisplayName,
+      artistKey: `__self_${uidKey}__`,
       plays: stats.totalPlays || 0,
       sharePct: 100,
-      coverUrl: user?.avatarUrl || null,
+      coverUrl: effectiveAvatarUrl,
       x: 0,
       y: 0,
       z: 0,
@@ -465,16 +535,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       };
     });
 
-    const distantPlanets: DistantPlanet[] = [
-      { name: 'sun', x: 390, y: -230, z: 220, radius: 34 },
-      { name: 'earth', x: -370, y: -150, z: 180, radius: 22 },
-      { name: 'mars', x: -310, y: 210, z: -190, radius: 16 },
-      { name: 'saturn', x: 340, y: 195, z: -210, radius: 24 },
-      { name: 'neptune', x: -90, y: -285, z: -310, radius: 18 }
-    ];
-
-    return { nodes: builtNodes, edges: builtEdges, bgStars: stars, planets: distantPlanets };
-  }, [artists, knownTracksByArtist, user?.avatarUrl, user?.displayName, user?.username, stats.totalPlays]);
+    return { nodes: builtNodes, edges: builtEdges, bgStars: stars };
+  }, [artists, knownTracksByArtist, effectiveAvatarUrl, effectiveDisplayName, uidKey, stats.totalPlays]);
 
   // Keep exploration status accessible inside 60fps canvas loop
   const completedArtistsSet = useMemo(() => new Set(exploration.completedArtists || []), [exploration.completedArtists]);
@@ -677,9 +739,15 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     };
   }, [activeNode, catalogMap, isTrackUnlocked, resolvedAvatars]);
 
-  // Persist real 100% completion (or clean up false completion) to cloud
+  // Persist real 100% completion (or clean up false completion) to cloud (only for own map!)
   useEffect(() => {
-    if (!activeArtistData || activeArtistData.loading || !activeArtistData.hasRemoteCatalog || activeArtistData.total < 3) {
+    if (
+      isViewingOther ||
+      !activeArtistData ||
+      activeArtistData.loading ||
+      !activeArtistData.hasRemoteCatalog ||
+      activeArtistData.total < 3
+    ) {
       return;
     }
     const artistKey = activeArtistData.node.artistKey;
@@ -731,6 +799,9 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       } else {
         playTrack(track, allTracks);
       }
+
+      // Do not overwrite another user's exploration state when viewing their Taste Map
+      if (isViewingOther) return;
 
       const tKey = normalizeExplorationTrackKey(track.title);
       const prevKeys = exploration.tracksByArtist[artistKey] || [];
@@ -808,11 +879,9 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const bgStarsRef = useRef(bgStars);
-  const planetsRef = useRef(planets);
   nodesRef.current = nodes;
   edgesRef.current = edges;
   bgStarsRef.current = bgStars;
-  planetsRef.current = planets;
 
   // Main 60fps High-DPI 3D Canvas Loop
   useEffect(() => {
@@ -933,115 +1002,6 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
           ctx.arc(p.sx, p.sy, s.size * Math.max(0.55, p.scale * 0.78), 0, Math.PI * 2);
           ctx.fillStyle = hexOrRgbToRgba(s.color, twinkle * depthA * 0.72);
           ctx.fill();
-        }
-
-        // 1b. Distant Atmospheric 3D Planets (Sun, Earth, Mars, Saturn, Neptune)
-        for (const pl of planetsRef.current) {
-          const p = project(pl.x, pl.y, pl.z, rx * 0.32, ry * 0.32, Math.min(1.2, zm * 0.85), shiftX * 0.22);
-          if (p.z > 420 || p.sx < -120 || p.sx > width + 120 || p.sy < -120 || p.sy > height + 120) continue;
-          const pr = Math.max(7, pl.radius * p.scale * 0.92);
-          ctx.save();
-          ctx.globalAlpha = Math.max(0.28, Math.min(0.82, 0.35 + p.scale * 0.48));
-
-          if (pl.name === 'sun') {
-            const corona = ctx.createRadialGradient(p.sx, p.sy, pr * 0.3, p.sx, p.sy, pr * 3.1);
-            corona.addColorStop(0, 'rgba(255, 240, 185, 0.85)');
-            corona.addColorStop(0.32, 'rgba(251, 176, 59, 0.42)');
-            corona.addColorStop(0.65, 'rgba(234, 88, 12, 0.14)');
-            corona.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = corona;
-            ctx.beginPath();
-            ctx.arc(p.sx, p.sy, pr * 3.1, 0, Math.PI * 2);
-            ctx.fill();
-
-            const body = ctx.createRadialGradient(p.sx - pr * 0.25, p.sy - pr * 0.25, 1, p.sx, p.sy, pr);
-            body.addColorStop(0, '#fffbeb');
-            body.addColorStop(0.55, '#fbbf24');
-            body.addColorStop(1, '#ea580c');
-            ctx.fillStyle = body;
-            ctx.beginPath();
-            ctx.arc(p.sx, p.sy, pr, 0, Math.PI * 2);
-            ctx.fill();
-          } else if (pl.name === 'earth') {
-            const atmo = ctx.createRadialGradient(p.sx, p.sy, pr * 0.75, p.sx, p.sy, pr * 1.65);
-            atmo.addColorStop(0, 'rgba(56, 189, 248, 0.38)');
-            atmo.addColorStop(1, 'rgba(0,0,0,0)');
-            ctx.fillStyle = atmo;
-            ctx.beginPath();
-            ctx.arc(p.sx, p.sy, pr * 1.65, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.save();
-            ctx.beginPath();
-            ctx.arc(p.sx, p.sy, pr, 0, Math.PI * 2);
-            ctx.clip();
-            const ocean = ctx.createRadialGradient(p.sx - pr * 0.35, p.sy - pr * 0.35, 1, p.sx, p.sy, pr * 1.2);
-            ocean.addColorStop(0, '#60a5fa');
-            ocean.addColorStop(0.55, '#1d4ed8');
-            ocean.addColorStop(1, '#091533');
-            ctx.fillStyle = ocean;
-            ctx.fillRect(p.sx - pr, p.sy - pr, pr * 2, pr * 2);
-            // Subtle stylized continents
-            ctx.fillStyle = 'rgba(52, 211, 153, 0.58)';
-            ctx.beginPath();
-            ctx.ellipse(p.sx - pr * 0.22, p.sy - pr * 0.12, pr * 0.42, pr * 0.26, -0.4, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.beginPath();
-            ctx.ellipse(p.sx + pr * 0.3, p.sy + pr * 0.24, pr * 0.32, pr * 0.2, 0.3, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          } else if (pl.name === 'mars') {
-            const body = ctx.createRadialGradient(p.sx - pr * 0.35, p.sy - pr * 0.3, 1, p.sx, p.sy, pr * 1.15);
-            body.addColorStop(0, '#fb923c');
-            body.addColorStop(0.5, '#c2410c');
-            body.addColorStop(1, '#2a0d06');
-            ctx.fillStyle = body;
-            ctx.beginPath();
-            ctx.arc(p.sx, p.sy, pr, 0, Math.PI * 2);
-            ctx.fill();
-          } else if (pl.name === 'saturn') {
-            // Back ring arc
-            ctx.save();
-            ctx.translate(p.sx, p.sy);
-            ctx.rotate(-0.34);
-            ctx.beginPath();
-            ctx.ellipse(0, 0, pr * 2.15, pr * 0.58, 0, Math.PI, Math.PI * 2);
-            ctx.strokeStyle = 'rgba(253, 230, 138, 0.45)';
-            ctx.lineWidth = Math.max(2, pr * 0.22);
-            ctx.stroke();
-            ctx.restore();
-
-            const body = ctx.createRadialGradient(p.sx - pr * 0.3, p.sy - pr * 0.3, 1, p.sx, p.sy, pr * 1.15);
-            body.addColorStop(0, '#fef3c7');
-            body.addColorStop(0.55, '#d97706');
-            body.addColorStop(1, '#291705');
-            ctx.fillStyle = body;
-            ctx.beginPath();
-            ctx.arc(p.sx, p.sy, pr, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Front ring arc
-            ctx.save();
-            ctx.translate(p.sx, p.sy);
-            ctx.rotate(-0.34);
-            ctx.beginPath();
-            ctx.ellipse(0, 0, pr * 2.15, pr * 0.58, 0, 0, Math.PI);
-            ctx.strokeStyle = 'rgba(253, 230, 138, 0.65)';
-            ctx.lineWidth = Math.max(2, pr * 0.22);
-            ctx.stroke();
-            ctx.restore();
-          } else {
-            // Neptune ice giant
-            const body = ctx.createRadialGradient(p.sx - pr * 0.32, p.sy - pr * 0.32, 1, p.sx, p.sy, pr * 1.18);
-            body.addColorStop(0, '#67e8f9');
-            body.addColorStop(0.5, '#2563eb');
-            body.addColorStop(1, '#081230');
-            ctx.fillStyle = body;
-            ctx.beginPath();
-            ctx.arc(p.sx, p.sy, pr, 0, Math.PI * 2);
-            ctx.fill();
-          }
-          ctx.restore();
         }
 
         // 2. Delicate 3D Equatorial Orbital Guide Rings
@@ -1314,9 +1274,29 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         className="pointer-events-none absolute inset-0"
       />
 
-      {/* Centered Clean Header (No buttons, no AI icons) */}
-      <div className="relative z-20 flex items-center justify-center px-6 pt-5 pb-1 pointer-events-none">
-        <h2 className="text-xl font-druk tracking-wide text-white text-center">Карта вкуса</h2>
+      {/* Centered Clean Header (with target user's gradient name when viewing someone else's map) */}
+      <div className="relative z-20 flex items-center justify-center px-6 pt-5 pb-1">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="absolute left-6 top-5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.12] text-xs font-medium text-zinc-200 hover:text-white transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Назад к профилю</span>
+          </button>
+        )}
+        <h2 className="text-xl font-druk tracking-wide text-white text-center pointer-events-none">
+          {isViewingOther && targetUser ? (
+            <>
+              <span>Карта вкуса (</span>
+              <span style={getNickGradientStyle(targetNickGradient)}>{targetUser.displayName}</span>
+              <span>)</span>
+            </>
+          ) : (
+            'Карта вкуса'
+          )}
+        </h2>
       </div>
 
       {/* Interactive 3D Canvas Stage + Right-Side Artist Exploration Panel */}

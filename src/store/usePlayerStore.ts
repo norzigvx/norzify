@@ -54,6 +54,7 @@ interface PlayerState {
   activeView: NavView;
   activePlaylistId: string | null;
   activeFriendId: string | null;
+  tasteMapUserId: string | null;
   sidebarWidth: number;
   sidebarCollapsed: boolean;
   isOnline: boolean;
@@ -235,6 +236,7 @@ interface PlayerState {
   runSearch: (query?: string, tab?: SearchTab) => Promise<void>;
   openArtistProfile: (artistName: string, scUserId?: number) => Promise<void>;
   openFriendProfile: (friendId: string) => void;
+  openUserTasteMap: (userId: string | null) => void;
   setPlaylistCover: (playlistId: string) => Promise<void>;
 
   addFolder: () => Promise<void>;
@@ -507,6 +509,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     activeView: 'home',
     activePlaylistId: null,
     activeFriendId: null,
+    tasteMapUserId: null,
     sidebarWidth: 256,
     sidebarCollapsed: false,
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -798,7 +801,11 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     setActiveView: async (view, playlistId = null) => {
-      set({ activeView: view, activePlaylistId: playlistId });
+      set((s) => ({
+        activeView: view,
+        activePlaylistId: playlistId,
+        tasteMapUserId: view === 'taste-map' ? null : s.tasteMapUserId
+      }));
       if (view === 'playlist' && playlistId) {
         const shared = get().sharedPlaylists.find((p) => p.id === playlistId);
         if (shared) {
@@ -1924,6 +1931,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     openFriendProfile: (friendId) => {
       if (!friendId) return;
       set({ activeFriendId: friendId, activeView: 'friend-profile' });
+    },
+
+    openUserTasteMap: (userId) => {
+      set({ tasteMapUserId: userId, activeView: 'taste-map' });
     },
 
     setPlaylistCover: async (playlistId) => {
