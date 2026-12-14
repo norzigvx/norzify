@@ -27,12 +27,15 @@ import {
   Share2,
   Lock,
   Sparkles,
-  RefreshCw
+  RefreshCw,
+  ArrowLeftRight,
+  Check
 } from 'lucide-react';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { NavView, Playlist } from '../types';
 import { SharePlaylistModal } from './Modals/SharePlaylistModal';
 import { AvatarFrameOverlay, decodeProfileFrames } from './ProfileFrames';
+import { getSavedAccounts, removeSavedAccount, SavedAccountEntry } from '../services/cloudService';
 
 export const Sidebar: React.FC = () => {
   const {
@@ -52,6 +55,7 @@ export const Sidebar: React.FC = () => {
     user,
     openPlaylistModal,
     openAuthModal,
+    switchAccount,
     setSpotifyImportModalOpen,
     setPlaylistCover,
     deletePlaylist
@@ -60,6 +64,23 @@ export const Sidebar: React.FC = () => {
   const dragging = useRef(false);
   const [plMenu, setPlMenu] = useState<{ pl: Playlist; x: number; y: number } | null>(null);
   const [shareTargetPl, setShareTargetPl] = useState<Playlist | null>(null);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccountEntry[]>(() => getSavedAccounts());
+
+  useEffect(() => {
+    const syncSaved = () => setSavedAccounts(getSavedAccounts());
+    syncSaved();
+    window.addEventListener('norzify:saved-accounts-updated', syncSaved);
+    return () => window.removeEventListener('norzify:saved-accounts-updated', syncSaved);
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!switcherOpen) return;
+    const close = () => setSwitcherOpen(false);
+    window.addEventListener('click', close);
+    return () => window.removeEventListener('click', close);
+  }, [switcherOpen]);
   const [updateInfo, setUpdateInfo] = useState<{
     available: boolean;
     latestVersion?: string;
@@ -686,57 +707,168 @@ export const Sidebar: React.FC = () => {
           </button>
         )}
 
-        <button
-          onClick={() => {
-            if (!user) {
-              openAuthModal('login');
-            } else {
-              setActiveView('profile');
-            }
-          }}
-          style={
-            user && activeView === 'profile'
-              ? {
-                  borderColor: `${user.accentColor || '#FFFFFF'}65`,
-                  boxShadow: `0 0 20px ${user.accentColor || '#FFFFFF'}25`
-                }
-              : undefined
-          }
-          className={`w-full flex items-center gap-2.5 p-2 rounded-xl border transition-all text-left ${
-            activeView === 'profile'
-              ? 'bg-white/[0.10] border-white/25'
-              : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.06]'
-          }`}
-          title={user ? 'Открыть профиль' : 'Войти или зарегистрироваться'}
-        >
-          <div className="relative shrink-0">
+        <div className="relative">
+          {/* Fast Account Switcher Popover */}
+          {switcherOpen && (
             <div
-              style={
-                user?.accentColor
-                  ? { borderColor: `${user.accentColor}90` }
-                  : undefined
-              }
-              className="w-9 h-9 rounded-full overflow-hidden bg-zinc-950 border border-white/15 flex items-center justify-center"
+              onClick={(e) => e.stopPropagation()}
+              className="absolute bottom-full left-0 right-0 mb-2 rounded-2xl bg-[#0a0a10]/96 backdrop-blur-2xl border border-white/15 shadow-[0_20px_60px_rgba(0,0,0,0.85)] p-2 z-50 space-y-1.5 min-w-[215px]"
             >
-              {user?.avatarUrl ? (
-                <img src={user.avatarUrl} alt={user.displayName} className="w-full h-full object-cover" />
-              ) : (
-                <User className="w-4 h-4 text-zinc-400" />
-              )}
-            </div>
-            {user && <AvatarFrameOverlay frameId={decodeProfileFrames(user.badge).avatarFrame} />}
-          </div>
-          {!sidebarCollapsed && (
-            <div className="min-w-0 flex-1">
-              <div className="text-xs font-semibold text-white truncate">
-                {user ? user.displayName : 'Войти в аккаунт'}
+              <div className="px-2 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                Быстрая смена аккаунта
               </div>
-              <div className="text-[10px] text-zinc-400 truncate">
-                {user ? `@${user.username}` : 'Email или Google'}
+              <div className="space-y-1 max-h-48 overflow-y-auto">
+                {savedAccounts.map((acc) => {
+                  const isCurrent = user?.id === acc.id;
+                  const isBusy = switchingId === acc.id;
+                  return (
+                    <div
+                      key={acc.id}
+                      className={`group flex items-center gap-2 p-1.5 rounded-xl border transition-all ${
+                        isCurrent
+                          ? 'bg-white/[0.10] border-white/20'
+                          : 'bg-white/[0.02] hover:bg-white/[0.08] border-transparent'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        disabled={isCurrent || Boolean(switchingId)}
+                        onClick={async () => {
+                          setSwitchingId(acc.id);
+                          try {
+                            const ok = await switchAccount(acc);
+                            if (ok) {
+                              setSwitcherOpen(false);
+                            } else {
+                              setSwitcherOpen(false);
+                              openAuthModal('login');
+                            }
+                          } finally {
+                            setSwitchingId(null);
+                          }
+                        }}
+                        className="flex items-center gap-2 flex-1 min-w-0 text-left cursor-pointer disabled:cursor-default"
+                      >
+                        <div className="w-7 h-7 rounded-full overflow-hidden bg-zinc-900 border border-white/15 shrink-0 flex items-center justify-center">
+                          {acc.avatarUrl ? (
+                            <img src={acc.avatarUrl} alt={acc.displayName} className="w-full h-full object-cover" />
+                          ) : (
+                            <User className="w-3.5 h-3.5 text-zinc-400" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-semibold text-white truncate">{acc.displayName}</div>
+                          <div className="text-[9.5px] text-zinc-400 truncate">@{acc.username}</div>
+                        </div>
+                        {isBusy ? (
+                          <RefreshCw className="w-3 h-3 text-white animate-spin shrink-0" />
+                        ) : isCurrent ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        ) : null}
+                      </button>
+                      {!isCurrent && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSavedAccounts(removeSavedAccount(acc.id));
+                          }}
+                          title="Забыть аккаунт"
+                          className="w-5 h-5 rounded-full hover:bg-white/10 text-zinc-500 hover:text-rose-400 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        >
+                          <Trash2 className="w-2.5 h-2.5" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSwitcherOpen(false);
+                  openAuthModal('login');
+                }}
+                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.13] border border-white/[0.08] text-[11px] font-semibold text-white transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Добавить аккаунт</span>
+              </button>
             </div>
           )}
-        </button>
+
+          <div
+            style={
+              user && activeView === 'profile'
+                ? {
+                    borderColor: `${user.accentColor || '#FFFFFF'}65`,
+                    boxShadow: `0 0 20px ${user.accentColor || '#FFFFFF'}25`
+                  }
+                : undefined
+            }
+            className={`w-full flex items-center gap-1.5 p-2 rounded-xl border transition-all ${
+              activeView === 'profile'
+                ? 'bg-white/[0.10] border-white/25'
+                : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.06]'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                if (!user) {
+                  openAuthModal('login');
+                } else {
+                  setActiveView('profile');
+                }
+              }}
+              className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer"
+              title={user ? 'Открыть профиль' : 'Войти или зарегистрироваться'}
+            >
+              <div className="relative shrink-0">
+                <div
+                  style={
+                    user?.accentColor
+                      ? { borderColor: `${user.accentColor}90` }
+                      : undefined
+                  }
+                  className="w-9 h-9 rounded-full overflow-hidden bg-zinc-950 border border-white/15 flex items-center justify-center"
+                >
+                  {user?.avatarUrl ? (
+                    <img src={user.avatarUrl} alt={user.displayName} className="w-full h-full object-cover" />
+                  ) : (
+                    <User className="w-4 h-4 text-zinc-400" />
+                  )}
+                </div>
+                {user && <AvatarFrameOverlay frameId={decodeProfileFrames(user.badge).avatarFrame} />}
+              </div>
+              {!sidebarCollapsed && (
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-semibold text-white truncate">
+                    {user ? user.displayName : 'Войти в аккаунт'}
+                  </div>
+                  <div className="text-[10px] text-zinc-400 truncate">
+                    {user ? `@${user.username}` : 'Email или Google'}
+                  </div>
+                </div>
+              )}
+            </button>
+
+            {!sidebarCollapsed && (user || savedAccounts.length > 0) && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setSavedAccounts(getSavedAccounts());
+                  setSwitcherOpen((v) => !v);
+                }}
+                title="Сменить или добавить аккаунт"
+                className="w-7 h-7 rounded-lg hover:bg-white/[0.12] text-zinc-400 hover:text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
 
         {isWaveActive && !sidebarCollapsed && (
           <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.08] text-[11px] text-white font-medium">

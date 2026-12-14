@@ -480,6 +480,50 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  // Sync live player state to Always-on-Top Mini-Widget & handle Mini-Widget controls
+  useEffect(() => {
+    if (!window.norzi?.sendMiniWidgetState) return;
+    let lastSent = 0;
+    const pushState = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastSent < 250) return;
+      lastSent = now;
+      const s = usePlayerStore.getState();
+      window.norzi?.sendMiniWidgetState({
+        title: s.currentTrack?.title || 'Norzify',
+        artist: s.currentTrack?.artist || 'Выберите трек',
+        coverUrl: s.currentTrack?.coverUrl || null,
+        isPlaying: s.isPlaying,
+        bloomColor: s.coverBloomColor || 'rgb(148, 163, 255)',
+        currentTime: s.currentTime || 0,
+        duration: s.duration || s.currentTrack?.duration || 0
+      });
+    };
+    pushState(true);
+    const unsubStore = usePlayerStore.subscribe((next, prev) => {
+      const importantChange =
+        next.currentTrack?.id !== prev.currentTrack?.id ||
+        next.isPlaying !== prev.isPlaying ||
+        next.coverBloomColor !== prev.coverBloomColor;
+      if (importantChange) {
+        pushState(true);
+      } else if (Math.abs((next.currentTime || 0) - (prev.currentTime || 0)) >= 0.8) {
+        pushState(false);
+      }
+    });
+    const unsubCmd = window.norzi.onMiniWidgetCommand?.((cmd: any) => {
+      const s = usePlayerStore.getState();
+      if (cmd === 'sync') pushState(true);
+      else if (cmd === 'toggle') s.togglePlay();
+      else if (cmd === 'next') s.nextTrack(false);
+      else if (cmd === 'prev') s.prevTrack();
+    });
+    return () => {
+      unsubStore();
+      unsubCmd?.();
+    };
+  }, []);
+
   const handleGlobalDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     const paths = Array.from(e.dataTransfer.files)

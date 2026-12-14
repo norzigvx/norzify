@@ -123,6 +123,7 @@ export interface FriendDetails {
   totalSeconds: number;
   totalPlays: number;
   roomSecondsTogether?: number;
+  totalRoomSeconds?: number;
   favoriteTrack: Track | null;
   tasteShelf?: TasteShelf;
   topArtists: Array<{ artist: string; plays: number; coverUrl: string | null }>;
@@ -393,6 +394,119 @@ export async function loginCloudEmail(email: string, password: string): Promise<
   return mapProfileToUser(profile);
 }
 
+export interface SavedAccountEntry {
+  id: string;
+  email: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+  accentColor: string;
+  provider: 'email' | 'google';
+  accessToken: string;
+  refreshToken: string;
+  lastUsedAt: number;
+}
+
+const SAVED_ACCOUNTS_KEY = 'norzify_saved_accounts_v1';
+
+export function getSavedAccounts(): SavedAccountEntry[] {
+  try {
+    const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .filter((x: any) => x && x.id && x.email)
+      .sort((a: SavedAccountEntry, b: SavedAccountEntry) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0));
+  } catch {
+    return [];
+  }
+}
+
+export async function saveCurrentAccountSession(user: UserAccount): Promise<SavedAccountEntry[]> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const sess = data.session;
+    const prev = getSavedAccounts();
+    const existing = prev.find((a) => a.id === user.id || (a.email && a.email === user.email));
+    const entry: SavedAccountEntry = {
+      id: user.id,
+      email: user.email || existing?.email || '',
+      username: user.username || existing?.username || 'user',
+      displayName: user.displayName || existing?.displayName || user.username || 'User',
+      avatarUrl: user.avatarUrl ?? existing?.avatarUrl ?? null,
+      accentColor: user.accentColor || existing?.accentColor || '#FFFFFF',
+      provider: user.provider === 'google' ? 'google' : existing?.provider || 'email',
+      accessToken: sess?.access_token || existing?.accessToken || '',
+      refreshToken: sess?.refresh_token || existing?.refreshToken || '',
+      lastUsedAt: Date.now()
+    };
+    const next = [entry, ...prev.filter((a) => a.id !== entry.id && a.email !== entry.email)].slice(0, 8);
+    localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent('norzify:saved-accounts-updated'));
+    return next;
+  } catch {
+    return getSavedAccounts();
+  }
+}
+
+export function removeSavedAccount(accountId: string): SavedAccountEntry[] {
+  try {
+    const next = getSavedAccounts().filter((a) => a.id !== accountId);
+    localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent('norzify:saved-accounts-updated'));
+    return next;
+  } catch {
+    return [];
+  }
+}
+
+export async function switchToSavedAccount(entry: SavedAccountEntry): Promise<UserAccount> {
+  // 1. Try restoring session via saved access/refresh token
+  if (entry.accessToken && entry.refreshToken) {
+    try {
+      const { data, error } = await supabase.auth.setSession({
+        access_token: entry.accessToken,
+        refresh_token: entry.refreshToken
+      });
+      if (!error && data.session?.user) {
+        const fresh = await getCloudCurrentUser();
+        if (fresh) {
+          await saveCurrentAccountSession(fresh);
+          return fresh;
+        }
+      }
+    } catch {
+      // fall through to refreshSession
+    }
+  }
+
+  // 2. Try refreshing via refreshToken directly
+  if (entry.refreshToken) {
+    try {
+      const { data, error } = await supabase.auth.refreshSession({ refresh_token: entry.refreshToken });
+      if (!error && data.session?.user) {
+        const fresh = await getCloudCurrentUser();
+        if (fresh) {
+          await saveCurrentAccountSession(fresh);
+          return fresh;
+        }
+      }
+    } catch {
+      // fall through
+    }
+  }
+
+  // 3. Google accounts can re-authenticate silently via deterministic cloud bridge!
+  if (entry.provider === 'google' && entry.email) {
+    const bridged = await syncGoogleUserToCloud(entry.email, entry.displayName, entry.avatarUrl, 'login');
+    await saveCurrentAccountSession(bridged);
+    return bridged;
+  }
+
+  throw new Error('SESSION_EXPIRED');
+}
+
 export async function logoutCloud(): Promise<void> {
   try {
     const { data } = await supabase.auth.getSession();
@@ -412,7 +526,8 @@ export async function logoutCloud(): Promise<void> {
   } catch {
     // ignore
   }
-  await supabase.auth.signOut().catch(() => {});
+  // Use local scope so saved refresh tokens stay valid for 1-click re-login & fast account switching
+  await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
 }
 
 export async function updateCloudProfile(patch: Partial<UserAccount>): Promise<UserAccount | null> {
@@ -1067,6 +1182,14 @@ export async function fetchFriendDetails(userId: string): Promise<FriendDetails 
     const secFromFriend = myUid ? Number(friendRoomTimeEntry?.byFriend?.[myUid]) || 0 : 0;
     const secFromMe = Number(myRoomTimeEntry?.byFriend?.[userId]) || 0;
     const roomSecondsTogether = Math.max(secFromFriend, secFromMe);
+    let totalRoomSeconds = 0;
+    if (friendRoomTimeEntry?.byFriend && typeof friendRoomTimeEntry.byFriend === 'object') {
+      for (const val of Object.values(friendRoomTimeEntry.byFriend)) {
+        const n = Number(val);
+        if (Number.isFinite(n) && n > 0) totalRoomSeconds += n;
+      }
+    }
+    if (roomSecondsTogether > totalRoomSeconds) totalRoomSeconds = roomSecondsTogether;
     const rawTracks: any[] = rawTracksAll.filter(
       (x: any) => x && !x.__pinnedFavorite && !x.__tasteShelf && !x.__roomTimeTogether && !x.__artistExploration
     );
@@ -1151,6 +1274,7 @@ export async function fetchFriendDetails(userId: string): Promise<FriendDetails 
       totalSeconds,
       totalPlays,
       roomSecondsTogether,
+      totalRoomSeconds,
       favoriteTrack,
       tasteShelf,
       topArtists,
@@ -1208,6 +1332,31 @@ export async function getCloudFriendships(): Promise<FriendshipItem[]> {
     items.push({ id: r.id, status: r.status, direction, friend });
   }
   return items;
+}
+
+export async function getCloudUserFriends(targetUserId: string): Promise<CloudProfile[]> {
+  try {
+    if (!targetUserId) return [];
+    const { data: rows } = await supabase
+      .from('friendships')
+      .select('requester_id, addressee_id')
+      .eq('status', 'accepted')
+      .or(`requester_id.eq.${targetUserId},addressee_id.eq.${targetUserId}`);
+
+    const friendIds: string[] = [];
+    for (const r of (rows || []) as any[]) {
+      const other = r.requester_id === targetUserId ? r.addressee_id : r.requester_id;
+      if (other && other !== targetUserId) friendIds.push(other);
+    }
+
+    const uniq = Array.from(new Set(friendIds));
+    if (uniq.length === 0) return [];
+
+    const { data: profiles } = await supabase.from('profiles').select('*').in('id', uniq);
+    return (profiles || []) as CloudProfile[];
+  } catch {
+    return [];
+  }
 }
 
 export async function getCloudMutualFriends(targetUserId: string): Promise<CloudProfile[]> {

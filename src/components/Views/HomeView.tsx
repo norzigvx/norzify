@@ -625,34 +625,7 @@ export const HomeView: React.FC = () => {
               </div>
             </div>
 
-            {/* Live Kinetic Vibe / Beat Indicator */}
-            {showVibeBadge && (
-              <div
-                className={`shrink-0 flex items-center gap-2.5 px-3.5 py-2 rounded-2xl border ${
-                  isLightTheme
-                    ? 'bg-white/90 border-black/[0.08] text-black'
-                    : 'bg-[#0e0e14]/90 border-white/[0.10] text-white'
-                }`}
-              >
-                <div ref={vibeBarsRef} className="flex items-end gap-[3px] h-3.5">
-                  <span
-                    className="w-[3px] h-full rounded-full origin-bottom transition-transform duration-75"
-                    style={{ backgroundColor: bloomRgba(activeBloom, 0.95) }}
-                  />
-                  <span
-                    className="w-[3px] h-full rounded-full origin-bottom transition-transform duration-75"
-                    style={{ backgroundColor: isLightTheme ? '#09090b' : '#ffffff' }}
-                  />
-                  <span
-                    className="w-[3px] h-full rounded-full origin-bottom transition-transform duration-75"
-                    style={{ backgroundColor: bloomRgba(activeBloom, 0.85) }}
-                  />
-                </div>
-                <span className="text-[10px] font-mono uppercase tracking-[0.18em] opacity-85">
-                  {isWaveActive && isPlaying ? 'LIVE BEAT' : isWaveActive ? 'PAUSED' : 'READY'}
-                </span>
-              </div>
-            )}
+            {/* Right top status badge removed for cleaner minimal My Wave */}
           </div>
 
           {/* ==================== CENTRAL KINETIC BEAT-REACTIVE SPHERE (WITH SMOOTH 3D HOVER) ==================== */}
@@ -897,14 +870,26 @@ export const HomeView: React.FC = () => {
                     whileHover={{ scale: 1.06 }}
                     whileTap={{ scale: 0.93 }}
                     onClick={() => setWaveCfgOpen((v) => !v)}
+                    style={{
+                      background:
+                        waveCfgOpen || waveLanguage !== 'auto' || waveMood !== 'for-you'
+                          ? isLightTheme
+                            ? `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.42)} 0%, #09090b 85%)`
+                            : `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.5)} 0%, #ffffff 120%)`
+                          : isLightTheme
+                            ? `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.28)} 0%, rgba(255,255,255,0.92) 78%)`
+                            : `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.36)} 0%, rgba(16,16,22,0.92) 78%)`,
+                      borderColor: bloomRgba(activeBloom, 0.42),
+                      boxShadow: `0 6px 22px ${bloomRgba(activeBloom, 0.26)}, inset 0 0 18px ${bloomRgba(activeBloom, 0.24)}`
+                    }}
                     className={`h-9 px-3.5 rounded-full border flex items-center gap-2 text-[11px] font-semibold transition-all relative ${
                       waveCfgOpen || waveLanguage !== 'auto' || waveMood !== 'for-you'
                         ? isLightTheme
-                          ? 'bg-black text-white border-black shadow-lg'
-                          : 'bg-white text-black border-white shadow-lg'
+                          ? 'text-white'
+                          : 'text-black'
                         : isLightTheme
-                          ? 'bg-white/90 hover:bg-white border-black/12 text-black'
-                          : 'bg-[#121218]/90 hover:bg-[#1b1b24] border-white/[0.16] text-white'
+                          ? 'text-black'
+                          : 'text-white'
                     }`}
                     title="Настроить Мою волну"
                   >
@@ -932,6 +917,13 @@ export const HomeView: React.FC = () => {
                         whileHover={{ scale: 1.06 }}
                         whileTap={{ scale: 0.92, rotate: 90 }}
                         onClick={() => startWave(waveMood)}
+                        style={{
+                          background: isLightTheme
+                            ? `radial-gradient(circle at 30% 25%, ${bloomRgba(activeBloom, 0.32)} 0%, rgba(255,255,255,0.92) 80%)`
+                            : `radial-gradient(circle at 30% 25%, ${bloomRgba(activeBloom, 0.42)} 0%, rgba(16,16,22,0.92) 80%)`,
+                          borderColor: bloomRgba(activeBloom, 0.42),
+                          boxShadow: `0 6px 22px ${bloomRgba(activeBloom, 0.28)}, inset 0 0 18px ${bloomRgba(activeBloom, 0.28)}`
+                        }}
                         className={`h-9 rounded-full border flex items-center justify-center transition-colors overflow-hidden ${
                           isLightTheme
                             ? 'bg-white/90 hover:bg-white border-black/12 text-black'

@@ -95,7 +95,8 @@ export const FriendsView: React.FC = () => {
   const [publicRooms, setPublicRooms] = useState<ListeningRoom[]>([]);
   const [roomRequests, setRoomRequests] = useState<RoomRequestItem[]>([]);
   const [playlistShares, setPlaylistShares] = useState<PlaylistShareItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [cloudReady, setCloudReady] = useState<boolean | null>(null);
 
   const [userQuery, setUserQuery] = useState('');
@@ -142,6 +143,7 @@ export const FriendsView: React.FC = () => {
       setPlaylistShares(plShares);
     } finally {
       if (!silent) setLoading(false);
+      setHasLoadedOnce(true);
     }
   };
 
@@ -826,7 +828,12 @@ export const FriendsView: React.FC = () => {
                 {loading && <Loader2 className="w-4 h-4 animate-spin text-zinc-400" />}
               </div>
 
-              {accepted.length === 0 ? (
+              {(!hasLoadedOnce || loading) && accepted.length === 0 ? (
+                <div className="rounded-3xl mono-surface p-10 flex flex-col items-center justify-center gap-3 text-zinc-400">
+                  <Loader2 className="w-6 h-6 animate-spin text-white" />
+                  <span className="text-xs">Загружаем друзей...</span>
+                </div>
+              ) : accepted.length === 0 ? (
                 <div className="rounded-3xl mono-surface p-10 text-center space-y-2">
                   <Users className="w-8 h-8 text-zinc-500 mx-auto" />
                   <div className="text-sm font-semibold text-white">Список друзей пока пуст</div>

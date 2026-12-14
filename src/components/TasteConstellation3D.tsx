@@ -900,13 +900,17 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     };
 
     let t = 0;
+    const introStart = performance.now();
     const render = () => {
       t += 0.016;
+      const rawIntro = Math.min(1, (performance.now() - introStart) / 1150);
+      const introEase = 1 - Math.pow(1 - rawIntro, 3);
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.save();
         ctx.scale(dpr, dpr);
         ctx.clearRect(0, 0, width, height);
+        ctx.globalAlpha = Math.max(0.01, introEase);
 
         const curNodes = nodesRef.current;
         const curEdges = edgesRef.current;
@@ -951,8 +955,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         }
 
         const rx = rot.rx;
-        const ry = rot.ry;
-        const zm = smoothZoomRef.current;
+        const ry = rot.ry + (1 - introEase) * 0.55;
+        const zm = smoothZoomRef.current * (0.38 + 0.62 * introEase);
         const shiftX = centerShiftXRef.current;
         const accent = accentRef.current;
 

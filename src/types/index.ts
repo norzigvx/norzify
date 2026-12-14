@@ -350,6 +350,9 @@ export interface NorziAPI {
     updatedAt: number;
     trackOfTheDay: Track | null;
     tracks: Track[];
+    playlists?: Array<{ id: string; title: string; author: string; coverUrl: string | null; trackCount: number; query: string }>;
+    artists?: Array<{ id: string; name: string; avatarUrl: string | null; followers: number }>;
+    albums?: Array<{ id: string; title: string; artist: string; coverUrl: string | null; year?: string }>;
   }>;
   getLyrics: (title: string, artist: string, duration: number) => Promise<LyricsResult>;
   importSpotifyUrl: (

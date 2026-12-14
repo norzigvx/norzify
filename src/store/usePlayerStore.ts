@@ -41,10 +41,13 @@ import {
   pushCloudHistory,
   pushCloudLikes,
   saveCloudArtistExploration,
+  saveCurrentAccountSession,
+  SavedAccountEntry,
   sendRoomJoinRequest,
   setMyActiveRoom,
   subscribeToListeningRoom,
   subscribeToSharedPlaylists,
+  switchToSavedAccount,
   syncCloudStatsWithLocal,
   updateCloudPresence,
   updateListeningRoom,
@@ -219,6 +222,7 @@ interface PlayerState {
   setHotkey: (action: HotkeyAction, combo: string) => void;
   resetHotkeys: () => void;
   setUser: (user: UserAccount | null) => void;
+  switchAccount: (entry: SavedAccountEntry) => Promise<boolean>;
   logoutUser: () => Promise<void>;
   hostListeningRoom: (opts?: {
     title?: string;
@@ -334,7 +338,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   ambientIdleMinutes: 2,
   autoCacheOnExit: true,
   enable3dTilt: true,
-  waveKineticStyle: 'orbital',
+  waveKineticStyle: 'nebula',
   waveBeatIntensity: 1.2,
   waveEdgeBlur: 20,
   waveShowStars: true,
@@ -1016,11 +1020,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (playSeq === myPlaySeq) set({ coverPalette, coverBloomColor: coverPalette.cssPrimary });
       });
 
+      // 5-second loading watchdog: auto-skip to next track if track fails to load within 5 seconds
+      const loadWatchdog = window.setTimeout(() => {
+        if (playSeq === myPlaySeq && get().isLoadingTrack) {
+          if (get().queue.length > 1) {
+            get().setToast('Трек грузится дольше 5 сек — переключаем на следующий');
+            get().nextTrack(true);
+          } else {
+            set({ isLoadingTrack: false, isPlaying: false });
+            get().setToast('Не удалось загрузить трек за 5 сек');
+          }
+        }
+      }, 5000);
+
       try {
         const url = window.norzi ? await window.norzi.resolvePlaybackUrl(track) : track.sourceUrl || '';
-        if (playSeq !== myPlaySeq) return; // User already switched to another track
+        if (playSeq !== myPlaySeq) {
+          window.clearTimeout(loadWatchdog);
+          return; // User already switched to another track
+        }
 
         await audioEngine.playUrl(url, track.replayGainDb || 0, shouldCrossfade, track.duration || 0);
+        window.clearTimeout(loadWatchdog);
         if (playSeq !== myPlaySeq) return;
 
         set({ isLoadingTrack: false, isPlaying: true, duration: track.duration || get().duration });
@@ -1062,6 +1083,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
         get().refillWaveIfNeeded();
       } catch (err: any) {
+        window.clearTimeout(loadWatchdog);
         if (playSeq !== myPlaySeq || err?.name === 'AbortError') return;
         set({ isLoadingTrack: false, isPlaying: false });
         get().setToast(err?.message || 'Ошибка воспроизведения');
@@ -1580,6 +1602,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         sharedPlUnsub = null;
       }
       if (user) {
+        saveCurrentAccountSession(user).catch(() => {});
         if (prevId !== user.id) {
           // Account changed / logged in: clear active guest playlist selection & hydrate 100% from cloud
           const curPl = get().activePlaylistId;
@@ -1603,6 +1626,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         set({ sharedPlaylists: [] });
         get().refreshLibrary().catch(() => {});
         get().refreshStats();
+      }
+    },
+
+    switchAccount: async (entry) => {
+      try {
+        const curRoom = get().activeRoom;
+        if (curRoom) {
+          await get().leaveListeningRoom().catch(() => {});
+        }
+        const switched = await switchToSavedAccount(entry);
+        get().setUser(switched);
+        get().setToast(`Аккаунт: @${switched.username}`);
+        return true;
+      } catch {
+        return false;
       }
     },
 

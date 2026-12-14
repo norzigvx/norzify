@@ -7,13 +7,13 @@
   </p>
 
   <p>
-    <a href="https://github.com/RoksanIk/norzify/releases">
-      <img src="https://img.shields.io/badge/version-v1.4.74-blueviolet?style=for-the-badge" alt="Version" />
+    <a href="https://github.com/norzigvx/norzify/releases">
+      <img src="https://img.shields.io/badge/version-v1.4.75-blueviolet?style=for-the-badge" alt="Version" />
     </a>
     <img src="https://img.shields.io/badge/platform-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Electron-React%20%2B%20TS-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />
-    <a href="https://github.com/RoksanIk/norzify/releases">
-      <img src="https://img.shields.io/github/downloads/RoksanIk/norzify/total?style=for-the-badge&color=success&label=Downloads" alt="Downloads" />
+    <a href="https://github.com/norzigvx/norzify/releases">
+      <img src="https://img.shields.io/github/downloads/norzigvx/norzify/total?style=for-the-badge&color=success&label=Downloads" alt="Downloads" />
     </a>
   </p>
 
@@ -33,7 +33,7 @@
 - **Космическая «Моя волна»**: персональный поток с кинетической сферой, реагирующей на бит, настройкой настроения (*Для тебя / Энергичный / Спокойный*) и языка треков (*RU / EN / Авто*).
 - **Волна по треку**: точная подборка в жанре и вайбе выбранного трека.
 - **Умный поиск**: SoundCloud, YouTube Music и локальные файлы с поиском треков, артистов, альбомов и плейлистов, историей запросов и сортировкой.
-- **Чарты и Обзор**: глобальные и российские чарты (за месяц и за год) и общий «Трек дня».
+- **Чарты**: единые для всех пользователей 4-колоночные чарты (Треки, Плейлисты, Исполнители, Альбомы) по России и Западу.
 - **Импорт плейлистов**: перенос плейлистов из **Spotify**, **Яндекс Музыки** и **SoundCloud**.
 
 ### 👥 Социальные функции и облако

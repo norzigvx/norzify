@@ -27,7 +27,7 @@ import {
   FriendDetails,
   FriendshipItem,
   getCloudFriendships,
-  getCloudMutualFriends,
+  getCloudUserFriends,
   removeFriendship,
   sendFriendRequest,
   sendRoomInvite
@@ -96,7 +96,7 @@ export const FriendProfileView: React.FC = () => {
   const [details, setDetails] = useState<FriendDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [friendship, setFriendship] = useState<FriendshipItem | null>(null);
-  const [mutualFriends, setMutualFriends] = useState<CloudProfile[]>([]);
+  const [userFriends, setUserFriends] = useState<CloudProfile[]>([]);
   const [friendBusy, setFriendBusy] = useState(false);
 
   // My local likes & play history for real compatibility calculation
@@ -124,19 +124,19 @@ export const FriendProfileView: React.FC = () => {
     let cancelled = false;
     setLoading(true);
     setArtistAvatars({});
-    setMutualFriends([]);
+    setUserFriends([]);
     loadFriendship(activeFriendId);
 
     Promise.all([
       fetchFriendDetails(activeFriendId),
       window.norzi?.getPlaylistTracks('my-likes').catch(() => []) ?? Promise.resolve([]),
       window.norzi?.getStatsSnapshot(user?.id).catch(() => null) ?? Promise.resolve(null),
-      getCloudMutualFriends(activeFriendId).catch(() => [])
+      getCloudUserFriends(activeFriendId).catch(() => [])
     ])
-      .then(([res, likes, snap, mutual]) => {
+      .then(([res, likes, snap, friendsList]) => {
         if (cancelled) return;
         setDetails(res);
-        setMutualFriends(Array.isArray(mutual) ? mutual : []);
+        setUserFriends(Array.isArray(friendsList) ? friendsList : []);
         setMyLikedTracks(Array.isArray(likes) ? likes : []);
         const snapTracks = Array.isArray(snap?.tracks) ? snap.tracks : [];
         setMyPlayedTracks(
@@ -513,7 +513,7 @@ export const FriendProfileView: React.FC = () => {
                       <Calendar className="w-3 h-3" style={{ color: accentColor }} />
                       с {new Date(profile.created_at).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', year: 'numeric' })}
                     </span>
-                    {(details.roomSecondsTogether || 0) > 0 && (
+                    {(details.totalRoomSeconds || 0) > 0 && (
                       <span
                         style={{
                           borderColor: `${accentColor}45`,
@@ -523,7 +523,7 @@ export const FriendProfileView: React.FC = () => {
                         className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10.5px] font-semibold text-zinc-100"
                       >
                         <Radio className="w-2.5 h-2.5" style={{ color: accentColor }} />
-                        Вместе в комнатах: {Math.max(0.1, (details.roomSecondsTogether || 0) / 3600).toFixed(1)} ч
+                        В комнатах: {Math.max(0.1, (details.totalRoomSeconds || 0) / 3600).toFixed(1)} ч
                       </span>
                     )}
                   </div>
@@ -944,24 +944,24 @@ export const FriendProfileView: React.FC = () => {
                     style={{ fontFamily: "'Montserrat', sans-serif" }}
                     className="text-xs font-bold uppercase tracking-widest text-zinc-300"
                   >
-                    Общие друзья
+                    Друзья
                   </span>
                   <span
                     style={{ backgroundColor: `${accentColor}20`, color: accentColor, borderColor: `${accentColor}38` }}
                     className="px-2 py-0.5 rounded-full border text-[10.5px] font-mono font-semibold"
                   >
-                    {mutualFriends.length}
+                    {userFriends.length}
                   </span>
                 </div>
 
-                {mutualFriends.length === 0 ? (
+                {userFriends.length === 0 ? (
                   <div className="relative z-10 flex-1 flex flex-col items-center justify-center py-5 text-center gap-2 text-zinc-500">
                     <Users className="w-5 h-5 opacity-60" />
-                    <span className="text-xs">Пока нет общих друзей</span>
+                    <span className="text-xs">Список друзей пуст</span>
                   </div>
                 ) : (
                   <div className="relative z-10 space-y-1.5 max-h-[210px] overflow-y-auto pr-0.5">
-                    {mutualFriends.map((mf) => {
+                    {userFriends.map((mf) => {
                       const mfOnline = isOnline(mf.last_seen);
                       return (
                         <button
@@ -994,69 +994,67 @@ export const FriendProfileView: React.FC = () => {
               </TiltCard3D>
             </motion.div>
 
-            {/* Room Stats Together (ONLY when this user is an accepted friend!) */}
-            {friendship?.status === 'accepted' && (
-              <motion.div
-                initial={{ opacity: 0, y: 14 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.14 }}
+            {/* Total Room Time Card (visible for any user) */}
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.14 }}
+            >
+              <TiltCard3D
+                maxTilt={10}
+                glowColor={friendGlow}
+                borderGlowColor={friendBorderGlow}
+                style={{
+                  borderColor: `${accentColor}34`,
+                  boxShadow: `0 18px 46px rgba(0,0,0,0.36), 0 0 30px ${accentColor}16`
+                }}
+                className="rounded-[26px] mono-surface border p-5 flex flex-col justify-between gap-3 overflow-hidden"
               >
-                <TiltCard3D
-                  maxTilt={10}
-                  glowColor={friendGlow}
-                  borderGlowColor={friendBorderGlow}
+                <div
                   style={{
-                    borderColor: `${accentColor}34`,
-                    boxShadow: `0 18px 46px rgba(0,0,0,0.36), 0 0 30px ${accentColor}16`
+                    background: `radial-gradient(circle at 86% 14%, ${accentColor}36 0%, transparent 64%)`
                   }}
-                  className="rounded-[26px] mono-surface border p-5 flex flex-col justify-between gap-3 overflow-hidden"
-                >
+                  className="absolute inset-0 pointer-events-none"
+                />
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <span
+                    style={{ fontFamily: "'Montserrat', sans-serif" }}
+                    className="text-xs font-bold uppercase tracking-widest text-zinc-300"
+                  >
+                    В комнатах
+                  </span>
                   <div
-                    style={{
-                      background: `radial-gradient(circle at 86% 14%, ${accentColor}36 0%, transparent 64%)`
-                    }}
-                    className="absolute inset-0 pointer-events-none"
-                  />
-                  <div className="relative z-10 flex items-center justify-between gap-2">
+                    style={{ backgroundColor: `${accentColor}20`, color: accentColor, borderColor: `${accentColor}38` }}
+                    className="w-8 h-8 rounded-xl border flex items-center justify-center shrink-0"
+                  >
+                    <Radio className="w-3.5 h-3.5" />
+                  </div>
+                </div>
+                <div className="relative z-10">
+                  <div className="flex items-baseline gap-2">
                     <span
-                      style={{ fontFamily: "'Montserrat', sans-serif" }}
-                      className="text-xs font-bold uppercase tracking-widest text-zinc-300"
+                      style={hollowNumStyle}
+                      className="text-3xl sm:text-4xl leading-none tracking-tight select-none"
                     >
-                      В комнатах
+                      {(details.totalRoomSeconds || 0) >= 3600
+                        ? ((details.totalRoomSeconds || 0) / 3600).toFixed(1)
+                        : Math.round((details.totalRoomSeconds || 0) / 60)}
                     </span>
-                    <div
-                      style={{ backgroundColor: `${accentColor}20`, color: accentColor, borderColor: `${accentColor}38` }}
-                      className="w-8 h-8 rounded-xl border flex items-center justify-center shrink-0"
-                    >
-                      <Radio className="w-3.5 h-3.5" />
-                    </div>
+                    <span style={{ color: accentColor }} className="text-xs font-druk uppercase">
+                      {(details.totalRoomSeconds || 0) >= 3600 ? 'ч' : 'мин'}
+                    </span>
                   </div>
-                  <div className="relative z-10">
-                    <div className="flex items-baseline gap-2">
-                      <span
-                        style={hollowNumStyle}
-                        className="text-3xl sm:text-4xl leading-none tracking-tight select-none"
-                      >
-                        {(details.roomSecondsTogether || 0) >= 3600
-                          ? ((details.roomSecondsTogether || 0) / 3600).toFixed(1)
-                          : Math.round((details.roomSecondsTogether || 0) / 60)}
-                      </span>
-                      <span style={{ color: accentColor }} className="text-xs font-druk uppercase">
-                        {(details.roomSecondsTogether || 0) >= 3600 ? 'ч' : 'мин'}
-                      </span>
-                    </div>
-                    <div
-                      style={{ fontFamily: "'Montserrat', sans-serif" }}
-                      className="text-[11px] font-medium text-zinc-400 mt-1.5"
-                    >
-                      {(details.roomSecondsTogether || 0) > 0
-                        ? 'Общее время вместе в комнатах'
-                        : 'Ещё не слушали вместе в комнатах'}
-                    </div>
+                  <div
+                    style={{ fontFamily: "'Montserrat', sans-serif" }}
+                    className="text-[11px] font-medium text-zinc-400 mt-1.5"
+                  >
+                    {(details.totalRoomSeconds || 0) > 0
+                      ? 'Проведено времени в комнатах'
+                      : 'Пока нет времени в комнатах'}
                   </div>
-                </TiltCard3D>
-              </motion.div>
-            )}
+                </div>
+              </TiltCard3D>
+            </motion.div>
           </div>
 
           {/* Musical Compatibility Card (3D Tilt + Crisp Vector Ring + Large Hollow Outlined %) */}
@@ -1145,7 +1143,7 @@ export const FriendProfileView: React.FC = () => {
             </TiltCard3D>
           </motion.div>
 
-          {/* Favorite Track Card (3D Tilt + 1px Border Rim) */}
+          {/* Favorite Track Card — Redesigned Editorial Showcase */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1157,84 +1155,126 @@ export const FriendProfileView: React.FC = () => {
               glowColor={friendGlow}
               borderGlowColor={friendBorderGlow}
               style={{
-                borderColor: `${accentColor}34`,
-                boxShadow: `0 18px 50px rgba(0,0,0,0.4), 0 0 32px ${accentColor}14`
+                borderColor: `${accentColor}38`,
+                boxShadow: `0 22px 55px rgba(0,0,0,0.5), 0 0 36px ${accentColor}1A`
               }}
-              className="h-full rounded-[26px] mono-surface border p-6 flex flex-col justify-between gap-4 overflow-hidden"
+              className="h-full rounded-[26px] mono-surface border p-6 flex flex-col justify-between gap-5 overflow-hidden relative"
             >
-            {details.favoriteTrack?.coverUrl && (
-              <img
-                src={details.favoriteTrack.coverUrl}
-                alt=""
-                className="absolute inset-0 w-full h-full object-cover opacity-20 blur-3xl scale-125 pointer-events-none"
-              />
-            )}
-            <div
-              style={{ background: `radial-gradient(circle at 15% 85%, ${accentColor}30 0%, transparent 60%)` }}
-              className="absolute inset-0 pointer-events-none"
-            />
-
-            <div className="relative z-10 flex items-center justify-between">
-              <span
-                style={{ fontFamily: "'Montserrat', sans-serif" }}
-                className="text-xs font-bold uppercase tracking-widest text-zinc-300"
-              >
-                Любимый трек
-              </span>
-              <Disc3 className="w-4 h-4" style={{ color: accentColor }} />
-            </div>
-
-            {details.favoriteTrack ? (
+              {/* Soft artwork backdrop + gradient scrim */}
+              {details.favoriteTrack?.coverUrl && (
+                <img
+                  src={details.favoriteTrack.coverUrl}
+                  alt=""
+                  className="absolute inset-0 w-full h-full object-cover opacity-25 blur-3xl scale-125 pointer-events-none"
+                />
+              )}
               <div
-                onClick={() => playTrack(details.favoriteTrack!, [details.favoriteTrack!])}
-                className="relative z-10 group flex items-center gap-4 p-3 rounded-2xl bg-black/35 hover:bg-black/50 border border-white/[0.10] backdrop-blur-xl transition-all cursor-pointer"
-              >
-                <div
-                  style={{
-                    borderColor: `${accentColor}50`,
-                    boxShadow: `0 10px 26px rgba(0,0,0,0.6), 0 0 22px ${accentColor}28`
-                  }}
-                  className="relative w-20 h-20 rounded-2xl overflow-hidden bg-zinc-900 border shrink-0 flex items-center justify-center"
-                >
-                  {details.favoriteTrack.coverUrl ? (
-                    <img
-                      src={details.favoriteTrack.coverUrl}
-                      alt={details.favoriteTrack.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <Music2 className="w-7 h-7 text-zinc-600" />
-                  )}
-                  <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                    <div
-                      style={{ backgroundColor: accentColor }}
-                      className="w-10 h-10 rounded-full flex items-center justify-center text-black shadow-xl"
-                    >
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                style={{
+                  background: `linear-gradient(145deg, rgba(0,0,0,0.28) 0%, rgba(0,0,0,0.78) 100%)`
+                }}
+                className="absolute inset-0 pointer-events-none"
+              />
+              <div
+                style={{ background: `radial-gradient(circle at 85% 15%, ${accentColor}36 0%, transparent 58%)` }}
+                className="absolute inset-0 pointer-events-none"
+              />
+
+              <div className="relative z-10 flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span
+                    style={{ backgroundColor: accentColor }}
+                    className="w-1.5 h-1.5 rounded-full shadow-[0_0_10px_currentColor]"
+                  />
+                  <span
+                    style={{ fontFamily: "'Montserrat', sans-serif" }}
+                    className="text-[11px] font-bold uppercase tracking-[0.2em] text-zinc-300"
+                  >
+                    Любимый трек
+                  </span>
+                </div>
+                {details.favoriteTrack?.playCount ? (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.09] text-[10.5px] font-mono text-zinc-300">
+                    <Headphones className="w-3 h-3" style={{ color: accentColor }} />
+                    {details.favoriteTrack.playCount} просл.
+                  </span>
+                ) : (
+                  <Disc3 className="w-4 h-4" style={{ color: accentColor }} />
+                )}
+              </div>
+
+              {details.favoriteTrack ? (
+                <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-end gap-5 flex-1">
+                  {/* Large Elevated Artwork */}
+                  <div
+                    onClick={() => playTrack(details.favoriteTrack!, [details.favoriteTrack!])}
+                    style={{
+                      borderColor: `${accentColor}55`,
+                      boxShadow: `0 18px 40px rgba(0,0,0,0.72), 0 0 28px ${accentColor}30`
+                    }}
+                    className="group relative w-28 h-28 sm:w-32 sm:h-32 rounded-[22px] overflow-hidden bg-zinc-900 border shrink-0 cursor-pointer flex items-center justify-center"
+                  >
+                    {details.favoriteTrack.coverUrl ? (
+                      <img
+                        src={details.favoriteTrack.coverUrl}
+                        alt={details.favoriteTrack.title}
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                    ) : (
+                      <Music2 className="w-9 h-9 text-zinc-600" />
+                    )}
+                    <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                      <div
+                        style={{ backgroundColor: accentColor }}
+                        className="w-11 h-11 rounded-full flex items-center justify-center text-black shadow-2xl"
+                      >
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Editorial Track Info & Play CTA */}
+                  <div className="min-w-0 flex-1 flex flex-col justify-between gap-3 self-stretch">
+                    <div className="min-w-0 space-y-1">
+                      <h3 className="text-xl sm:text-2xl font-druk text-white leading-tight line-clamp-2">
+                        {details.favoriteTrack.title}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => openArtistProfile(details.favoriteTrack!.artist)}
+                        style={{ fontFamily: "'Montserrat', sans-serif" }}
+                        className="text-xs sm:text-sm font-medium text-zinc-300 hover:text-white hover:underline truncate block max-w-full text-left transition-colors"
+                      >
+                        {details.favoriteTrack.artist}
+                      </button>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => playTrack(details.favoriteTrack!, [details.favoriteTrack!])}
+                        style={{
+                          backgroundColor: accentColor,
+                          boxShadow: `0 8px 24px ${accentColor}45`
+                        }}
+                        className="px-4 py-2 rounded-xl text-black text-xs font-bold inline-flex items-center gap-2 hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        Включить
+                      </button>
+                      {details.favoriteTrack.duration > 0 && (
+                        <span className="text-[11px] font-mono text-zinc-400">
+                          {formatDuration(details.favoriteTrack.duration)}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="text-lg sm:text-xl font-druk text-white leading-snug truncate">
-                    {details.favoriteTrack.title}
-                  </div>
-                  <div
-                    style={{ fontFamily: "'Montserrat', sans-serif" }}
-                    className="text-xs font-medium text-zinc-300 truncate"
-                  >
-                    {details.favoriteTrack.artist}
-                  </div>
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/10 text-[11px] text-zinc-200">
-                    <Headphones className="w-3 h-3" style={{ color: accentColor }} />
-                    <span>{details.favoriteTrack.playCount} прослушиваний</span>
-                  </div>
+              ) : (
+                <div className="relative z-10 flex-1 flex flex-col items-center justify-center py-6 rounded-2xl bg-white/[0.03] border border-white/[0.07] text-xs text-zinc-400 gap-2">
+                  <Disc3 className="w-6 h-6 opacity-40" />
+                  <span>Любимый трек пока не выбран</span>
                 </div>
-              </div>
-            ) : (
-              <div className="relative z-10 p-4 rounded-2xl bg-white/[0.04] border border-white/[0.08] text-xs text-zinc-400">
-                Пока нет данных о любимом треке
-              </div>
-            )}
+              )}
             </TiltCard3D>
           </motion.div>
         </div>
