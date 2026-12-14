@@ -146,7 +146,7 @@ export const Sidebar: React.FC = () => {
     window.addEventListener('mouseup', onUp);
   };
 
-  const navItems: Array<{ id: NavView; label: string; icon: React.ReactNode; badge?: number }> = [
+  const rawNavItems: Array<{ id: NavView; label: string; icon: React.ReactNode; badge?: number }> = [
     { id: 'home', label: 'Главная', icon: <Home className="w-4 h-4" /> },
     { id: 'discover', label: 'Обзор', icon: <Compass className="w-4 h-4" /> },
     ...(settings.searchPosition === 'sidebar'
@@ -161,6 +161,18 @@ export const Sidebar: React.FC = () => {
     },
     { id: 'friends', label: 'Друзья', icon: <Users className="w-4 h-4" /> }
   ];
+
+  const orderList = settings.sidebarOrder?.length
+    ? settings.sidebarOrder
+    : ['home', 'discover', 'search', 'taste-map', 'library', 'friends'];
+  const hiddenSet = new Set(settings.hiddenSidebarTabs || []);
+  const navItems = [...rawNavItems]
+    .filter((item) => item.id === 'home' || !hiddenSet.has(item.id))
+    .sort((a, b) => {
+      const ia = orderList.indexOf(a.id);
+      const ib = orderList.indexOf(b.id);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    });
 
   const width = sidebarCollapsed ? 76 : sidebarWidth;
   const sidebarOpacity = settings.sidebarOpacity ?? 0.85;

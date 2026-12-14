@@ -194,6 +194,44 @@ function createWindow(): void {
   });
 }
 
+let lastTrayKey = '';
+
+function createDynamicTrayIcon(isPlaying: boolean, bloomColor?: string): Electron.NativeImage {
+  const safeColor =
+    typeof bloomColor === 'string' && /^(#[0-9a-f]{6}|rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\))$/i.test(bloomColor.trim())
+      ? bloomColor.trim()
+      : '#FFFFFF';
+  const glyph = isPlaying
+    ? '<rect x="11" y="10" width="3.5" height="12" rx="1.2" fill="#FFFFFF"/><rect x="17.5" y="10" width="3.5" height="12" rx="1.2" fill="#FFFFFF"/>'
+    : '<path d="M12.5 10l10 6-10 6V10z" fill="#FFFFFF"/>';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+    <rect x="1" y="1" width="30" height="30" rx="9" fill="#09090D" stroke="${safeColor}" stroke-width="2.4"/>
+    ${glyph}
+  </svg>`;
+  return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+}
+
+function updateDynamicTray(state: any): void {
+  if (!tray || !state) return;
+  const isPlaying = Boolean(state.isPlaying);
+  const color = String(state.bloomColor || '#FFFFFF');
+  const title = String(state.title || 'Norzify');
+  const artist = String(state.artist || '');
+  const key = `${isPlaying}:${color}`;
+  if (key !== lastTrayKey) {
+    lastTrayKey = key;
+    try {
+      tray.setImage(createDynamicTrayIcon(isPlaying, color));
+    } catch {
+      // ignore tray icon update errors
+    }
+  }
+  const tip = title && title !== 'Norzify'
+    ? `Norzify · ${isPlaying ? 'Играет' : 'Пауза'}: ${title}${artist ? ` — ${artist}` : ''}`
+    : 'Norzify';
+  tray.setToolTip(tip.slice(0, 120));
+}
+
 function setupTray(): void {
   tray = new Tray(createTrayIcon());
   tray.setToolTip('Norzify');
@@ -777,6 +815,7 @@ function registerIpcHandlers(): void {
   });
   ipcMain.on('miniwidget:state', (_, state: any) => {
     lastMiniWidgetState = state;
+    updateDynamicTray(state);
     if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) {
       miniWidgetWindow.webContents.send('miniwidget:state', state);
     }

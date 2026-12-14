@@ -25,6 +25,7 @@ import { usePlayerStore } from '../../store/usePlayerStore';
 import { ArtistAlbum, SearchTab, Track } from '../../types';
 import { TrackList } from '../TrackList';
 import { TiltCard3D } from '../TiltCard3D';
+import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { formatPlays } from '../../utils/format';
 import { pushCloudSearchHistory, upsertCloudPlaylist } from '../../services/cloudService';
 
@@ -569,6 +570,7 @@ export const SearchView: React.FC = () => {
 
   return (
     <div className="relative h-full w-full flex flex-col px-7 py-5 min-h-0 overflow-hidden">
+      <CosmicParticlesBackdrop />
       {/* Wide Gemini-style Radial Bloom behind the search bar (track cover color or soft white) */}
       <motion.div
         animate={{

@@ -17,6 +17,7 @@ import { audioEngine, usePlayerStore } from '../../store/usePlayerStore';
 import { Track, WaveLanguage, WaveMood } from '../../types';
 import { formatDuration, formatPlays, getDisplayPlays } from '../../utils/format';
 import { TiltCard3D } from '../TiltCard3D';
+import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 
 const RuFlagIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-3.5 rounded-[3px]' }) => (
   <svg viewBox="0 0 21 15" className={className} aria-hidden="true">
@@ -491,7 +492,9 @@ export const HomeView: React.FC = () => {
   const showCoverInOrb = Boolean(isWaveActive && currentTrack && currentTrack.coverUrl);
 
   return (
-    <div className="h-full overflow-y-auto px-6 sm:px-8 py-6 space-y-12">
+    <div className="relative h-full overflow-hidden">
+      <CosmicParticlesBackdrop />
+      <div className="relative z-10 h-full overflow-y-auto px-6 sm:px-8 py-6 space-y-12">
       {/* ==================== EXPANDED COSMIC «МОЯ ВОЛНА» PANEL ==================== */}
       <section className="relative rounded-[34px] overflow-visible">
         <div
@@ -1101,6 +1104,49 @@ export const HomeView: React.FC = () => {
         </div>
       </section>
 
+      {/* ==================== ПОДПИСКИ НА ИСПОЛНИТЕЛЕЙ ==================== */}
+      {(settings.followedArtists?.length || 0) > 0 && (
+        <section className="space-y-3.5">
+          <div className="flex items-center justify-between">
+            <h2
+              style={{ fontFamily: "'Druk Wide Bold', 'Montserrat', sans-serif" }}
+              className="text-base sm:text-lg text-white tracking-tight"
+            >
+              Подписки на исполнителей
+            </h2>
+            <span className="text-[11px] font-mono text-zinc-500">
+              {settings.followedArtists.length}
+            </span>
+          </div>
+          <div className="flex items-center gap-3.5 overflow-x-auto pb-2">
+            {settings.followedArtists.map((fa) => (
+              <TiltCard3D
+                key={fa.name}
+                maxTilt={12}
+                lift={3}
+                onClick={() => openArtistProfile(fa.name)}
+                className="group w-28 shrink-0 rounded-2xl bg-black/50 border border-white/[0.08] p-3 flex flex-col items-center gap-2 cursor-pointer"
+              >
+                <div className="w-16 h-16 rounded-full overflow-hidden bg-zinc-900 border border-white/15 flex items-center justify-center">
+                  {fa.avatarUrl ? (
+                    <img
+                      src={fa.avatarUrl}
+                      alt={fa.name}
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                  ) : (
+                    <Music2 className="w-6 h-6 text-zinc-600" />
+                  )}
+                </div>
+                <span className="text-[11px] font-semibold text-white truncate w-full text-center">
+                  {fa.name}
+                </span>
+              </TiltCard3D>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* ==================== RECOMMENDED ALBUMS ==================== */}
       {(homeRecs.albums.length > 0 || isHomeRecsLoading) && (
         <section>
@@ -1238,6 +1284,7 @@ export const HomeView: React.FC = () => {
           </div>
         </section>
       )}
+      </div>
     </div>
   );
 };

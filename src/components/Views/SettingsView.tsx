@@ -927,6 +927,93 @@ export const SettingsView: React.FC = () => {
                     </div>
                   </div>
 
+                  <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
+                    <div>
+                      <div className="text-sm font-medium text-white">Порядок вкладок в сайдбаре</div>
+                      <div className="text-xs text-zinc-400">
+                        Меняйте порядок разделов или скрывайте ненужные (настраивается только здесь)
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      {(settings.sidebarOrder?.length
+                        ? settings.sidebarOrder
+                        : ['home', 'discover', 'search', 'taste-map', 'library', 'friends']
+                      ).map((tabId, idx, arr) => {
+                        const TAB_LABELS: Record<string, string> = {
+                          home: 'Главная',
+                          discover: 'Обзор (Чарты)',
+                          search: 'Поиск',
+                          'taste-map': 'Карта вкуса',
+                          library: 'Медиатека',
+                          friends: 'Друзья'
+                        };
+                        const hiddenTabs = settings.hiddenSidebarTabs || [];
+                        const isHidden = tabId !== 'home' && hiddenTabs.includes(tabId);
+                        const moveTab = (dir: -1 | 1) => {
+                          const next = [...arr];
+                          const target = idx + dir;
+                          if (target < 0 || target >= next.length) return;
+                          [next[idx], next[target]] = [next[target], next[idx]];
+                          updateSettings({ sidebarOrder: next });
+                        };
+                        const toggleHide = () => {
+                          if (tabId === 'home') return;
+                          const next = isHidden
+                            ? hiddenTabs.filter((id) => id !== tabId)
+                            : [...hiddenTabs, tabId];
+                          updateSettings({ hiddenSidebarTabs: next });
+                        };
+                        return (
+                          <div
+                            key={tabId}
+                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08]"
+                          >
+                            <span
+                              className={`text-xs font-medium ${
+                                isHidden ? 'text-zinc-500 line-through' : 'text-white'
+                              }`}
+                            >
+                              {TAB_LABELS[tabId] || tabId}
+                            </span>
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => moveTab(-1)}
+                                className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-[11px] text-zinc-300 disabled:opacity-30 transition-colors"
+                                title="Выше"
+                              >
+                                ↑
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === arr.length - 1}
+                                onClick={() => moveTab(1)}
+                                className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-[11px] text-zinc-300 disabled:opacity-30 transition-colors"
+                                title="Ниже"
+                              >
+                                ↓
+                              </button>
+                              {tabId !== 'home' && (
+                                <button
+                                  type="button"
+                                  onClick={toggleHide}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
+                                    isHidden
+                                      ? 'bg-white/[0.06] text-zinc-400 hover:text-white'
+                                      : 'bg-white text-black hover:bg-zinc-200'
+                                  }`}
+                                >
+                                  {isHidden ? 'Скрыто' : 'Видно'}
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="pt-2 border-t border-white/[0.06]">
                     <ToggleRow
                       title="Анимированный фон"

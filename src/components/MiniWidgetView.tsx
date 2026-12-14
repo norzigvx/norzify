@@ -38,6 +38,7 @@ export const MiniWidgetView: React.FC = () => {
   });
 
   useEffect(() => {
+    document.getElementById('boot-splash')?.remove();
     document.documentElement.style.background = 'transparent';
     document.body.style.background = 'transparent';
     const unsub = window.norzi?.onMiniWidgetState?.((s: MiniWidgetState) => {

@@ -76,7 +76,7 @@ function makeChartTrack(params: {
 
 function upscaleAppleCover(url?: string | null): string | null {
   if (!url) return null;
-  return url.replace(/\d+x\d+bb\./i, '500x500bb.');
+  return url.replace(/\d+x\d+bb\./i, '300x300bb.');
 }
 
 async function fetchYandexRussiaChart(limit = 50): Promise<{ tracks: DbTrack[]; albums: ChartAlbumItem[] }> {
@@ -101,7 +101,7 @@ async function fetchYandexRussiaChart(limit = 50): Promise<{ tracks: DbTrack[]; 
         : 'Artist';
       const coverUri =
         typeof t.coverUri === 'string' && t.coverUri
-          ? `https://${t.coverUri.replace('%%', '500x500')}`
+          ? `https://${t.coverUri.replace('%%', '400x400')}`
           : null;
       const durSec = t.durationMs ? Math.round(Number(t.durationMs) / 1000) : 195;
       const alb = t.albums?.[0];

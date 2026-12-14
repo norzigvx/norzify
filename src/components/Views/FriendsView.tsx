@@ -27,6 +27,7 @@ import {
   ListMusic
 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
+import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import {
   acceptFriendRequest,
   CloudProfile,
@@ -362,7 +363,9 @@ export const FriendsView: React.FC = () => {
   };
 
   return (
-    <div className="h-full overflow-y-auto">
+    <div className="relative h-full overflow-hidden">
+      <CosmicParticlesBackdrop />
+      <div className="relative z-10 h-full overflow-y-auto">
       <div className="px-6 sm:px-8 pt-6 pb-20 max-w-5xl mx-auto space-y-6">
         {/* ==================== MINIMALIST HEADER + SPLIT TABS ==================== */}
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1405,6 +1408,7 @@ export const FriendsView: React.FC = () => {
           setPendingConfirm(null);
         }}
       />
+      </div>
     </div>
   );
 };

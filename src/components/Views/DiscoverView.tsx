@@ -21,6 +21,7 @@ import { usePlayerStore } from '../../store/usePlayerStore';
 import { Track } from '../../types';
 import { formatDuration, isTrackExplicit } from '../../utils/format';
 import { TiltCard3D } from '../TiltCard3D';
+import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 
 type ChartRegion = 'global' | 'ru';
 type ChartPeriod = 'month' | 'year';
@@ -159,7 +160,9 @@ export const DiscoverView: React.FC = () => {
   const top10Albums = albums.slice(0, 10);
 
   return (
-    <div className="h-full overflow-y-auto overflow-x-hidden">
+    <div className="relative h-full overflow-hidden">
+      <CosmicParticlesBackdrop />
+      <div className="relative z-10 h-full overflow-y-auto overflow-x-hidden">
       <div className="px-6 sm:px-8 pt-6 pb-24 max-w-[1440px] mx-auto space-y-6">
         {/* Header + Controls */}
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -322,7 +325,15 @@ export const DiscoverView: React.FC = () => {
 
                           <div className="relative w-10 h-10 rounded-lg overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center border border-white/[0.06]">
                             {t.coverUrl ? (
-                              <img src={t.coverUrl} alt="" className="w-full h-full object-cover" />
+                              <img
+                                src={t.coverUrl}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                }}
+                                className="w-full h-full object-cover"
+                              />
                             ) : (
                               <Music2 className="w-4 h-4 text-zinc-600" />
                             )}
@@ -417,7 +428,15 @@ export const DiscoverView: React.FC = () => {
 
                           <div className="relative w-10 h-10 rounded-lg overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center border border-white/[0.06]">
                             {pl.coverUrl ? (
-                              <img src={pl.coverUrl} alt="" className="w-full h-full object-cover" />
+                              <img
+                                src={pl.coverUrl}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                }}
+                                className="w-full h-full object-cover"
+                              />
                             ) : (
                               <ListMusic className="w-4 h-4 text-zinc-600" />
                             )}
@@ -479,6 +498,10 @@ export const DiscoverView: React.FC = () => {
                               <img
                                 src={art.avatarUrl}
                                 alt={art.name}
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                }}
                                 className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
                               />
                             ) : (
@@ -536,7 +559,15 @@ export const DiscoverView: React.FC = () => {
 
                           <div className="relative w-10 h-10 rounded-lg overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center border border-white/[0.06]">
                             {alb.coverUrl ? (
-                              <img src={alb.coverUrl} alt="" className="w-full h-full object-cover" />
+                              <img
+                                src={alb.coverUrl}
+                                alt=""
+                                referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  (e.currentTarget as HTMLImageElement).style.display = 'none';
+                                }}
+                                className="w-full h-full object-cover"
+                              />
                             ) : (
                               <Disc3 className="w-4 h-4 text-zinc-600" />
                             )}
@@ -675,6 +706,7 @@ export const DiscoverView: React.FC = () => {
             </motion.div>
           </AnimatePresence>
         )}
+      </div>
       </div>
     </div>
   );

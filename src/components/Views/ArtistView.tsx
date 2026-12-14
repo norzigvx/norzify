@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Play, ArrowLeft, Disc3, Users, Music2, Loader2, Headphones, FolderPlus } from 'lucide-react';
+import { Play, ArrowLeft, Disc3, Users, Music2, Loader2, Headphones, FolderPlus, Bell, Check } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { ArtistAlbum } from '../../types';
 import { formatPlays } from '../../utils/format';
@@ -15,7 +15,7 @@ function formatFollowers(n: number): string {
 }
 
 export const ArtistView: React.FC = () => {
-  const { activeArtistProfile, isArtistLoading, user, playTrack, setActiveView, refreshLibrary, setToast } =
+  const { activeArtistProfile, isArtistLoading, user, settings, updateSettings, playTrack, setActiveView, refreshLibrary, setToast } =
     usePlayerStore();
   const [selectedAlbum, setSelectedAlbum] = useState<ArtistAlbum | null>(null);
   const [savingAlbumPl, setSavingAlbumPl] = useState(false);
@@ -92,6 +92,44 @@ export const ArtistView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
+            {(() => {
+              const followed = settings.followedArtists || [];
+              const isFollowed = followed.some(
+                (a) => a.name.toLowerCase() === profile.name.toLowerCase()
+              );
+              return (
+                <motion.button
+                  whileHover={{ scale: 1.04 }}
+                  whileTap={{ scale: 0.94 }}
+                  onClick={() => {
+                    const next = isFollowed
+                      ? followed.filter((a) => a.name.toLowerCase() !== profile.name.toLowerCase())
+                      : [
+                          {
+                            name: profile.name,
+                            avatarUrl: profile.avatarUrl || null,
+                            followedAt: Date.now()
+                          },
+                          ...followed
+                        ];
+                    updateSettings({ followedArtists: next });
+                    setToast(
+                      isFollowed
+                        ? `Вы отписались от ${profile.name}`
+                        : `Вы подписались на ${profile.name}`
+                    );
+                  }}
+                  className={`h-12 px-5 rounded-2xl font-semibold text-xs flex items-center gap-2 transition-colors border ${
+                    isFollowed
+                      ? 'bg-white/[0.12] border-white/25 text-white hover:bg-white/[0.18]'
+                      : 'bg-white/[0.05] border-white/15 text-zinc-200 hover:bg-white/[0.12] hover:text-white'
+                  }`}
+                >
+                  {isFollowed ? <Check className="w-4 h-4 text-emerald-400" /> : <Bell className="w-4 h-4" />}
+                  {isFollowed ? 'Вы подписаны' : 'Подписаться'}
+                </motion.button>
+              );
+            })()}
             {profile.tracks.length > 0 && (
               <motion.button
                 whileHover={{ scale: 1.04 }}

@@ -15,7 +15,8 @@ import {
   ListMusic,
   Check,
   User,
-  PictureInPicture2
+  PictureInPicture2,
+  Gamepad2
 } from 'lucide-react';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { TiltCard3D } from './TiltCard3D';
@@ -36,9 +37,11 @@ import {
 
 interface LiveNotifBanner {
   id: string;
-  kind: 'friend' | 'room' | 'playlist';
+  kind: 'friend' | 'room' | 'playlist' | 'milestone';
   title: string;
   subtitle: string;
+  coverUrl?: string | null;
+  accentColor?: string;
 }
 
 export const TitleBar: React.FC = () => {
@@ -50,6 +53,7 @@ export const TitleBar: React.FC = () => {
     user,
     setSearch,
     setActiveView,
+    updateSettings,
     joinListeningRoom,
     refreshSharedPlaylists,
     setToast
@@ -167,6 +171,23 @@ export const TitleBar: React.FC = () => {
   }, [user?.id]);
 
   useEffect(() => {
+    const onRich = (e: Event) => {
+      const detail = (e as CustomEvent<Partial<LiveNotifBanner>>).detail;
+      if (!detail?.title) return;
+      showLiveBanner({
+        id: detail.id || `rich:${Date.now()}`,
+        kind: detail.kind || 'milestone',
+        title: detail.title,
+        subtitle: detail.subtitle || '',
+        coverUrl: detail.coverUrl || null,
+        accentColor: detail.accentColor
+      });
+    };
+    window.addEventListener('norzify:rich-notification', onRich);
+    return () => window.removeEventListener('norzify:rich-notification', onRich);
+  }, []);
+
+  useEffect(() => {
     if (!notifOpen) return;
     const close = () => setNotifOpen(false);
     window.addEventListener('click', close);
@@ -254,13 +275,22 @@ export const TitleBar: React.FC = () => {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: 6, scale: 0.96 }}
                     transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                    className={`absolute right-0 top-9 w-80 max-h-[420px] overflow-y-auto rounded-2xl border shadow-2xl p-3 z-[80] space-y-2.5 ${
+                    className={`absolute right-0 top-9 w-80 max-h-[420px] overflow-y-auto rounded-2xl border shadow-2xl p-3 z-[80] space-y-2.5 overflow-x-hidden ${
                       isLightTheme
-                        ? 'bg-white/95 border-black/[0.10] text-black'
-                        : 'bg-[#0b0b10]/95 border-white/[0.12] text-white'
+                        ? 'bg-white/75 border-black/[0.12] text-black'
+                        : 'bg-black/55 border-white/[0.14] text-white'
                     }`}
-                    style={{ backdropFilter: 'blur(24px)' }}
+                    style={{
+                      backdropFilter: 'blur(28px)',
+                      boxShadow: isLightTheme
+                        ? '0 22px 60px rgba(0,0,0,0.18)'
+                        : '0 24px 64px rgba(0,0,0,0.75), 0 0 42px rgba(255,255,255,0.08)'
+                    }}
                   >
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full blur-[46px] opacity-30 bg-white/30"
+                    />
                     <div className="flex items-center justify-between px-1 pb-1 border-b border-white/[0.08]">
                       <span className="text-xs font-semibold">Уведомления</span>
                       {totalNotifs > 0 && (
@@ -438,6 +468,26 @@ export const TitleBar: React.FC = () => {
             </div>
           )}
 
+          {/* Game Mode (FPS Boost) Icon Button */}
+          <motion.button
+            whileHover={{ scale: 1.06 }}
+            whileTap={{ scale: 0.9 }}
+            transition={{ duration: 0.16 }}
+            onClick={() => {
+              const next = !settings.gameMode;
+              updateSettings({ gameMode: next });
+              setToast(next ? 'Игровой режим включён (макс. FPS)' : 'Игровой режим выключен');
+            }}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
+              settings.gameMode
+                ? 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/40 shadow-[0_0_14px_rgba(52,211,153,0.35)]'
+                : 'text-zinc-400 hover:text-white hover:bg-white/[0.09]'
+            }`}
+            title={settings.gameMode ? 'Игровой режим: ВКЛ (макс. FPS)' : 'Игровой режим (FPS Boost для игр)'}
+          >
+            <Gamepad2 className="w-3.5 h-3.5" />
+          </motion.button>
+
           {/* Always-on-Top Mini-Widget Toggle Button */}
           <motion.button
             whileHover={{ scale: 1.06 }}
@@ -508,7 +558,7 @@ export const TitleBar: React.FC = () => {
         </div>
       </header>
 
-      {/* Minimalist Top-Right Live Notification Toast (Friend Request / Room Invite / Playlist Share) */}
+      {/* Transparent Bloom Live Notification Toast (Friend Request / Room Invite / Playlist Share / 100% Milestone) */}
       <AnimatePresence>
         {liveBanner && (
           <motion.div
@@ -519,31 +569,56 @@ export const TitleBar: React.FC = () => {
             transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
             onClick={() => {
               setLiveBanner(null);
-              setNotifOpen(true);
+              if (liveBanner.kind !== 'milestone') setNotifOpen(true);
             }}
-            className={`fixed top-14 right-4 z-[95] w-80 p-3.5 rounded-2xl border shadow-2xl cursor-pointer flex items-center gap-3 ${
+            className={`fixed top-14 right-4 z-[95] w-84 max-w-[340px] p-3.5 rounded-2xl border shadow-2xl cursor-pointer flex items-center gap-3 overflow-hidden ${
               isLightTheme
-                ? 'bg-white/95 border-black/[0.12] text-black'
-                : 'bg-[#0d0d13]/95 border-white/[0.14] text-white'
+                ? 'bg-white/75 border-black/[0.12] text-black'
+                : 'bg-black/55 border-white/[0.15] text-white'
             }`}
-            style={{ backdropFilter: 'blur(22px)' }}
+            style={{
+              backdropFilter: 'blur(26px)',
+              boxShadow: `0 20px 55px rgba(0,0,0,0.65), 0 0 36px ${
+                liveBanner.accentColor ? `${liveBanner.accentColor}40` : 'rgba(255,255,255,0.12)'
+              }`
+            }}
           >
+            {/* Soft Inner Bloom */}
             <div
-              className={`w-9 h-9 rounded-xl shrink-0 flex items-center justify-center ${
-                isLightTheme ? 'bg-black/[0.06] text-black' : 'bg-white/[0.08] text-white'
-              }`}
-            >
-              {liveBanner.kind === 'friend' ? (
-                <UserPlus className="w-4 h-4" />
-              ) : liveBanner.kind === 'room' ? (
-                <Radio className="w-4 h-4" />
-              ) : (
-                <ListMusic className="w-4 h-4" />
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
+              aria-hidden="true"
+              style={{
+                background: `radial-gradient(circle at 15% 50%, ${
+                  liveBanner.accentColor || 'rgba(255,255,255,0.35)'
+                } 0%, transparent 70%)`
+              }}
+              className="pointer-events-none absolute inset-0 opacity-30"
+            />
+            {liveBanner.coverUrl ? (
+              <div className="relative z-10 w-10 h-10 rounded-xl overflow-hidden bg-zinc-900 border border-white/20 shrink-0 shadow-lg">
+                <img src={liveBanner.coverUrl} alt="" className="w-full h-full object-cover" />
+              </div>
+            ) : (
+              <div
+                className={`relative z-10 w-9 h-9 rounded-xl shrink-0 flex items-center justify-center border ${
+                  isLightTheme
+                    ? 'bg-black/[0.06] border-black/10 text-black'
+                    : 'bg-white/[0.08] border-white/15 text-white'
+                }`}
+              >
+                {liveBanner.kind === 'friend' ? (
+                  <UserPlus className="w-4 h-4" />
+                ) : liveBanner.kind === 'room' ? (
+                  <Radio className="w-4 h-4" />
+                ) : (
+                  <ListMusic className="w-4 h-4" />
+                )}
+              </div>
+            )}
+            <div className="relative z-10 min-w-0 flex-1">
               <div className="text-xs font-semibold truncate">{liveBanner.title}</div>
-              <div className="text-[11px] text-zinc-400 truncate mt-0.5">{liveBanner.subtitle}</div>
+              <div className={`text-[11px] truncate mt-0.5 ${isLightTheme ? 'text-zinc-600' : 'text-zinc-300'}`}>
+                {liveBanner.subtitle}
+              </div>
             </div>
             <button
               type="button"
@@ -551,7 +626,7 @@ export const TitleBar: React.FC = () => {
                 e.stopPropagation();
                 setLiveBanner(null);
               }}
-              className="p-1 rounded-lg text-zinc-400 hover:text-white transition-colors"
+              className="relative z-10 p-1 rounded-lg text-zinc-400 hover:text-white transition-colors"
             >
               <X className="w-3.5 h-3.5" />
             </button>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from './store/usePlayerStore';
 import { AnimatedBackground } from './components/AnimatedBackground';
@@ -72,6 +72,7 @@ class ViewErrorBoundary extends React.Component<
 
 export const App: React.FC = () => {
   if (typeof window !== 'undefined' && window.location.hash === '#mini-widget') {
+    document.getElementById('boot-splash')?.remove();
     return <MiniWidgetView />;
   }
 
@@ -139,6 +140,67 @@ export const App: React.FC = () => {
     window.norzi?.setAutoCacheOnExit?.(settings.autoCacheOnExit ?? true);
   }, [settings.autoCacheOnExit]);
 
+  // Play soft, modern spatial chime when a new participant joins the room
+  const prevRoomIdsRef = useRef<Set<string>>(new Set());
+  const roomSoundInitRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!activeRoom?.id) {
+      prevRoomIdsRef.current = new Set();
+      roomSoundInitRef.current = null;
+      return;
+    }
+    const currentIds = new Set((roomParticipants || []).map((p) => p.id).filter(Boolean));
+    if (roomSoundInitRef.current !== activeRoom.id) {
+      roomSoundInitRef.current = activeRoom.id;
+      prevRoomIdsRef.current = currentIds;
+      return;
+    }
+    let hasNewGuest = false;
+    for (const id of currentIds) {
+      if (id !== user?.id && !prevRoomIdsRef.current.has(id)) {
+        hasNewGuest = true;
+        break;
+      }
+    }
+    prevRoomIdsRef.current = currentIds;
+
+    if (hasNewGuest && settings.notifications !== false) {
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          const now = ctx.currentTime;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.setValueAtTime(1450, now);
+          filter.connect(ctx.destination);
+
+          const playTone = (freq: number, delay: number, peak: number, dur: number) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + delay);
+            gain.gain.setValueAtTime(0.0001, now + delay);
+            gain.gain.linearRampToValueAtTime(peak, now + delay + 0.045);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
+            osc.connect(gain);
+            gain.connect(filter);
+            osc.start(now + delay);
+            osc.stop(now + delay + dur + 0.05);
+          };
+
+          // Warm organic harmonic chime (Fmaj9 feel)
+          playTone(523.25, 0, 0.055, 0.55);     // C5
+          playTone(659.25, 0.09, 0.05, 0.65);   // E5
+          playTone(783.99, 0.17, 0.04, 0.85);   // G5
+          setTimeout(() => ctx.close().catch(() => {}), 1400);
+        }
+      } catch {
+        // ignore audio context errors
+      }
+    }
+  }, [activeRoom?.id, roomParticipants, user?.id, settings.notifications]);
+
   // Track time spent together with friends in Listen Together rooms (every 30s -> Cloud)
   useEffect(() => {
     if (!activeRoom?.id || !user?.id) return;
@@ -176,6 +238,7 @@ export const App: React.FC = () => {
     html.setAttribute('data-anim', settings.animSpeed || 'normal');
     html.setAttribute('data-density', settings.trackDensity || 'comfortable');
     html.setAttribute('data-3d-tilt', (settings.enable3dTilt ?? true) ? 'true' : 'false');
+    html.setAttribute('data-game-mode', settings.gameMode ? 'true' : 'false');
     html.removeAttribute('data-liquid-glass');
     if (settings.customAccent) {
       html.style.setProperty('--accent-glow', `${settings.customAccent}88`);
@@ -655,16 +718,32 @@ export const App: React.FC = () => {
       <AmbientScreensaver />
       <LuffyEasterEgg />
 
-      {/* Toast Notification */}
+      {/* Transparent Bloom Toast Notification */}
       <AnimatePresence>
         {toastMessage && (
           <motion.div
             initial={{ opacity: 0, y: 18, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 14, scale: 0.96 }}
-            className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-white text-black text-xs font-semibold shadow-[0_12px_40px_rgba(0,0,0,0.8)]"
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            style={{
+              backdropFilter: 'blur(26px)',
+              boxShadow: `0 18px 50px rgba(0,0,0,0.72), 0 0 34px ${
+                coverBloomColor ? `${coverBloomColor}` : 'rgba(255,255,255,0.14)'
+              }`
+            }}
+            className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-2xl bg-black/55 border border-white/[0.16] text-white text-xs font-semibold overflow-hidden"
           >
-            {toastMessage}
+            <span
+              aria-hidden="true"
+              style={{
+                background: `radial-gradient(circle at 50% 50%, ${
+                  coverBloomColor || 'rgba(255,255,255,0.28)'
+                } 0%, transparent 72%)`
+              }}
+              className="pointer-events-none absolute inset-0 opacity-35"
+            />
+            <span className="relative z-10">{toastMessage}</span>
           </motion.div>
         )}
       </AnimatePresence>

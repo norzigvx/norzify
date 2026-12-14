@@ -74,6 +74,7 @@ export const TasteMapView: React.FC = () => {
         <TasteConstellation3D
           fullScreen
           artists={otherDetails.topArtists || []}
+          myArtists={stats.topArtists || []}
           accentColor={otherAccent}
           targetUser={{
             id: otherDetails.profile.id,

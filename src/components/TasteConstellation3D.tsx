@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Play, Pause, Check, Lock, X, Music2, ArrowUpRight, ArrowLeft } from 'lucide-react';
+import { Play, Pause, Check, Lock, X, Music2, ArrowUpRight, ArrowLeft, GitCompare } from 'lucide-react';
 import { ArtistProfile, Track } from '../types';
 import {
   ArtistExplorationState,
@@ -31,6 +31,7 @@ export interface TasteMapTargetUser {
 
 interface TasteConstellation3DProps {
   artists: ConstellationArtist[];
+  myArtists?: ConstellationArtist[];
   accentColor: string;
   onSelectArtist: (artist: string) => void;
   onOpenSelfProfile?: () => void;
@@ -149,6 +150,7 @@ function mergeExplorationStates(a: ArtistExplorationState, b: ArtistExplorationS
 
 export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   artists,
+  myArtists = [],
   accentColor,
   onSelectArtist,
   onOpenSelfProfile,
@@ -194,6 +196,33 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
 
   const [selectedIdx, setSelectedIdx] = useState<number>(-1);
   const [cursorOnStar, setCursorOnStar] = useState(false);
+  const [compareMode, setCompareMode] = useState(false);
+  const notifiedAlmostRef = useRef<Set<string>>(new Set());
+
+  const myArtistKeysSet = useMemo(() => {
+    const s = new Set<string>();
+    const list = myArtists.length > 0 ? myArtists : stats.topArtists || [];
+    for (const a of list) {
+      const k = normalizeExplorationArtistKey(a.artist);
+      if (k) s.add(k);
+    }
+    return s;
+  }, [myArtists, stats.topArtists]);
+
+  const compareModeRef = useRef(compareMode);
+  compareModeRef.current = compareMode;
+  const myArtistKeysRef = useRef(myArtistKeysSet);
+  myArtistKeysRef.current = myArtistKeysSet;
+
+  const sharedArtistsCount = useMemo(() => {
+    if (!isViewingOther) return 0;
+    let c = 0;
+    for (const a of artists) {
+      const k = normalizeExplorationArtistKey(a.artist);
+      if (k && myArtistKeysSet.has(k)) c++;
+    }
+    return c;
+  }, [isViewingOther, artists, myArtistKeysSet]);
 
   const [resolvedAvatars, setResolvedAvatars] = useState<Record<string, string | null>>({});
   const [catalogMap, setCatalogMap] = useState<Record<string, ArtistCatalogEntry>>({});
@@ -774,6 +803,24 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       return;
     }
     const artistKey = activeArtistData.node.artistKey;
+    if (
+      activeArtistData.total - activeArtistData.unlocked === 1 &&
+      !notifiedAlmostRef.current.has(artistKey)
+    ) {
+      notifiedAlmostRef.current.add(artistKey);
+      window.dispatchEvent(
+        new CustomEvent('norzify:rich-notification', {
+          detail: {
+            id: `almost:${artistKey}`,
+            kind: 'milestone',
+            title: 'До 100% остался 1 трек!',
+            subtitle: `${activeArtistData.node.artist} — послушайте ещё один трек`,
+            coverUrl: activeArtistData.avatar || activeArtistData.node.coverUrl,
+            accentColor
+          }
+        })
+      );
+    }
     const alreadyCompleted = exploration.completedArtists.includes(artistKey);
     if (activeArtistData.isCompleted && !alreadyCompleted) {
       const allKeys = activeArtistData.items
@@ -1097,30 +1144,41 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
 
         // 5. Draw Artist Stars Back-to-Front
         const backToFront = [...projected].sort((a, b) => b.z - a.z);
+        const isCompare = compareModeRef.current;
+        const myKeys = myArtistKeysRef.current;
         for (const item of backToFront) {
           const { node, sx, sy, scale } = item;
           const isFocused = node.index === highlightIdx;
           const isConn = connectedToActive.has(node.index);
           const isCompleted = completedRef.current.has(node.artistKey);
-          const dimFactor = highlightIdx >= 0 ? (isFocused ? 1 : isConn ? 0.45 : 0.16) : 1;
-          const r = isFocused ? item.radius * 1.32 : item.radius;
+          const isShared = isCompare && node.index > 0 && myKeys.has(node.artistKey);
+          const compareDim = isCompare && node.index > 0 && !isShared ? 0.36 : 1;
+          const dimFactor = (highlightIdx >= 0 ? (isFocused ? 1 : isConn ? 0.45 : 0.16) : 1) * compareDim;
+          const r = isFocused ? item.radius * 1.32 : isShared ? item.radius * 1.14 : item.radius;
 
           ctx.save();
           ctx.globalAlpha = Math.max(0.14, Math.min(1, (0.45 + scale * 0.55) * dimFactor));
 
-          // Subtle Outer Aura Bloom
-          const auraR = r * (isFocused ? 2.8 : node.index === 0 ? 2.5 : 1.85);
+          // Subtle Outer Aura Bloom (emerald glow for shared artists in compare mode!)
+          const auraColor = isShared ? '#34d399' : accent;
+          const auraR = r * (isFocused ? 2.8 : isShared ? 2.5 : node.index === 0 ? 2.5 : 1.85);
           const grad = ctx.createRadialGradient(sx, sy, r * 0.2, sx, sy, auraR);
-          grad.addColorStop(0, hexOrRgbToRgba(accent, isFocused ? 0.55 : isCompleted ? 0.42 : 0.24));
-          grad.addColorStop(0.55, hexOrRgbToRgba(accent, isFocused ? 0.18 : 0.06));
+          grad.addColorStop(0, hexOrRgbToRgba(auraColor, isFocused || isShared ? 0.58 : isCompleted ? 0.42 : 0.24));
+          grad.addColorStop(0.55, hexOrRgbToRgba(auraColor, isFocused || isShared ? 0.2 : 0.06));
           grad.addColorStop(1, 'rgba(0,0,0,0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.arc(sx, sy, auraR, 0, Math.PI * 2);
           ctx.fill();
 
-          // Completed 100% Outer Halo Ring
-          if (isCompleted) {
+          // Completed 100% or Shared Compare Outer Halo Ring
+          if (isShared) {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r + 5, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(52, 211, 153, 0.92)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else if (isCompleted) {
             ctx.beginPath();
             ctx.arc(sx, sy, r + 5, 0, Math.PI * 2);
             ctx.strokeStyle = hexOrRgbToRgba(accent, isFocused ? 0.95 : 0.72);
@@ -1265,6 +1323,24 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             'Карта вкуса'
           )}
         </h2>
+        {isViewingOther && (
+          <button
+            type="button"
+            onClick={() => setCompareMode((v) => !v)}
+            className={`absolute right-6 top-5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+              compareMode
+                ? 'bg-emerald-400/20 border-emerald-400/50 text-emerald-200 shadow-[0_0_20px_rgba(52,211,153,0.3)]'
+                : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/[0.12] text-zinc-200 hover:text-white'
+            }`}
+          >
+            <GitCompare className="w-3.5 h-3.5" />
+            <span>
+              {compareMode
+                ? `Общих артистов: ${sharedArtistsCount}`
+                : 'Сравнить с моим'}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Interactive 3D Canvas Stage + Right-Side Artist Exploration Panel */}

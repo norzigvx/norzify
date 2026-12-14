@@ -265,6 +265,10 @@ export interface AppSettings {
   ambientIdleMinutes: number;
   autoCacheOnExit: boolean;
   enable3dTilt: boolean;
+  gameMode: boolean;
+  sidebarOrder: string[];
+  hiddenSidebarTabs: string[];
+  followedArtists: Array<{ name: string; avatarUrl: string | null; followedAt: number }>;
   waveKineticStyle: 'orbital' | 'pulse' | 'nebula' | 'minimal';
   waveBeatIntensity: number;
   waveEdgeBlur: number;
