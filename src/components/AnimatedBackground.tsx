@@ -1,6 +1,125 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
+
+interface ShootingStarItem {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  len: number;
+  life: number;
+  maxLife: number;
+  width: number;
+}
+
+const CosmosShootingStars: React.FC = () => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let rafId = 0;
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const resize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const stars: ShootingStarItem[] = [];
+    let nextSpawnAt = performance.now() + 450;
+
+    const spawnStar = () => {
+      const startX = width * (0.25 + Math.random() * 0.85);
+      const startY = -10 + Math.random() * (height * 0.42);
+      const angle = (Math.PI * 0.72) + (Math.random() - 0.5) * 0.14; // diagonal down-left
+      const speed = 7.5 + Math.random() * 6.5;
+      stars.push({
+        x: startX,
+        y: startY,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        len: 95 + Math.random() * 95,
+        life: 0,
+        maxLife: 48 + Math.random() * 34,
+        width: 1.1 + Math.random() * 0.8
+      });
+    };
+
+    // Spawn one immediately so the cosmos feels alive right away
+    spawnStar();
+
+    const tick = (now: number) => {
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, width, height);
+
+        if (now >= nextSpawnAt && stars.length < 6) {
+          spawnStar();
+          nextSpawnAt = now + 900 + Math.random() * 1700;
+        }
+
+        for (let i = stars.length - 1; i >= 0; i--) {
+          const s = stars[i];
+          s.x += s.vx;
+          s.y += s.vy;
+          s.life += 1;
+
+          const prog = s.life / s.maxLife;
+          if (prog >= 1 || s.x < -200 || s.y > height + 200) {
+            stars.splice(i, 1);
+            continue;
+          }
+
+          const alpha = prog < 0.16 ? prog / 0.16 : prog > 0.65 ? (1 - prog) / 0.35 : 1;
+          const speedMag = Math.hypot(s.vx, s.vy) || 1;
+          const tailX = s.x - (s.vx / speedMag) * s.len * Math.min(1, prog * 2.5);
+          const tailY = s.y - (s.vy / speedMag) * s.len * Math.min(1, prog * 2.5);
+
+          const grad = ctx.createLinearGradient(s.x, s.y, tailX, tailY);
+          grad.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * alpha).toFixed(3)})`);
+          grad.addColorStop(0.28, `rgba(220, 235, 255, ${(0.45 * alpha).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+          ctx.beginPath();
+          ctx.moveTo(s.x, s.y);
+          ctx.lineTo(tailX, tailY);
+          ctx.strokeStyle = grad;
+          ctx.lineWidth = s.width;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+
+          // Soft glowing star head
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.width * 1.15, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 255, 255, ${(0.92 * alpha).toFixed(3)})`;
+          ctx.fill();
+        }
+
+        ctx.restore();
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+    };
+  }, []);
+
+  return <canvas ref={canvasRef} className="absolute inset-0 w-full h-full pointer-events-none" />;
+};
 
 export const AnimatedBackground: React.FC = () => {
   const isPlaying = usePlayerStore((s) => s.isPlaying);
@@ -126,29 +245,7 @@ export const AnimatedBackground: React.FC = () => {
             style={{ transform: `translate3d(${-offset.x * 0.5}px, ${-offset.y * 0.5}px, 0) scale(1.06)` }}
             className="absolute -inset-12 bg-pattern-stars transition-transform duration-300 ease-out opacity-95"
           />
-          {/* Periodic Smooth Shooting Stars */}
-          <div className="absolute inset-0 overflow-hidden pointer-events-none">
-            <span
-              className="cosmos-shooting-star"
-              style={{ top: '8%', left: '78%', animationDuration: '9.5s', animationDelay: '1.2s' }}
-            />
-            <span
-              className="cosmos-shooting-star"
-              style={{ top: '18%', left: '46%', animationDuration: '13s', animationDelay: '5.4s', width: '115px' }}
-            />
-            <span
-              className="cosmos-shooting-star"
-              style={{ top: '4%', left: '92%', animationDuration: '16.5s', animationDelay: '9.8s', width: '165px' }}
-            />
-            <span
-              className="cosmos-shooting-star"
-              style={{ top: '34%', left: '84%', animationDuration: '19s', animationDelay: '14.2s', width: '125px' }}
-            />
-            <span
-              className="cosmos-shooting-star"
-              style={{ top: '12%', left: '62%', animationDuration: '23s', animationDelay: '19.5s', width: '135px' }}
-            />
-          </div>
+          <CosmosShootingStars />
         </>
       )}
 

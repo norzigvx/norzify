@@ -354,6 +354,11 @@ const AmbientParticles: React.FC<{ kind?: ParticleKind; variant: 'avatar' | 'car
   );
 };
 
+export function getAvatarFramePng(frameId?: AvatarFrameId | null): string | null {
+  if (!frameId || frameId === 'none') return null;
+  return AVATAR_PNG_MAP[frameId]?.src || null;
+}
+
 /**
  * High-detail static & slow-animated Avatar Frame overlay.
  */

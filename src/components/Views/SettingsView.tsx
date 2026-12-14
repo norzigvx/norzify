@@ -552,15 +552,45 @@ export const SettingsView: React.FC = () => {
 
   const appearanceSubTabs: Array<{ id: AppearanceSubTab; label: string }> = [
     { id: 'general', label: 'Главный' },
-    { id: 'themes', label: 'Темы (25)' },
+    { id: 'themes', label: `Темы (${THEMES.length})` },
     { id: 'wave', label: 'Моя волна' },
     { id: 'miniplayer', label: 'Мини-плеер' },
     { id: 'fullscreen', label: 'Fullscreen плеер' }
   ];
 
+  const activeAccountBg = tab === 'account' ? user?.backgroundUrl || null : null;
+
   return (
-    <div className="h-full w-full flex flex-col px-8 py-6 min-h-0 max-w-5xl mx-auto">
-      <div className="shrink-0 mb-5">
+    <div className="relative h-full w-full flex flex-col px-8 py-6 min-h-0 max-w-5xl mx-auto">
+      {/* User's Custom Profile Background when inside Account Settings */}
+      <AnimatePresence>
+        {activeAccountBg && (
+          <motion.div
+            key={activeAccountBg}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+          >
+            <img
+              src={activeAccountBg}
+              alt=""
+              style={{
+                filter: `blur(${settings.profileBgBlur ?? 6}px)`,
+                transform: 'scale(1.04)'
+              }}
+              className="w-full h-full object-cover opacity-55"
+            />
+            <div
+              style={{ backgroundColor: `rgba(0, 0, 0, ${Math.max(0.45, settings.profileBgDim ?? 0.55)})` }}
+              className="absolute inset-0"
+            />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <div className="relative z-10 shrink-0 mb-5">
         <h1 className="text-3xl font-bold font-display text-white">Настройки</h1>
 
         {/* Primary Settings Tabs */}
@@ -592,7 +622,7 @@ export const SettingsView: React.FC = () => {
       </div>
 
       {/* Scrollable Tab Body */}
-      <div className="flex-1 overflow-y-auto pr-1 pb-6">
+      <div className="relative z-10 flex-1 overflow-y-auto pr-1 pb-6">
         <AnimatePresence mode="wait">
           {/* ==================== TAB 1: ВИД ==================== */}
           {tab === 'appearance' && (

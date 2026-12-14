@@ -21,7 +21,6 @@ import {
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { syncCloudStatsWithLocal } from '../../services/cloudService';
 import { Track } from '../../types';
-import { TasteConstellation3D } from '../TasteConstellation3D';
 
 function formatListeningTime(seconds: number): { value: string; unit: string; sub: string } {
   if (seconds < 60) return { value: `${Math.round(seconds)}`, unit: 'сек', sub: 'Время в плеере' };
@@ -89,7 +88,6 @@ export const StatsView: React.FC = () => {
     coverBloomColor,
     refreshStats,
     playTrack,
-    openArtistProfile,
     openAuthModal,
     setToast
   } = usePlayerStore();
@@ -639,13 +637,6 @@ export const StatsView: React.FC = () => {
             </div>
           </section>
         </div>
-
-        {/* ==================== INTERACTIVE 3D TASTE CONSTELLATION ==================== */}
-        <TasteConstellation3D
-          artists={stats.topArtists || []}
-          accentColor={accent}
-          onSelectArtist={(artist) => openArtistProfile(artist)}
-        />
 
         {/* ==================== MOST PLAYED TRACKS (REPLACES TOP ARTISTS!) ==================== */}
         <section

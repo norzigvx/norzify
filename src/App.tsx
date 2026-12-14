@@ -8,6 +8,7 @@ import { Sidebar } from './components/Sidebar';
 import { PlayerBar } from './components/PlayerBar';
 import { HomeView } from './components/Views/HomeView';
 import { SearchView } from './components/Views/SearchView';
+import { TasteMapView } from './components/Views/TasteMapView';
 import { LibraryView } from './components/Views/LibraryView';
 import { OfflineVaultView } from './components/Views/OfflineVaultView';
 import { PlaylistView } from './components/Views/PlaylistView';
@@ -565,6 +566,7 @@ export const App: React.FC = () => {
               {activeView === 'home' && <HomeView />}
               {activeView === 'discover' && <DiscoverView />}
               {activeView === 'search' && <SearchView />}
+              {activeView === 'taste-map' && <TasteMapView />}
               {activeView === 'library' && <LibraryView />}
               {activeView === 'offline' && <OfflineVaultView />}
               {activeView === 'playlist' && <PlaylistView />}

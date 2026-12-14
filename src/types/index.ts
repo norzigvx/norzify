@@ -288,7 +288,7 @@ export interface AppSettings {
 
 export type RepeatMode = 'off' | 'all' | 'one';
 export type SearchTab = 'all' | 'local' | 'youtube' | 'soundcloud';
-export type NavView = 'home' | 'discover' | 'search' | 'library' | 'offline' | 'playlist' | 'stats' | 'settings' | 'artist' | 'profile' | 'friends' | 'friend-profile';
+export type NavView = 'home' | 'discover' | 'search' | 'taste-map' | 'library' | 'offline' | 'playlist' | 'stats' | 'settings' | 'artist' | 'profile' | 'friends' | 'friend-profile';
 
 export interface NorziAPI {
   windowControl: (action: 'minimize' | 'maximize' | 'close') => Promise<void>;

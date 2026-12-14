@@ -10,6 +10,7 @@ import {
   saveCloudArtistExploration
 } from '../services/cloudService';
 import { TiltCard3D } from './TiltCard3D';
+import { decodeProfileFrames, getAvatarFramePng } from './ProfileFrames';
 import { usePlayerStore } from '../store/usePlayerStore';
 
 export interface ConstellationArtist {
@@ -22,10 +23,13 @@ interface TasteConstellation3DProps {
   artists: ConstellationArtist[];
   accentColor: string;
   onSelectArtist: (artist: string) => void;
+  onOpenSelfProfile?: () => void;
+  fullScreen?: boolean;
 }
 
 interface StarNode {
   index: number;
+  isSelf?: boolean;
   artist: string;
   artistKey: string;
   plays: number;
@@ -46,6 +50,15 @@ interface BgStar {
   size: number;
   phase: number;
   speed: number;
+  color: string;
+}
+
+interface DistantPlanet {
+  name: 'sun' | 'earth' | 'mars' | 'saturn' | 'neptune';
+  x: number;
+  y: number;
+  z: number;
+  radius: number;
 }
 
 interface ArtistCatalogEntry {
@@ -131,10 +144,30 @@ function mergeExplorationStates(a: ArtistExplorationState, b: ArtistExplorationS
 export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   artists,
   accentColor,
-  onSelectArtist
+  onSelectArtist,
+  onOpenSelfProfile,
+  fullScreen = false
 }) => {
-  const { user, stats, recentTracks, currentTrack, isPlaying, playTrack, togglePlay, setToast } = usePlayerStore();
+  const { user, stats, recentTracks, currentTrack, isPlaying, playTrack, togglePlay, setActiveView, setToast } =
+    usePlayerStore();
   const uidKey = user?.id || 'guest';
+  const { avatarFrame: selfAvatarFrame } = useMemo(() => decodeProfileFrames(user?.badge), [user?.badge]);
+  const selfFramePng = useMemo(() => getAvatarFramePng(selfAvatarFrame), [selfAvatarFrame]);
+  const selfFrameImgRef = useRef<HTMLImageElement | null>(null);
+  const onOpenSelfRef = useRef(onOpenSelfProfile);
+  onOpenSelfRef.current = onOpenSelfProfile;
+
+  // Preload user's equipped avatar frame PNG for 60fps Canvas drawing on the center node
+  useEffect(() => {
+    selfFrameImgRef.current = null;
+    if (!selfFramePng) return;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      selfFrameImgRef.current = img;
+    };
+    img.src = selfFramePng;
+  }, [selfFramePng]);
 
   const sectionRef = useRef<HTMLElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -288,39 +321,81 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     });
   }, [currentTrack?.id, currentTrack?.title]);
 
-  // Build 3D Fibonacci constellation nodes
-  const { nodes, edges, bgStars } = useMemo(() => {
-    const top = (artists || []).slice(0, 18);
-    const totalPlays = Math.max(1, top.reduce((acc, a) => acc + (a.plays || 0), 0));
-    const maxPlays = Math.max(1, top[0]?.plays || 1);
+  // Build infinite multi-shell 3D Fibonacci constellation with User Profile at center (excluding comma/feat artists)
+  const { nodes, edges, bgStars, planets } = useMemo(() => {
+    const mergedMap = new Map<string, ConstellationArtist>();
 
-    const builtNodes: StarNode[] = top.map((item, idx) => {
+    const addArtistCandidate = (nameRaw: string, plays: number, coverUrl: string | null) => {
+      const name = String(nameRaw || '').trim();
+      if (!name || name.toLowerCase() === 'unknown artist') return;
+      // Exclude collaborations / feats with commas in artist name
+      if (name.includes(',')) return;
+      const key = normalizeExplorationArtistKey(name);
+      if (!key) return;
+      const prev = mergedMap.get(key);
+      if (!prev) {
+        mergedMap.set(key, { artist: name, plays: Math.max(1, plays), coverUrl });
+      } else {
+        prev.plays = Math.max(prev.plays, plays);
+        if (!prev.coverUrl && coverUrl) prev.coverUrl = coverUrl;
+      }
+    };
+
+    (artists || []).forEach((a) => addArtistCandidate(a.artist, a.plays || 1, a.coverUrl || null));
+    for (const list of Object.values(knownTracksByArtist)) {
+      if (!list?.length) continue;
+      const first = list[0];
+      const totalP = list.reduce((acc, tr) => acc + (Number(tr.playCount) || 1), 0);
+      addArtistCandidate(first.artist, totalP, first.coverUrl || null);
+    }
+
+    const sortedArtists = Array.from(mergedMap.values()).sort((a, b) => (b.plays || 0) - (a.plays || 0));
+    const totalPlays = Math.max(1, sortedArtists.reduce((acc, a) => acc + (a.plays || 0), 0));
+    const maxPlays = Math.max(1, sortedArtists[0]?.plays || 1);
+
+    // Node 0: User's own account at the center of the Taste Galaxy!
+    const selfNode: StarNode = {
+      index: 0,
+      isSelf: true,
+      artist: user?.displayName || user?.username || 'Мой профиль',
+      artistKey: '__self__',
+      plays: stats.totalPlays || 0,
+      sharePct: 100,
+      coverUrl: user?.avatarUrl || null,
+      x: 0,
+      y: 0,
+      z: 0,
+      baseRadius: 31,
+      tier: 'core',
+      phase: 0
+    };
+
+    // Infinite expanding 3D Fibonacci shells so any number of artists space out evenly
+    const artistNodes: StarNode[] = sortedArtists.map((item, i) => {
+      const idx = i + 1;
       const ratio = (item.plays || 0) / maxPlays;
       const sharePct = Math.round(((item.plays || 0) / totalPlays) * 100);
-      let x = 0;
-      let y = 0;
-      let z = 0;
-      let tier: StarNode['tier'] = 'outer';
 
-      if (idx === 0) {
-        x = 0;
-        y = 0;
-        z = 0;
-        tier = 'core';
-      } else {
-        const n = Math.max(1, top.length - 1);
-        const k = idx - 1;
-        const phi = Math.acos(1 - (2 * (k + 0.5)) / n);
-        const theta = Math.PI * (1 + Math.sqrt(5)) * (k + 1);
-        const shellR = idx <= 5 ? 118 + (idx % 2) * 16 : 162 + ((idx * 19) % 34);
-        x = shellR * Math.sin(phi) * Math.cos(theta);
-        y = shellR * Math.cos(phi) * 0.82;
-        z = shellR * Math.sin(phi) * Math.sin(theta);
-        tier = idx <= 5 ? 'mid' : 'outer';
+      // Shell capacity grows gently outward: 8 -> 14 -> 22 -> 30 -> ...
+      let shellIdx = 0;
+      let rem = i;
+      let cap = 8;
+      while (rem >= cap) {
+        rem -= cap;
+        shellIdx += 1;
+        cap = 8 + shellIdx * 6;
       }
+
+      const phi = Math.acos(1 - (2 * (rem + 0.5)) / cap);
+      const theta = Math.PI * (1 + Math.sqrt(5)) * (rem + 1) + shellIdx * 1.1;
+      const shellR = 118 + shellIdx * 54 + ((i * 11) % 16);
+      const x = shellR * Math.sin(phi) * Math.cos(theta);
+      const y = shellR * Math.cos(phi) * 0.84;
+      const z = shellR * Math.sin(phi) * Math.sin(theta);
 
       return {
         index: idx,
+        isSelf: false,
         artist: item.artist,
         artistKey: normalizeExplorationArtistKey(item.artist),
         plays: item.plays,
@@ -329,11 +404,13 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         x,
         y,
         z,
-        baseRadius: idx === 0 ? 27 : Math.max(13, Math.round(13 + ratio * 11)),
-        tier,
+        baseRadius: Math.max(12, Math.round(13 + ratio * 11)),
+        tier: shellIdx === 0 ? 'mid' : 'outer',
         phase: idx * 1.37
       };
     });
+
+    const builtNodes: StarNode[] = [selfNode, ...artistNodes];
 
     const edgeSet = new Set<string>();
     const builtEdges: Array<[number, number, number]> = [];
@@ -345,7 +422,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       builtEdges.push([a, b, (a * 0.37 + b * 0.71) % 1]);
     };
 
-    for (let i = 1; i < Math.min(builtNodes.length, 7); i++) {
+    // Connect user center to top inner-shell artists
+    for (let i = 1; i < Math.min(builtNodes.length, 9); i++) {
       addEdge(0, i);
     }
 
@@ -365,7 +443,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       if (dists[1]) addEdge(i, dists[1].j);
     }
 
-    const stars: BgStar[] = Array.from({ length: 110 }, (_, i) => {
+    const starPalette = ['#ffffff', '#dbeafe', '#fef3c7', '#e0e7ff', '#fce7f3', '#ffffff'];
+    const stars: BgStar[] = Array.from({ length: 190 }, (_, i) => {
       const s1 = Math.sin(i * 12.9898 + 1.1) * 43758.5453;
       const s2 = Math.sin(i * 78.233 + 3.7) * 24634.6345;
       const s3 = Math.sin(i * 39.425 + 6.3) * 18345.1234;
@@ -374,19 +453,28 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       const r3 = s3 - Math.floor(s3);
       const theta = r1 * Math.PI * 2;
       const phi = Math.acos(2 * r2 - 1);
-      const rad = 240 + r3 * 160;
+      const rad = 280 + r3 * 240;
       return {
         x: rad * Math.sin(phi) * Math.cos(theta),
         y: rad * Math.cos(phi),
         z: rad * Math.sin(phi) * Math.sin(theta),
-        size: r3 > 0.85 ? 2.0 : r3 > 0.45 ? 1.35 : 0.85,
+        size: r3 > 0.88 ? 2.3 : r3 > 0.5 ? 1.45 : 0.9,
         phase: r1 * 6.28,
-        speed: 0.6 + r2 * 1.4
+        speed: 0.55 + r2 * 1.45,
+        color: starPalette[i % starPalette.length]
       };
     });
 
-    return { nodes: builtNodes, edges: builtEdges, bgStars: stars };
-  }, [artists]);
+    const distantPlanets: DistantPlanet[] = [
+      { name: 'sun', x: 390, y: -230, z: 220, radius: 34 },
+      { name: 'earth', x: -370, y: -150, z: 180, radius: 22 },
+      { name: 'mars', x: -310, y: 210, z: -190, radius: 16 },
+      { name: 'saturn', x: 340, y: 195, z: -210, radius: 24 },
+      { name: 'neptune', x: -90, y: -285, z: -310, radius: 18 }
+    ];
+
+    return { nodes: builtNodes, edges: builtEdges, bgStars: stars, planets: distantPlanets };
+  }, [artists, knownTracksByArtist, user?.avatarUrl, user?.displayName, user?.username, stats.totalPlays]);
 
   // Keep exploration status accessible inside 60fps canvas loop
   const completedArtistsSet = useMemo(() => new Set(exploration.completedArtists || []), [exploration.completedArtists]);
@@ -407,11 +495,12 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     };
 
     for (const n of nodes) {
-      if (n.coverUrl) loadImg(n.artist, n.coverUrl);
+      if (n.coverUrl) loadImg(n.artistKey, n.coverUrl);
     }
 
     if (window.norzi?.getArtistAvatar) {
       nodes.forEach((n) => {
+        if (n.isSelf) return;
         window.norzi
           ?.getArtistAvatar(n.artist)
           .then((av) => {
@@ -420,7 +509,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             const img = new Image();
             img.crossOrigin = 'anonymous';
             img.onload = () => {
-              if (!cancelled) imgCacheRef.current.set(n.artist, img);
+              if (!cancelled) imgCacheRef.current.set(n.artistKey, img);
             };
             img.src = av;
           })
@@ -433,8 +522,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     };
   }, [nodes]);
 
-  // Fetch artist catalog when an artist becomes active (hovered or clicked)
-  const activeNode = activeIdx >= 0 ? nodes[activeIdx] || null : null;
+  // Fetch artist catalog when an artist becomes active (skip center self node!)
+  const activeNode = activeIdx > 0 ? nodes[activeIdx] || null : null;
 
   useEffect(() => {
     if (!activeNode) return;
@@ -719,9 +808,11 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const bgStarsRef = useRef(bgStars);
+  const planetsRef = useRef(planets);
   nodesRef.current = nodes;
   edgesRef.current = edges;
   bgStarsRef.current = bgStars;
+  planetsRef.current = planets;
 
   // Main 60fps High-DPI 3D Canvas Loop
   useEffect(() => {
@@ -832,16 +923,125 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         const shiftX = centerShiftXRef.current;
         const accent = accentRef.current;
 
-        // 1. Subtle 3D Deep Space Parallax Stars
+        // 1. Multi-Tinted 3D Deep Space Parallax Stars
         for (const s of curBg) {
-          const p = project(s.x, s.y, s.z, rx * 0.55, ry * 0.55, zm, shiftX * 0.35);
+          const p = project(s.x, s.y, s.z, rx * 0.45, ry * 0.45, zm, shiftX * 0.3);
           if (p.sx < -10 || p.sx > width + 10 || p.sy < -10 || p.sy > height + 10) continue;
-          const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.speed + s.phase));
-          const depthA = Math.max(0.1, Math.min(0.8, (p.scale - 0.5) * 1.05));
+          const twinkle = 0.28 + 0.62 * (0.5 + 0.5 * Math.sin(t * s.speed + s.phase));
+          const depthA = Math.max(0.12, Math.min(0.9, (p.scale - 0.45) * 1.1));
           ctx.beginPath();
-          ctx.arc(p.sx, p.sy, s.size * Math.max(0.6, p.scale * 0.78), 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(255, 255, 255, ${(twinkle * depthA * 0.65).toFixed(3)})`;
+          ctx.arc(p.sx, p.sy, s.size * Math.max(0.55, p.scale * 0.78), 0, Math.PI * 2);
+          ctx.fillStyle = hexOrRgbToRgba(s.color, twinkle * depthA * 0.72);
           ctx.fill();
+        }
+
+        // 1b. Distant Atmospheric 3D Planets (Sun, Earth, Mars, Saturn, Neptune)
+        for (const pl of planetsRef.current) {
+          const p = project(pl.x, pl.y, pl.z, rx * 0.32, ry * 0.32, Math.min(1.2, zm * 0.85), shiftX * 0.22);
+          if (p.z > 420 || p.sx < -120 || p.sx > width + 120 || p.sy < -120 || p.sy > height + 120) continue;
+          const pr = Math.max(7, pl.radius * p.scale * 0.92);
+          ctx.save();
+          ctx.globalAlpha = Math.max(0.28, Math.min(0.82, 0.35 + p.scale * 0.48));
+
+          if (pl.name === 'sun') {
+            const corona = ctx.createRadialGradient(p.sx, p.sy, pr * 0.3, p.sx, p.sy, pr * 3.1);
+            corona.addColorStop(0, 'rgba(255, 240, 185, 0.85)');
+            corona.addColorStop(0.32, 'rgba(251, 176, 59, 0.42)');
+            corona.addColorStop(0.65, 'rgba(234, 88, 12, 0.14)');
+            corona.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = corona;
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy, pr * 3.1, 0, Math.PI * 2);
+            ctx.fill();
+
+            const body = ctx.createRadialGradient(p.sx - pr * 0.25, p.sy - pr * 0.25, 1, p.sx, p.sy, pr);
+            body.addColorStop(0, '#fffbeb');
+            body.addColorStop(0.55, '#fbbf24');
+            body.addColorStop(1, '#ea580c');
+            ctx.fillStyle = body;
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy, pr, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (pl.name === 'earth') {
+            const atmo = ctx.createRadialGradient(p.sx, p.sy, pr * 0.75, p.sx, p.sy, pr * 1.65);
+            atmo.addColorStop(0, 'rgba(56, 189, 248, 0.38)');
+            atmo.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = atmo;
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy, pr * 1.65, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy, pr, 0, Math.PI * 2);
+            ctx.clip();
+            const ocean = ctx.createRadialGradient(p.sx - pr * 0.35, p.sy - pr * 0.35, 1, p.sx, p.sy, pr * 1.2);
+            ocean.addColorStop(0, '#60a5fa');
+            ocean.addColorStop(0.55, '#1d4ed8');
+            ocean.addColorStop(1, '#091533');
+            ctx.fillStyle = ocean;
+            ctx.fillRect(p.sx - pr, p.sy - pr, pr * 2, pr * 2);
+            // Subtle stylized continents
+            ctx.fillStyle = 'rgba(52, 211, 153, 0.58)';
+            ctx.beginPath();
+            ctx.ellipse(p.sx - pr * 0.22, p.sy - pr * 0.12, pr * 0.42, pr * 0.26, -0.4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.beginPath();
+            ctx.ellipse(p.sx + pr * 0.3, p.sy + pr * 0.24, pr * 0.32, pr * 0.2, 0.3, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          } else if (pl.name === 'mars') {
+            const body = ctx.createRadialGradient(p.sx - pr * 0.35, p.sy - pr * 0.3, 1, p.sx, p.sy, pr * 1.15);
+            body.addColorStop(0, '#fb923c');
+            body.addColorStop(0.5, '#c2410c');
+            body.addColorStop(1, '#2a0d06');
+            ctx.fillStyle = body;
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy, pr, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (pl.name === 'saturn') {
+            // Back ring arc
+            ctx.save();
+            ctx.translate(p.sx, p.sy);
+            ctx.rotate(-0.34);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, pr * 2.15, pr * 0.58, 0, Math.PI, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(253, 230, 138, 0.45)';
+            ctx.lineWidth = Math.max(2, pr * 0.22);
+            ctx.stroke();
+            ctx.restore();
+
+            const body = ctx.createRadialGradient(p.sx - pr * 0.3, p.sy - pr * 0.3, 1, p.sx, p.sy, pr * 1.15);
+            body.addColorStop(0, '#fef3c7');
+            body.addColorStop(0.55, '#d97706');
+            body.addColorStop(1, '#291705');
+            ctx.fillStyle = body;
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy, pr, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Front ring arc
+            ctx.save();
+            ctx.translate(p.sx, p.sy);
+            ctx.rotate(-0.34);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, pr * 2.15, pr * 0.58, 0, 0, Math.PI);
+            ctx.strokeStyle = 'rgba(253, 230, 138, 0.65)';
+            ctx.lineWidth = Math.max(2, pr * 0.22);
+            ctx.stroke();
+            ctx.restore();
+          } else {
+            // Neptune ice giant
+            const body = ctx.createRadialGradient(p.sx - pr * 0.32, p.sy - pr * 0.32, 1, p.sx, p.sy, pr * 1.18);
+            body.addColorStop(0, '#67e8f9');
+            body.addColorStop(0.5, '#2563eb');
+            body.addColorStop(1, '#081230');
+            ctx.fillStyle = body;
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy, pr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
         }
 
         // 2. Delicate 3D Equatorial Orbital Guide Rings
@@ -903,11 +1103,11 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
           }
         }
 
-        // 1.5-second hold timer on an artist star before opening (only when no artist is already open)
+        // 1.5-second hold timer on an artist star before opening (skip center self node index 0!)
         const HOLD_DURATION_MS = 1500;
         let holdProgress = 0;
         let holdTargetIdx = -1;
-        if (selectedIdxRef.current < 0 && hitIdx >= 0 && !dragRef.current.active) {
+        if (selectedIdxRef.current < 0 && hitIdx > 0 && !dragRef.current.active) {
           const now = performance.now();
           if (hoverHoldRef.current.idx !== hitIdx) {
             hoverHoldRef.current = { idx: hitIdx, startedAt: now };
@@ -1000,8 +1200,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             ctx.stroke();
           }
 
-          // Circular Clipped Artist Avatar
-          const img = imgCacheRef.current.get(node.artist);
+          // Circular Clipped Avatar (Self or Artist)
+          const img = imgCacheRef.current.get(node.artistKey);
           ctx.save();
           ctx.beginPath();
           ctx.arc(sx, sy, r, 0, Math.PI * 2);
@@ -1028,11 +1228,23 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
               ? '#ffffff'
               : node.index === holdTargetIdx
                 ? 'rgba(255, 255, 255, 0.85)'
-                : node.index === 0
-                  ? hexOrRgbToRgba(accent, 0.9)
+                : node.isSelf
+                  ? hexOrRgbToRgba(accent, 0.95)
                   : 'rgba(255, 255, 255, 0.42)';
-          ctx.lineWidth = isFocused ? 2.5 : node.index === holdTargetIdx ? 2 : node.index === 0 ? 1.9 : 1.15;
+          ctx.lineWidth = isFocused ? 2.5 : node.index === holdTargetIdx ? 2 : node.isSelf ? 2.2 : 1.15;
           ctx.stroke();
+
+          // Draw User's Equipped Avatar Frame PNG directly over the Center Profile Node!
+          if (node.isSelf && selfFrameImgRef.current && selfFrameImgRef.current.complete) {
+            const frameSize = r * 2.8;
+            ctx.drawImage(
+              selfFrameImgRef.current,
+              sx - frameSize / 2,
+              sy - frameSize / 2,
+              frameSize,
+              frameSize
+            );
+          }
 
           // Smooth 3-second hold progress ring around hovered star
           if (node.index === holdTargetIdx && holdProgress > 0.01) {
@@ -1073,18 +1285,26 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     };
   }, []);
 
-  if (!artists || artists.length === 0) {
+  if (!fullScreen && (!artists || artists.length === 0)) {
     return null;
   }
 
   return (
     <section
       ref={sectionRef}
-      style={{
-        borderColor: hexOrRgbToRgba(accentColor, 0.24),
-        boxShadow: `0 22px 60px rgba(0,0,0,0.45), 0 0 36px ${hexOrRgbToRgba(accentColor, 0.14)}`
-      }}
-      className="relative rounded-[28px] bg-[#050508]/95 border overflow-hidden"
+      style={
+        fullScreen
+          ? undefined
+          : {
+              borderColor: hexOrRgbToRgba(accentColor, 0.24),
+              boxShadow: `0 22px 60px rgba(0,0,0,0.45), 0 0 36px ${hexOrRgbToRgba(accentColor, 0.14)}`
+            }
+      }
+      className={
+        fullScreen
+          ? 'relative w-full h-full flex flex-col bg-[#040408]/90 overflow-hidden'
+          : 'relative rounded-[28px] bg-[#050508]/95 border overflow-hidden'
+      }
     >
       {/* Subtle Track-Colored Bloom Backdrop */}
       <div
@@ -1147,7 +1367,12 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
           } catch {}
           if (wasClick) {
-            if (hoveredIdxRef.current >= 0) {
+            if (hoveredIdxRef.current === 0) {
+              // Clicking the center account node opens user's own profile!
+              hoverHoldRef.current = { idx: -1, startedAt: 0 };
+              if (onOpenSelfRef.current) onOpenSelfRef.current();
+              else setActiveView('profile');
+            } else if (hoveredIdxRef.current > 0) {
               hoverHoldRef.current = { idx: -1, startedAt: 0 };
               setSelectedIdx((prev) => (prev === hoveredIdxRef.current ? -1 : hoveredIdxRef.current));
             } else if (selectedIdxRef.current >= 0) {
@@ -1161,9 +1386,9 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
           hoverHoldRef.current = { idx: -1, startedAt: 0 };
           setCursorOnStar(false);
         }}
-        className={`relative z-10 w-full h-[430px] sm:h-[470px] select-none ${
-          cursorOnStar ? 'cursor-pointer' : dragRef.current.active ? 'cursor-grabbing' : 'cursor-grab'
-        }`}
+        className={`relative z-10 w-full select-none ${
+          fullScreen ? 'flex-1 min-h-0' : 'h-[430px] sm:h-[470px]'
+        } ${cursorOnStar ? 'cursor-pointer' : dragRef.current.active ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
         <canvas ref={canvasRef} className="w-full h-full block" />
 

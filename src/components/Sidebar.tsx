@@ -7,6 +7,7 @@ import {
   Library,
   HardDriveDownload,
   Plus,
+  Orbit,
   PanelLeftClose,
   PanelLeftOpen,
   Music2,
@@ -130,6 +131,7 @@ export const Sidebar: React.FC = () => {
     ...(settings.searchPosition === 'sidebar'
       ? [{ id: 'search' as NavView, label: 'Поиск', icon: <Search className="w-4 h-4" /> }]
       : []),
+    { id: 'taste-map', label: 'Карта вкуса', icon: <Orbit className="w-4 h-4" /> },
     {
       id: 'library',
       label: 'Медиатека',

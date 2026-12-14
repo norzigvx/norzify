@@ -710,6 +710,115 @@ export const FriendsView: React.FC = () => {
               </section>
             )}
 
+            {/* ==================== ЧТО СЛУШАЮТ ДРУЗЬЯ ==================== */}
+            {(() => {
+              const listeningFriends = accepted
+                .filter((it) => isRecentlyOnline(it.friend.last_seen) && Boolean(it.friend.current_track))
+                .sort((a, b) => Number(Boolean(b.friend.is_playing)) - Number(Boolean(a.friend.is_playing)));
+              if (listeningFriends.length === 0) return null;
+              const liveQueue = listeningFriends
+                .map((it) => it.friend.current_track)
+                .filter((t): t is NonNullable<typeof t> => Boolean(t));
+              return (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between px-1">
+                    <div className="flex items-center gap-2">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                      <h2 className="text-base font-bold text-white">Что слушают друзья</h2>
+                      <span className="text-xs font-mono text-zinc-400">({listeningFriends.length})</span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {listeningFriends.map((item) => {
+                      const fr = item.friend;
+                      const tr = fr.current_track!;
+                      const frAccent = (fr.accent_color || '#ffffff').trim();
+                      return (
+                        <TiltCard3D
+                          key={`fl-${item.id}`}
+                          maxTilt={9}
+                          glowColor={`${frAccent}38`}
+                          borderGlowColor={`${frAccent}E0`}
+                          onClick={() => playTrack(tr, liveQueue)}
+                          style={{
+                            borderColor: `${frAccent}32`,
+                            boxShadow: `0 14px 36px rgba(0,0,0,0.34), 0 0 24px ${frAccent}16`
+                          }}
+                          className="group relative rounded-2xl mono-surface border p-3 overflow-hidden flex items-center gap-3.5 cursor-pointer"
+                        >
+                          {tr.coverUrl && (
+                            <img
+                              src={tr.coverUrl}
+                              alt=""
+                              className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-15 blur-2xl scale-125"
+                            />
+                          )}
+                          <div
+                            style={{
+                              background: `radial-gradient(circle at 92% 14%, ${frAccent}28 0%, transparent 62%)`
+                            }}
+                            className="pointer-events-none absolute inset-0"
+                          />
+
+                          {/* Track Cover + Friend Avatar Badge on Track */}
+                          <div className="relative z-10 shrink-0">
+                            <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-zinc-900 border border-white/15 shadow-lg flex items-center justify-center">
+                              {tr.coverUrl ? (
+                                <img
+                                  src={tr.coverUrl}
+                                  alt={tr.title}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                              ) : (
+                                <Headphones className="w-5 h-5 text-zinc-500" />
+                              )}
+                              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                <Play className="w-4 h-4 fill-white text-white ml-0.5" />
+                              </div>
+                            </div>
+
+                            {/* Friend Avatar overlaid on the track */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openFriendProfile(fr.id);
+                              }}
+                              title={`${fr.display_name} (@${fr.username})`}
+                              style={{ borderColor: frAccent }}
+                              className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full overflow-hidden bg-zinc-950 border-2 shadow-lg flex items-center justify-center hover:scale-110 transition-transform cursor-pointer z-20"
+                            >
+                              {fr.avatar_url ? (
+                                <img src={fr.avatar_url} alt={fr.display_name} className="w-full h-full object-cover" />
+                              ) : (
+                                <User className="w-3.5 h-3.5 text-zinc-400" />
+                              )}
+                            </button>
+                          </div>
+
+                          <div className="relative z-10 min-w-0 flex-1">
+                            <div className="text-xs font-bold text-white truncate">{tr.title}</div>
+                            <div className="text-[11px] text-zinc-300 truncate mt-0.5">{tr.artist}</div>
+                            <div className="flex items-center gap-1.5 mt-1.5">
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  fr.is_playing ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'
+                                }`}
+                              />
+                              <span className="text-[10px] text-zinc-400 truncate">
+                                {fr.is_playing ? fr.display_name : `${fr.display_name} · пауза`}
+                              </span>
+                            </div>
+                          </div>
+                        </TiltCard3D>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })()}
+
             {/* Accepted Friends List */}
             <section className="space-y-3">
               <div className="flex items-center justify-between px-1">
