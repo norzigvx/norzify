@@ -1,0 +1,2117 @@
+import { create } from 'zustand';
+import {
+  AppSettings,
+  ArtistAlbum,
+  ArtistProfile,
+  ArtistSummary,
+  DownloadProgress,
+  EqPreset,
+  HomeRecommendations,
+  ListeningStats,
+  NavView,
+  Playlist,
+  RepeatMode,
+  SearchTab,
+  Track,
+  UserAccount,
+  WaveLanguage,
+  WaveMood
+} from '../types';
+import { AudioEngine } from '../audio/AudioEngine';
+import { DEFAULT_HOTKEYS, HotkeyAction, HotkeyMap } from '../utils/hotkeys';
+import { CoverPalette, extractCoverPalette } from '../utils/colorExtractor';
+import {
+  adjustRoomMembers,
+  closeListeningRoom,
+  CloudProfile,
+  createListeningRoom,
+  deleteCloudPlaylist,
+  fetchListeningRoom,
+  getAcceptedSharedPlaylists,
+  getCloudCurrentUser,
+  getMyHostedRoom,
+  getRoomParticipants,
+  ListeningRoom,
+  logoutCloud,
+  markCloudOfflineBeacon,
+  pullFullCloudAccountState,
+  pushCloudDislikes,
+  pushCloudHistory,
+  pushCloudLikes,
+  sendRoomJoinRequest,
+  setMyActiveRoom,
+  subscribeToListeningRoom,
+  subscribeToSharedPlaylists,
+  syncCloudStatsWithLocal,
+  updateCloudPresence,
+  updateListeningRoom,
+  upsertCloudPlaylist
+} from '../services/cloudService';
+
+interface PlayerState {
+  // Navigation & UI
+  appReady: boolean;
+  activeView: NavView;
+  activePlaylistId: string | null;
+  activeFriendId: string | null;
+  sidebarWidth: number;
+  sidebarCollapsed: boolean;
+  isOnline: boolean;
+  immersiveOpen: boolean;
+  eqModalOpen: boolean;
+  queueDrawerOpen: boolean;
+  lyricsDrawerOpen: boolean;
+  editingTrack: Track | null;
+  playlistModalOpen: boolean;
+  editingPlaylist: Playlist | null;
+  spotifyImportModalOpen: boolean;
+  authModalOpen: boolean;
+  authModalMode: 'login' | 'register';
+  settingsTab: 'appearance' | 'account' | 'hotkeys' | 'audio' | 'about';
+  toastMessage: string | null;
+
+  // Motion & Feedback
+  trackDirection: 1 | -1;
+  volumeHudVisible: boolean;
+  coverBloomColor: string;
+  coverPalette: CoverPalette | null;
+
+  // My Wave (Моя волна) & Home Recommendations
+  isWaveActive: boolean;
+  waveMood: WaveMood;
+  waveLanguage: WaveLanguage;
+  waveTracks: Track[];
+  waveSeedTrack: Track | null;
+  isWaveLoading: boolean;
+  homeRecs: HomeRecommendations;
+  isHomeRecsLoading: boolean;
+
+  // Stats, Settings, Account & Hotkeys
+  stats: ListeningStats;
+  settings: AppSettings;
+  user: UserAccount | null;
+  hotkeys: HotkeyMap;
+  activeRoom: ListeningRoom | null;
+  roomParticipants: CloudProfile[];
+  isRoomHost: boolean;
+  guestLocalPaused: boolean;
+
+  // Library & Playlists
+  library: Track[];
+  offlineTracks: Track[];
+  recentTracks: Track[];
+  watchedFolders: string[];
+  playlists: Playlist[];
+  sharedPlaylists: Playlist[];
+  activePlaylistTracks: Track[];
+
+  // Search & Artist Profile
+  searchQuery: string;
+  searchTab: SearchTab;
+  searchResults: Track[];
+  searchArtists: ArtistSummary[];
+  searchAlbums: ArtistAlbum[];
+  searchPlaylists: ArtistAlbum[];
+  isSearching: boolean;
+  activeArtistProfile: ArtistProfile | null;
+  isArtistLoading: boolean;
+
+  // Playback
+  currentTrack: Track | null;
+  queue: Track[];
+  queueIndex: number;
+  isPlaying: boolean;
+  isLoadingTrack: boolean;
+  currentTime: number;
+  duration: number;
+  buffered: number;
+  volume: number;
+  muted: boolean;
+  shuffle: boolean;
+  repeat: RepeatMode;
+
+  // Advanced Audio
+  eqBands: number[];
+  eqPresets: EqPreset[];
+  activePresetId: string;
+  crossfadeSec: number;
+  normalizeEnabled: boolean;
+  playbackRate: number;
+  preservePitch: boolean;
+  audioFx: {
+    reverb: boolean;
+    reverbAmount: number;
+    bassBoost: boolean;
+    bassDb: number;
+    audio8D: boolean;
+    speed8D: number;
+    slowed: boolean;
+    nightcore: boolean;
+  };
+  sleepTimerEnd: number | null;
+  sleepTimerTrackEnd: boolean;
+  commandPaletteOpen: boolean;
+
+  // Downloads
+  downloads: Record<string, DownloadProgress>;
+
+  // Actions
+  initApp: () => Promise<void>;
+  refreshLibrary: () => Promise<void>;
+  setOnline: (online: boolean) => void;
+  setActiveView: (view: NavView, playlistId?: string | null) => Promise<void>;
+  setSidebarWidth: (w: number) => void;
+  toggleSidebarCollapsed: () => void;
+  setToast: (msg: string | null) => void;
+
+  startWave: (mood?: WaveMood) => Promise<void>;
+  startWaveByTrack: (seedTrack: Track) => Promise<void>;
+  setWaveMood: (mood: WaveMood) => Promise<void>;
+  setWaveLanguage: (lang: WaveLanguage) => Promise<void>;
+  refillWaveIfNeeded: () => Promise<void>;
+  loadHomeRecs: (force?: boolean) => Promise<void>;
+
+  playTrack: (track: Track, contextQueue?: Track[], useCrossfade?: boolean, fromWave?: boolean) => Promise<void>;
+  togglePlay: () => Promise<void>;
+  nextTrack: (fromCrossfade?: boolean) => Promise<void>;
+  prevTrack: () => Promise<void>;
+  seek: (sec: number) => void;
+  setVolume: (v: number) => void;
+  toggleMute: () => void;
+  outputDeviceId: string;
+  setOutputDevice: (deviceId: string) => Promise<void>;
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
+
+  playNextInQueue: (track: Track) => void;
+  addToQueue: (track: Track) => void;
+  addManyToQueue: (tracks: Track[]) => void;
+  removeFromQueue: (index: number) => void;
+
+  toggleLike: (track: Track) => Promise<void>;
+  dislikeTrack: (track: Track) => Promise<void>;
+  deleteTrack: (track: Track) => Promise<void>;
+  showTrackInFolder: (track: Track) => Promise<void>;
+  refreshStats: () => Promise<void>;
+  updateSettings: (patch: Partial<AppSettings>) => void;
+  resetDesignSettings: () => void;
+  setPlaybackSpeed: (rate: number, preservePitch?: boolean) => void;
+  toggleAudioFx: (effect: 'reverb' | 'bassBoost' | 'audio8D' | 'slowed' | 'nightcore') => void;
+  updateAudioFxParams: (
+    patch: Partial<{
+      reverb: boolean;
+      reverbAmount: number;
+      bassBoost: boolean;
+      bassDb: number;
+      audio8D: boolean;
+      speed8D: number;
+      slowed: boolean;
+      nightcore: boolean;
+    }>
+  ) => void;
+  resetAudioFx: () => void;
+  setSleepTimer: (mode: number | 'track-end' | null) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
+  setHotkey: (action: HotkeyAction, combo: string) => void;
+  resetHotkeys: () => void;
+  setUser: (user: UserAccount | null) => void;
+  logoutUser: () => Promise<void>;
+  hostListeningRoom: (opts?: {
+    title?: string;
+    maxMembers?: number;
+    isPublic?: boolean;
+    requireApproval?: boolean;
+  }) => Promise<ListeningRoom | null>;
+  joinListeningRoom: (roomId: string, bypassApproval?: boolean) => Promise<void>;
+  leaveListeningRoom: () => Promise<void>;
+  restoreHostedRoom: () => Promise<void>;
+  refreshRoomParticipants: () => Promise<void>;
+  refreshSharedPlaylists: () => Promise<void>;
+  syncAccountPlaylists: (accountId: string) => Promise<void>;
+  clearSearchCache: () => Promise<void>;
+  downloadTrackOffline: (track: Track) => Promise<void>;
+  downloadPlaylistOffline: (tracks: Track[]) => Promise<void>;
+  setSearch: (query: string, tab?: SearchTab) => void;
+  runSearch: (query?: string, tab?: SearchTab) => Promise<void>;
+  openArtistProfile: (artistName: string, scUserId?: number) => Promise<void>;
+  openFriendProfile: (friendId: string) => void;
+  setPlaylistCover: (playlistId: string) => Promise<void>;
+
+  addFolder: () => Promise<void>;
+  removeFolder: (folder: string) => Promise<void>;
+  importDroppedFiles: (paths: string[]) => Promise<void>;
+
+  createPlaylist: (name: string, description: string, coverFilePath?: string | null) => Promise<void>;
+  updatePlaylist: (id: string, name: string, description: string, coverFilePath?: string | null) => Promise<void>;
+  deletePlaylist: (id: string) => Promise<void>;
+  addTrackToPlaylist: (playlistId: string, track: Track) => Promise<void>;
+  removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+  reorderPlaylistTracks: (playlistId: string, orderedTracks: Track[]) => Promise<void>;
+  updateTrackTags: (
+    trackId: string,
+    payload: { title: string; artist: string; album: string; coverFilePath?: string | null }
+  ) => Promise<void>;
+
+  setEqBand: (index: number, gain: number) => void;
+  applyEqPreset: (preset: EqPreset) => void;
+  saveCustomPreset: (name: string) => Promise<void>;
+  deleteCustomPreset: (id: string) => Promise<void>;
+  setCrossfade: (sec: number) => void;
+  toggleNormalize: () => void;
+
+  setImmersiveOpen: (open: boolean) => void;
+  setEqModalOpen: (open: boolean) => void;
+  setQueueDrawerOpen: (open: boolean) => void;
+  setLyricsDrawerOpen: (open: boolean) => void;
+  setEditingTrack: (track: Track | null) => void;
+  openPlaylistModal: (playlist?: Playlist | null) => void;
+  closePlaylistModal: () => void;
+  setSpotifyImportModalOpen: (open: boolean) => void;
+  openAuthModal: (mode?: 'login' | 'register') => void;
+  closeAuthModal: () => void;
+  setSettingsTab: (tab: 'appearance' | 'account' | 'hotkeys' | 'audio' | 'about') => void;
+}
+
+export let audioEngine: AudioEngine;
+let volumeHudTimer: ReturnType<typeof setTimeout> | null = null;
+let searchSeq = 0;
+let playSeq = 0;
+let lastSmtcPosUpdate = 0;
+let listenTicker: ReturnType<typeof setInterval> | null = null;
+let activeTrackListenSec = 0;
+let activeTrackRecordedPlay = false;
+let liveStatsTickCounter = 0;
+let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
+let roomUnsub: (() => void) | null = null;
+let sharedPlUnsub: (() => void) | null = null;
+let applyingRemoteRoom = false;
+
+const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'oled',
+  customAccent: null,
+  borderRadius: 'normal',
+  glassBlur: 'medium',
+  bgPattern: 'grid',
+  bloomIntensity: 2.0,
+  trackDensity: 'comfortable',
+  animSpeed: 'normal',
+  vinylSpin: false,
+  bloom: 'soft',
+  coverBloom: true,
+  coverBloomStrength: 0.3,
+  lyricsAnim: 'kinetic',
+  uiScale: 0.95,
+  fontSize: 'md',
+  fontFamily: 'montserrat',
+  tabStyle: 'pill',
+  searchPosition: 'sidebar',
+  sidebarPosition: 'left',
+  sidebarOpacity: 0.85,
+  animatedBg: true,
+  parallaxGrid: true,
+  notifications: true,
+  waveAutoRefill: true,
+  miniPlayerStyle: 'classic',
+  miniPlayerOpacity: 0.85,
+  miniPlayerBlur: true,
+  miniPlayerShowCover: true,
+  miniPlayerShowArtistAvatar: true,
+  miniPlayerShowSource: true,
+  miniPlayerGlowBorder: false,
+  coverShape: 'rounded',
+  progressStyle: 'pulse',
+  profileBgDim: 0.45,
+  profileBgBlur: 6,
+  profileStatsBloomMode: 'profile',
+  profileStatsBloomColor: '#8B5CF6',
+  ambientScreensaver: true,
+  ambientIdleMinutes: 2,
+  autoCacheOnExit: true,
+  enable3dTilt: true,
+  waveKineticStyle: 'orbital',
+  waveBeatIntensity: 1.2,
+  waveEdgeBlur: 20,
+  waveShowStars: true,
+  waveShowCovers: true,
+  waveShowArtists: true,
+  waveShowQueue: true,
+  waveShowVibeBadge: true,
+  waveDriftSpeed: 'slow',
+  waveBloomIntensity: 1.1,
+  fullscreenViz: 'spectrum',
+  fullscreenCoverAnim: 'bounce',
+  fullscreenBounceStrength: 1.2,
+  fullscreenLayout: 'split',
+  fullscreenCoverShape: 'rounded',
+  fullscreenLyricsPos: 'right',
+  fullscreenBlur: true,
+  fullscreenGlow: true,
+  fullscreenGrid: true
+};
+
+function loadSettings(): AppSettings {
+  const defaults: AppSettings = { ...DEFAULT_SETTINGS };
+  try {
+    const raw = localStorage.getItem('norzify_settings') || localStorage.getItem('norzi_settings');
+    if (raw) {
+      const parsed = { ...defaults, ...JSON.parse(raw) };
+      // One-time migration from legacy 100% default to new 95% default
+      if (!localStorage.getItem('norzify_scale95_migrated')) {
+        if (parsed.uiScale === 1) {
+          parsed.uiScale = 0.95;
+          localStorage.setItem('norzify_settings', JSON.stringify(parsed));
+        }
+        localStorage.setItem('norzify_scale95_migrated', '1');
+      }
+      // One-time migration to new bloom defaults (coverBloomStrength 30%, bloomIntensity 200%, coverBloom true)
+      if (!localStorage.getItem('norzify_bloom_v23_migrated')) {
+        parsed.coverBloom = true;
+        parsed.coverBloomStrength = 0.3;
+        parsed.bloomIntensity = 2.0;
+        localStorage.setItem('norzify_settings', JSON.stringify(parsed));
+        localStorage.setItem('norzify_bloom_v23_migrated', '1');
+      }
+      // One-time migration to default 'Обычный' (pulse) progress bar
+      if (!localStorage.getItem('norzify_progress_v34_migrated')) {
+        if (parsed.progressStyle === 'glow') {
+          parsed.progressStyle = 'pulse';
+          localStorage.setItem('norzify_settings', JSON.stringify(parsed));
+        }
+        localStorage.setItem('norzify_progress_v34_migrated', '1');
+      }
+      return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return defaults;
+}
+
+function loadHotkeys(): HotkeyMap {
+  try {
+    const raw = localStorage.getItem('norzify_hotkeys');
+    if (raw) return { ...DEFAULT_HOTKEYS, ...JSON.parse(raw) };
+  } catch {
+    // ignore
+  }
+  return { ...DEFAULT_HOTKEYS };
+}
+
+function syncMediaSessionMetadata(track: Track | null): void {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || !track) return;
+  try {
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: track.title,
+      artist: track.artist,
+      album: track.album || 'Norzify',
+      artwork: track.coverUrl
+        ? [
+            { src: track.coverUrl, sizes: '256x256', type: 'image/jpeg' },
+            { src: track.coverUrl, sizes: '512x512', type: 'image/jpeg' }
+          ]
+        : []
+    });
+  } catch {
+    // ignore
+  }
+}
+
+function syncMediaSessionPosition(currentTime: number, duration: number): void {
+  if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+  const now = Date.now();
+  if (now - lastSmtcPosUpdate < 900) return;
+  lastSmtcPosUpdate = now;
+  try {
+    if (duration > 0 && Number.isFinite(duration) && Number.isFinite(currentTime)) {
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: 1,
+        position: Math.max(0, Math.min(duration, currentTime))
+      });
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export const usePlayerStore = create<PlayerState>((set, get) => {
+  audioEngine = new AudioEngine({
+    onTimeUpdate: (currentTime, duration, buffered) => {
+      const prevDur = get().duration;
+      set({ currentTime, duration, buffered });
+      syncMediaSessionPosition(currentTime, duration);
+      if (prevDur <= 1 && duration > 1 && get().isPlaying) {
+        const cur = get().currentTrack;
+        if (cur && window.norzi) {
+          window.norzi.discordUpdatePresence({
+            title: cur.title,
+            artist: cur.artist,
+            album: cur.album,
+            coverUrl: cur.coverUrl,
+            isPlaying: true,
+            currentTime,
+            duration
+          });
+        }
+      }
+    },
+    onEnded: () => {
+      const { repeat, currentTrack, sleepTimerTrackEnd } = get();
+      if (sleepTimerTrackEnd) {
+        audioEngine.pause();
+        set({ sleepTimerTrackEnd: false, sleepTimerEnd: null });
+        get().setToast('Таймер сна: воспроизведение остановлено');
+        return;
+      }
+      if (repeat === 'one' && currentTrack) {
+        activeTrackListenSec = 0;
+        activeTrackRecordedPlay = false;
+        audioEngine.seek(0);
+        audioEngine.togglePlay();
+      } else {
+        get().nextTrack(false);
+      }
+    },
+    onNearEnd: () => {
+      const { repeat } = get();
+      if (repeat !== 'one') {
+        get().nextTrack(true);
+      }
+    },
+    onPlayStateChange: (isPlaying) => {
+      set({ isPlaying });
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+      }
+      const { currentTrack, currentTime, duration, user, activeRoom } = get();
+      if (user) {
+        updateCloudPresence(currentTrack, isPlaying, activeRoom?.id).catch(() => {});
+      }
+      if (currentTrack && window.norzi) {
+        window.norzi.discordUpdatePresence({
+          title: currentTrack.title,
+          artist: currentTrack.artist,
+          album: currentTrack.album,
+          coverUrl: currentTrack.coverUrl,
+          isPlaying,
+          currentTime,
+          duration
+        });
+      }
+    },
+    onError: (msg) => set({ toastMessage: msg, isLoadingTrack: false })
+  });
+
+  return {
+    appReady: false,
+    activeView: 'home',
+    activePlaylistId: null,
+    activeFriendId: null,
+    sidebarWidth: 256,
+    sidebarCollapsed: false,
+    isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
+    immersiveOpen: false,
+    eqModalOpen: false,
+    queueDrawerOpen: false,
+    lyricsDrawerOpen: false,
+    editingTrack: null,
+    playlistModalOpen: false,
+    editingPlaylist: null,
+    spotifyImportModalOpen: false,
+    authModalOpen: false,
+    authModalMode: 'login',
+    settingsTab: 'appearance',
+    toastMessage: null,
+
+    trackDirection: 1,
+    volumeHudVisible: false,
+    outputDeviceId: (() => {
+      try {
+        const saved = localStorage.getItem('norzi_output_device') || 'default';
+        if (saved !== 'default') audioEngine.setOutputDevice(saved).catch(() => {});
+        return saved;
+      } catch {
+        return 'default';
+      }
+    })(),
+    coverBloomColor: '#FFFFFF',
+    coverPalette: null,
+
+    isWaveActive: false,
+    waveMood: 'for-you',
+    waveLanguage: (() => {
+      try {
+        const saved = localStorage.getItem('norzify_wave_lang');
+        if (saved === 'ru' || saved === 'en' || saved === 'auto') return saved;
+      } catch {}
+      return 'auto';
+    })(),
+    waveTracks: [],
+    waveSeedTrack: null,
+    isWaveLoading: false,
+    homeRecs: { tracks: [], albums: [] },
+    isHomeRecsLoading: false,
+
+    stats: { totalSeconds: 0, totalPlays: 0, favoriteTrack: null, topArtists: [] },
+    settings: loadSettings(),
+    user: null,
+    hotkeys: loadHotkeys(),
+    activeRoom: null,
+    roomParticipants: [],
+    isRoomHost: false,
+    guestLocalPaused: false,
+
+    library: [],
+    offlineTracks: [],
+    recentTracks: [],
+    watchedFolders: [],
+    playlists: [],
+    sharedPlaylists: [],
+    activePlaylistTracks: [],
+
+    searchQuery: '',
+    searchTab: 'all',
+    searchResults: [],
+    searchArtists: [],
+    searchAlbums: [],
+    searchPlaylists: [],
+    isSearching: false,
+    activeArtistProfile: null,
+    isArtistLoading: false,
+
+    currentTrack: null,
+    queue: [],
+    queueIndex: -1,
+    isPlaying: false,
+    isLoadingTrack: false,
+    currentTime: 0,
+    duration: 0,
+    buffered: 0,
+    volume: 0.85,
+    muted: false,
+    shuffle: false,
+    repeat: 'off',
+
+    eqBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    eqPresets: [
+      { id: 'flat', name: 'Flat', bands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], isCustom: false },
+      { id: 'bass-boost', name: 'Bass Boost', bands: [7, 6, 4.5, 2, 0, 0, 0, 1, 2, 2.5], isCustom: false },
+      { id: 'electronic', name: 'Electronic', bands: [5, 4, 1.5, -1, -1.5, 1, 2.5, 4, 5, 4.5], isCustom: false },
+      { id: 'rock', name: 'Rock', bands: [4.5, 3, 1.5, -1, -2, 0.5, 2.5, 4, 4.5, 3.5], isCustom: false },
+      { id: 'vocal', name: 'Vocal', bands: [-2, -1.5, 0, 2.5, 4.5, 4.5, 3, 1.5, 0, -1], isCustom: false },
+      { id: 'oled-night', name: 'Mono Studio', bands: [4, 3, 1.5, 0, -1, 0.5, 2, 3.5, 4.5, 5], isCustom: false }
+    ],
+    activePresetId: 'flat',
+    crossfadeSec: 0,
+    normalizeEnabled: true,
+    playbackRate: 1.0,
+    preservePitch: true,
+    audioFx: {
+      reverb: false,
+      reverbAmount: 0.48,
+      bassBoost: false,
+      bassDb: 8.5,
+      audio8D: false,
+      speed8D: 0.16,
+      slowed: false,
+      nightcore: false
+    },
+    sleepTimerEnd: null,
+    sleepTimerTrackEnd: false,
+    commandPaletteOpen: false,
+
+    downloads: {},
+
+    initApp: async () => {
+      // Register Windows SMTC (MediaSession) handlers for Wallpaper Engine, Windhawk & Windows Flyout
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        const ms = navigator.mediaSession;
+        const safeHandle = (action: MediaSessionAction, fn: MediaSessionActionHandler) => {
+          try {
+            ms.setActionHandler(action, fn);
+          } catch {
+            // unsupported action
+          }
+        };
+        safeHandle('play', () => {
+          if (!get().isPlaying) get().togglePlay();
+        });
+        safeHandle('pause', () => {
+          if (get().isPlaying) get().togglePlay();
+        });
+        safeHandle('previoustrack', () => {
+          get().prevTrack();
+        });
+        safeHandle('nexttrack', () => {
+          get().nextTrack(false);
+        });
+        safeHandle('stop', () => {
+          audioEngine.pause();
+        });
+        safeHandle('seekto', (details) => {
+          if (details.seekTime !== undefined) get().seek(details.seekTime);
+        });
+        safeHandle('seekbackward', (details) => {
+          get().seek(Math.max(0, get().currentTime - (details.seekOffset || 10)));
+        });
+        safeHandle('seekforward', (details) => {
+          get().seek(Math.min(get().duration || 0, get().currentTime + (details.seekOffset || 10)));
+        });
+      }
+
+      if (!window.norzi) {
+        set({ appReady: true });
+        return;
+      }
+
+      // Hydrate presets & user (cloud Supabase first, local fallback) first so account playlists load cleanly
+      const [presets, cloudUser, localUser] = await Promise.all([
+        window.norzi.getEqPresets().catch(() => []),
+        getCloudCurrentUser().catch(() => null),
+        window.norzi.authGetUser().catch(() => null)
+      ]);
+      const resolvedUser = cloudUser || localUser;
+      if (presets.length > 0) set({ eqPresets: presets });
+      set({ user: resolvedUser });
+      if (resolvedUser) {
+        updateCloudPresence(get().currentTrack, get().isPlaying, get().activeRoom?.id).catch(() => {});
+        await get().syncAccountPlaylists(resolvedUser.id).catch(() => get().refreshLibrary());
+        get().refreshSharedPlaylists().catch(() => {});
+        if (sharedPlUnsub) {
+          sharedPlUnsub();
+          sharedPlUnsub = null;
+        }
+        sharedPlUnsub = subscribeToSharedPlaylists(() => {
+          get().refreshSharedPlaylists().catch(() => {});
+        });
+      } else {
+        await get().refreshLibrary();
+      }
+
+      // Online presence heartbeat (45s) + immediate offline signal on app close
+      if (!(window as any).__norziPresenceBound) {
+        (window as any).__norziPresenceBound = true;
+        window.setInterval(() => {
+          const s = get();
+          if (s.user) {
+            updateCloudPresence(s.currentTrack, s.isPlaying, s.activeRoom?.id).catch(() => {});
+          }
+        }, 45_000);
+        window.addEventListener('beforeunload', () => {
+          markCloudOfflineBeacon();
+        });
+      }
+      set({ appReady: true });
+      if (cloudUser) {
+        syncCloudStatsWithLocal().then(() => get().refreshStats());
+      } else {
+        get().refreshStats();
+      }
+
+      window.norzi.onDownloadProgress((ev) => {
+        set((s) => ({ downloads: { ...s.downloads, [ev.trackId]: ev } }));
+        if (ev.status === 'done') {
+          get().refreshLibrary();
+          get().setToast('Трек сохранён в Оффлайн Музыку');
+        }
+      });
+
+      window.norzi.onLibraryUpdated(() => {
+        get().refreshLibrary();
+      });
+
+      window.norzi.onSearchPartial?.((ev) => {
+        if (ev.searchId === searchSeq && Array.isArray(ev.tracks)) {
+          set({ searchResults: ev.tracks });
+        }
+      });
+
+      window.norzi.onMediaKey((key) => {
+        if (key === 'play-pause') get().togglePlay();
+        else if (key === 'next') get().nextTrack(false);
+        else if (key === 'prev') get().prevTrack();
+        else if (key === 'stop') audioEngine.pause();
+      });
+
+      // Smart real listening tracker (5s tick): counts a play ONLY after >= 15s (or >= 35% of short track) + live stats refresh
+      if (!listenTicker) {
+        listenTicker = setInterval(() => {
+          const st = get();
+          if (st.isPlaying && st.currentTrack && window.norzi) {
+            window.norzi.addListeningSeconds(5, st.user?.id);
+            activeTrackListenSec += 5;
+            liveStatsTickCounter += 1;
+
+            const threshold = Math.min(15, Math.max(5, Math.floor((st.duration || 45) * 0.35)));
+            if (!activeTrackRecordedPlay && activeTrackListenSec >= threshold) {
+              activeTrackRecordedPlay = true;
+              const tr = st.currentTrack;
+              const uid = st.user?.id;
+              window.norzi
+                .recordPlay(tr, uid)
+                .then(() => {
+                  get().refreshStats().catch(() => {});
+                  get().refreshLibrary().catch(() => {});
+                  if (st.user) {
+                    syncCloudStatsWithLocal().catch(() => {});
+                    window.norzi
+                      ?.getHistoryWithTimestamps(150)
+                      .then((hist) => pushCloudHistory(hist))
+                      .catch(() => {});
+                  }
+                })
+                .catch(() => {});
+            } else if (liveStatsTickCounter % 3 === 0) {
+              get().refreshStats().catch(() => {});
+            }
+          }
+        }, 5000);
+      }
+
+      // Fetch online recommendations in background without blocking splash
+      get().loadHomeRecs();
+    },
+
+    refreshLibrary: async () => {
+      if (!window.norzi) return;
+      const accountId = get().user?.id || 'guest';
+      const [library, offlineTracks, recentTracks, watchedFolders, playlists] = await Promise.all([
+        window.norzi.getLibrary(),
+        window.norzi.getOfflineTracks(),
+        window.norzi.getRecentTracks(),
+        window.norzi.getWatchedFolders(),
+        window.norzi.getPlaylists(accountId)
+      ]);
+      const { activePlaylistId } = get();
+      const activePlaylistTracks =
+        activePlaylistId && !activePlaylistId.startsWith('shared:')
+          ? await window.norzi.getPlaylistTracks(activePlaylistId)
+          : get().activePlaylistTracks;
+      set({ library, offlineTracks, recentTracks, watchedFolders, playlists, activePlaylistTracks });
+    },
+
+    setOnline: (isOnline) => {
+      set({ isOnline });
+      if (!isOnline) {
+        get().setToast('Оффлайн-режим: доступны локальные и скачанные треки');
+      }
+    },
+
+    setActiveView: async (view, playlistId = null) => {
+      set({ activeView: view, activePlaylistId: playlistId });
+      if (view === 'playlist' && playlistId) {
+        const shared = get().sharedPlaylists.find((p) => p.id === playlistId);
+        if (shared) {
+          const tracks = shared.remoteTracks || [];
+          set({ activePlaylistTracks: tracks });
+          if (window.norzi) {
+            for (const t of tracks.slice(0, 3)) {
+              if (t.sourceUrl && !t.localPath) window.norzi.prefetchStream(t.sourceUrl);
+            }
+          }
+          return;
+        }
+        if (window.norzi) {
+          const tracks = await window.norzi.getPlaylistTracks(playlistId);
+          set({ activePlaylistTracks: tracks });
+          // Auto-prefetch top 3 online tracks in opened playlist for instant click-to-play
+          for (const t of tracks.slice(0, 3)) {
+            if (t.sourceUrl && !t.localPath) window.norzi.prefetchStream(t.sourceUrl);
+          }
+        }
+      } else if (view === 'stats') {
+        await get().refreshStats();
+      }
+    },
+
+    setSidebarWidth: (w) => set({ sidebarWidth: Math.max(200, Math.min(360, w)) }),
+    toggleSidebarCollapsed: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+    setToast: (toastMessage) => {
+      set({ toastMessage });
+      if (toastMessage) {
+        setTimeout(() => {
+          if (get().toastMessage === toastMessage) set({ toastMessage: null });
+        }, 3000);
+      }
+    },
+
+    startWave: async (mood) => {
+      const targetMood = mood ?? get().waveMood;
+      const targetLang = get().waveLanguage || 'auto';
+      if (!window.norzi) return;
+      set({ isWaveLoading: true, waveMood: targetMood, isWaveActive: true, waveSeedTrack: null });
+      try {
+        const tracks = await window.norzi.generateWave(targetMood, [], targetLang);
+        set({ waveTracks: tracks, isWaveLoading: false });
+        if (tracks.length > 0) {
+          await get().playTrack(tracks[0], tracks, false, true);
+        } else {
+          get().setToast('Нет треков для Моей волны — добавьте музыку или включите интернет');
+        }
+      } catch {
+        set({ isWaveLoading: false });
+        get().setToast('Не удалось запустить Мою волну');
+      }
+    },
+
+    startWaveByTrack: async (seedTrack) => {
+      if (!window.norzi) return;
+      set({ isWaveLoading: true, isWaveActive: true, waveSeedTrack: seedTrack, activeView: 'home' });
+      get().setToast(`Запускаем волну по треку «${seedTrack.title}»...`);
+      try {
+        const related = await window.norzi.generateWaveByTrack(seedTrack, [seedTrack.id]);
+        const fullWave = [seedTrack, ...related];
+        set({ waveTracks: fullWave, isWaveLoading: false });
+        await get().playTrack(seedTrack, fullWave, false, true);
+      } catch {
+        set({ isWaveLoading: false });
+        get().setToast('Не удалось подобрать волну по треку');
+      }
+    },
+
+    setWaveMood: async (mood) => {
+      set({ waveMood: mood });
+      if (get().isWaveActive) {
+        await get().startWave(mood);
+      }
+    },
+
+    setWaveLanguage: async (waveLanguage) => {
+      try {
+        localStorage.setItem('norzify_wave_lang', waveLanguage);
+      } catch {}
+      set({ waveLanguage });
+      if (get().isWaveActive) {
+        await get().startWave(get().waveMood);
+      }
+    },
+
+    refillWaveIfNeeded: async () => {
+      const { isWaveActive, queue, queueIndex, waveMood, waveLanguage, waveSeedTrack, isWaveLoading, settings } = get();
+      if (!isWaveActive || !settings.waveAutoRefill || isWaveLoading || !window.norzi) return;
+      if (queue.length - queueIndex > 3) return;
+      set({ isWaveLoading: true });
+      try {
+        const more = waveSeedTrack
+          ? await window.norzi.generateWaveByTrack(waveSeedTrack, queue.map((t) => t.id))
+          : await window.norzi.generateWave(
+              waveMood,
+              queue.map((t) => t.id),
+              waveLanguage || 'auto'
+            );
+        if (more.length > 0) {
+          set((s) => ({
+            queue: [...s.queue, ...more],
+            waveTracks: [...s.waveTracks, ...more],
+            isWaveLoading: false
+          }));
+        } else {
+          set({ isWaveLoading: false });
+        }
+      } catch {
+        set({ isWaveLoading: false });
+      }
+    },
+
+    loadHomeRecs: async (force = false) => {
+      if (!window.norzi || !get().isOnline) return;
+      if (!force && (get().homeRecs.tracks.length > 0 || get().isHomeRecsLoading)) return;
+      set({ isHomeRecsLoading: true });
+      try {
+        const recs = await window.norzi.getHomeRecommendations();
+        set({ homeRecs: recs, isHomeRecsLoading: false });
+      } catch {
+        set({ isHomeRecsLoading: false });
+      }
+    },
+
+    playTrack: async (track, contextQueue, useCrossfade = false, fromWave = false) => {
+      const { isOnline, crossfadeSec, activeRoom, isRoomHost } = get();
+      if (activeRoom && !isRoomHost && !applyingRemoteRoom) {
+        get().setToast('Только хост может менять треки в комнате. Выйдите из комнаты, чтобы включить свой трек.');
+        return;
+      }
+      if (!isOnline && !track.isOfflineReady && track.source !== 'local') {
+        get().setToast('Нет сети: трек не сохранён для оффлайна');
+        return;
+      }
+
+      const myPlaySeq = ++playSeq;
+      const shouldCrossfade = useCrossfade && crossfadeSec > 0;
+
+      // Immediately stop the previous track so it never keeps playing while the new track loads
+      if (!shouldCrossfade) {
+        audioEngine.stopImmediately();
+      }
+
+      const nextQueue =
+        contextQueue && contextQueue.length > 0 ? contextQueue : get().queue.length > 0 ? get().queue : [track];
+      let idx = nextQueue.findIndex((t) => t.id === track.id);
+      if (idx === -1) {
+        nextQueue.unshift(track);
+        idx = 0;
+      }
+
+      set({
+        currentTrack: track,
+        queue: nextQueue,
+        queueIndex: idx,
+        isLoadingTrack: true,
+        isPlaying: false,
+        currentTime: 0,
+        buffered: 0,
+        duration: track.duration || 0,
+        isWaveActive: fromWave ? true : get().isWaveActive && contextQueue === get().queue
+      });
+
+      syncMediaSessionMetadata(track);
+      extractCoverPalette(track.coverUrl).then((coverPalette) => {
+        if (playSeq === myPlaySeq) set({ coverPalette, coverBloomColor: coverPalette.cssPrimary });
+      });
+
+      try {
+        const url = window.norzi ? await window.norzi.resolvePlaybackUrl(track) : track.sourceUrl || '';
+        if (playSeq !== myPlaySeq) return; // User already switched to another track
+
+        await audioEngine.playUrl(url, track.replayGainDb || 0, shouldCrossfade, track.duration || 0);
+        if (playSeq !== myPlaySeq) return;
+
+        set({ isLoadingTrack: false, isPlaying: true, duration: track.duration || get().duration });
+        // Reset smart play-counting session (play is recorded only after >= 15s real listening!)
+        activeTrackListenSec = 0;
+        activeTrackRecordedPlay = false;
+        const curUser = get().user;
+        if (window.norzi) {
+          if (get().settings.notifications) {
+            window.norzi.notifyTrackChange(track.title, track.artist);
+          }
+          window.norzi.discordUpdatePresence({
+            title: track.title,
+            artist: track.artist,
+            album: track.album,
+            coverUrl: track.coverUrl,
+            isPlaying: true,
+            currentTime: 0,
+            duration: track.duration || get().duration
+          });
+          // Broadcast live Now Playing + Listen Together host state to Supabase Cloud
+          if (curUser) {
+            const room = get().activeRoom;
+            updateCloudPresence(track, true, room?.id).catch(() => {});
+            if (room && get().isRoomHost && !applyingRemoteRoom) {
+              const s = get();
+              const fxTrack = { ...track, _roomFx: { audioFx: s.audioFx, playbackRate: s.playbackRate, preservePitch: s.preservePitch } } as any;
+              updateListeningRoom(room.id, fxTrack, true, 0).catch(() => {});
+            }
+          }
+          // Pre-warm next 3 tracks in queue for instant skipping
+          for (const offset of [1, 2, 3]) {
+            const upcoming = nextQueue[idx + offset];
+            if (upcoming?.sourceUrl && !upcoming.localPath) {
+              window.norzi.prefetchStream(upcoming.sourceUrl);
+            }
+          }
+        }
+        get().refillWaveIfNeeded();
+      } catch (err: any) {
+        if (playSeq !== myPlaySeq || err?.name === 'AbortError') return;
+        set({ isLoadingTrack: false, isPlaying: false });
+        get().setToast(err?.message || 'Ошибка воспроизведения');
+      }
+    },
+
+    togglePlay: async () => {
+      const { currentTrack, library, activeRoom, isRoomHost, guestLocalPaused } = get();
+
+      // In a Listen Together room, a Guest can ONLY pause/resume locally for themselves!
+      if (activeRoom && !isRoomHost && !applyingRemoteRoom) {
+        if (!guestLocalPaused && get().isPlaying) {
+          audioEngine.pause();
+          set({ guestLocalPaused: true });
+          get().setToast('Локальная пауза (у остальных воспроизведение продолжается)');
+        } else {
+          set({ guestLocalPaused: false });
+          if (activeRoom.is_playing) {
+            await audioEngine.resume();
+            const drift = Math.abs(audioEngine.getCurrentTime() - (activeRoom.position_sec || 0));
+            if (drift > 2) audioEngine.seek(activeRoom.position_sec || 0);
+          }
+          get().setToast('Синхронизация с хостом восстановлена');
+        }
+        return;
+      }
+
+      if (!currentTrack) {
+        if (library.length > 0) await get().playTrack(library[0], library);
+        else await get().startWave();
+        return;
+      }
+      const targetPlaying = !get().isPlaying;
+      await audioEngine.togglePlay();
+      const { user: u, activeRoom: rm, isRoomHost: host, currentTrack: ct } = get();
+      if (u && ct) {
+        updateCloudPresence(ct, targetPlaying, rm?.id).catch(() => {});
+        if (rm && host && !applyingRemoteRoom) {
+          const s = get();
+          const fxTrack = { ...ct, _roomFx: { audioFx: s.audioFx, playbackRate: s.playbackRate, preservePitch: s.preservePitch } } as any;
+          updateListeningRoom(rm.id, fxTrack, targetPlaying, audioEngine.getCurrentTime()).catch(() => {});
+        }
+      }
+    },
+
+    nextTrack: async (fromCrossfade = false) => {
+      const { queue, queueIndex, shuffle, repeat, isOnline, currentTrack, currentTime, duration, isWaveActive } =
+        get();
+
+      // Record early skip (<25s) so My Wave adapts and avoids skipped tracks/artists
+      if (!fromCrossfade && currentTrack && currentTime > 1 && currentTime < 25 && (duration === 0 || currentTime < duration * 0.5)) {
+        window.norzi?.recordSkip(currentTrack.id, currentTrack.artist);
+      }
+
+      if (queue.length === 0) return;
+
+      const playableIndices = queue
+        .map((t, i) => ({ t, i }))
+        .filter(({ t }) => isOnline || t.isOfflineReady || t.source === 'local')
+        .map(({ i }) => i);
+
+      if (playableIndices.length === 0) return;
+
+      let nextIdx: number;
+      if (shuffle && playableIndices.length > 1) {
+        const pool = playableIndices.filter((i) => i !== queueIndex);
+        nextIdx = pool[Math.floor(Math.random() * pool.length)];
+      } else {
+        const pos = playableIndices.indexOf(queueIndex);
+        if (pos >= 0 && pos + 1 < playableIndices.length) {
+          nextIdx = playableIndices[pos + 1];
+        } else if (repeat === 'all') {
+          nextIdx = playableIndices[0];
+        } else {
+          set({ isPlaying: false });
+          return;
+        }
+      }
+
+      set({ trackDirection: 1 });
+      await get().playTrack(queue[nextIdx], queue, fromCrossfade, isWaveActive);
+    },
+
+    prevTrack: async () => {
+      const { currentTime, queue, queueIndex, isWaveActive } = get();
+      if (currentTime > 3) {
+        audioEngine.seek(0);
+        return;
+      }
+      if (queue.length === 0) return;
+      const prevIdx = queueIndex > 0 ? queueIndex - 1 : queue.length - 1;
+      set({ trackDirection: -1 });
+      await get().playTrack(queue[prevIdx], queue, false, isWaveActive);
+    },
+
+    seek: (sec) => {
+      const { activeRoom: rmCheck, isRoomHost: hostCheck } = get();
+      if (rmCheck && !hostCheck && !applyingRemoteRoom) {
+        get().setToast('Перемоткой в комнате управляет только хост');
+        return;
+      }
+      audioEngine.seek(sec);
+      set({ currentTime: sec });
+      lastSmtcPosUpdate = 0;
+      syncMediaSessionPosition(sec, get().duration);
+      const { currentTrack, isPlaying, duration, user: u, activeRoom: rm, isRoomHost: host } = get();
+      if (u && rm && host && !applyingRemoteRoom) {
+        updateListeningRoom(rm.id, currentTrack, isPlaying, sec).catch(() => {});
+      }
+      if (currentTrack && window.norzi) {
+        window.norzi.discordUpdatePresence({
+          title: currentTrack.title,
+          artist: currentTrack.artist,
+          album: currentTrack.album,
+          coverUrl: currentTrack.coverUrl,
+          isPlaying,
+          currentTime: sec,
+          duration
+        });
+      }
+    },
+
+    setVolume: (volume) => {
+      audioEngine.setVolume(volume);
+      set({ volume, muted: volume === 0, volumeHudVisible: true });
+      if (volumeHudTimer) clearTimeout(volumeHudTimer);
+      volumeHudTimer = setTimeout(() => set({ volumeHudVisible: false }), 1100);
+    },
+
+    toggleMute: () => {
+      const next = !get().muted;
+      audioEngine.setMuted(next);
+      set({ muted: next, volumeHudVisible: true });
+      if (volumeHudTimer) clearTimeout(volumeHudTimer);
+      volumeHudTimer = setTimeout(() => set({ volumeHudVisible: false }), 1100);
+    },
+
+    setOutputDevice: async (deviceId: string) => {
+      const target = deviceId || 'default';
+      await audioEngine.setOutputDevice(target);
+      try {
+        localStorage.setItem('norzi_output_device', target);
+      } catch {}
+      set({ outputDeviceId: target });
+    },
+
+    toggleShuffle: () => set((s) => ({ shuffle: !s.shuffle })),
+    cycleRepeat: () =>
+      set((s) => ({ repeat: s.repeat === 'off' ? 'all' : s.repeat === 'all' ? 'one' : 'off' })),
+
+    playNextInQueue: (track) => {
+      const { queue, queueIndex } = get();
+      const copy = [...queue];
+      copy.splice(Math.max(0, queueIndex + 1), 0, track);
+      set({ queue: copy });
+      get().setToast(`«${track.title}» сыграет следующим`);
+    },
+
+    addToQueue: (track) => {
+      set((s) => ({ queue: [...s.queue, track] }));
+      get().setToast(`«${track.title}» добавлен в очередь`);
+    },
+
+    addManyToQueue: (tracks) => {
+      if (!tracks.length) return;
+      set((s) => ({ queue: [...s.queue, ...tracks] }));
+      get().setToast(`Добавлено в очередь: ${tracks.length} треков`);
+    },
+
+    removeFromQueue: (index) => {
+      set((s) => {
+        const copy = s.queue.filter((_, i) => i !== index);
+        const nextIdx = index < s.queueIndex ? s.queueIndex - 1 : s.queueIndex;
+        return { queue: copy, queueIndex: nextIdx };
+      });
+    },
+
+    toggleLike: async (track) => {
+      if (!window.norzi) return;
+      const liked = await window.norzi.toggleLike(track);
+      const patch = (list: Track[]) => list.map((t) => (t.id === track.id ? { ...t, isLiked: liked } : t));
+      set((s) => ({
+        library: patch(s.library),
+        offlineTracks: patch(s.offlineTracks),
+        recentTracks: patch(s.recentTracks),
+        searchResults: patch(s.searchResults),
+        waveTracks: patch(s.waveTracks),
+        activePlaylistTracks: patch(s.activePlaylistTracks),
+        currentTrack: s.currentTrack?.id === track.id ? { ...s.currentTrack, isLiked: liked } : s.currentTrack
+      }));
+      get().setToast(liked ? 'Добавлено в My Likes' : 'Убрано из My Likes');
+      // Sync My Likes directly to Supabase Cloud (always authoritative for this account)
+      if (get().user && window.norzi) {
+        window.norzi
+          .getPlaylistTracks('my-likes')
+          .then((likes) => pushCloudLikes(likes))
+          .catch(() => {});
+      }
+    },
+
+    dislikeTrack: async (track) => {
+      if (!window.norzi) return;
+      await window.norzi.dislikeTrack(track);
+      const artistLower = (track.artist || '').trim().toLowerCase();
+      set((s) => ({
+        waveTracks: s.waveTracks.filter((t) => t.id !== track.id && t.artist.toLowerCase() !== artistLower),
+        homeRecs: {
+          ...s.homeRecs,
+          tracks: s.homeRecs.tracks.filter((t) => t.id !== track.id && t.artist.toLowerCase() !== artistLower)
+        },
+        queue: s.queue.filter((t, i) => i <= s.queueIndex || (t.id !== track.id && t.artist.toLowerCase() !== artistLower)),
+        currentTrack: s.currentTrack?.id === track.id ? { ...s.currentTrack, isLiked: false } : s.currentTrack
+      }));
+      if (get().user && window.norzi) {
+        window.norzi.getAllDislikes().then((items) => pushCloudDislikes(items)).catch(() => {});
+        window.norzi.getPlaylistTracks('my-likes').then((likes) => pushCloudLikes(likes)).catch(() => {});
+      }
+      get().setToast(`Дизлайк: «${track.title}» и похожее больше не попадётся в Моей волне`);
+      if (get().currentTrack?.id === track.id) {
+        await get().nextTrack(false);
+      }
+    },
+
+    deleteTrack: async (track) => {
+      if (!window.norzi) return;
+      await window.norzi.deleteTrack(track.id);
+      await get().refreshLibrary();
+      get().setToast(`«${track.title}» удалён`);
+    },
+
+    showTrackInFolder: async (track) => {
+      if (!window.norzi || !track.localPath) return;
+      await window.norzi.showTrackInFolder(track.localPath);
+    },
+
+    refreshStats: async () => {
+      if (!window.norzi) return;
+      const stats = await window.norzi.getStats(get().user?.id);
+      set({ stats });
+    },
+
+    updateSettings: (patch) => {
+      const next = { ...get().settings, ...patch };
+      try {
+        localStorage.setItem('norzify_settings', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      set({ settings: next });
+    },
+
+    resetDesignSettings: () => {
+      const next = { ...DEFAULT_SETTINGS };
+      try {
+        localStorage.setItem('norzify_settings', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      set({ settings: next });
+      get().setToast('Дизайн сброшен к стандарту');
+    },
+
+    setPlaybackSpeed: (rate, preservePitch = true) => {
+      const clamped = Math.max(0.5, Math.min(1.6, Math.round(rate * 100) / 100));
+      audioEngine.setPlaybackRate(clamped, preservePitch);
+      const isSlowed = !preservePitch && clamped < 0.95;
+      const isNightcore = !preservePitch && clamped > 1.05;
+      set((s) => ({
+        playbackRate: clamped,
+        preservePitch,
+        audioFx: { ...s.audioFx, slowed: isSlowed, nightcore: isNightcore }
+      }));
+      const label =
+        clamped === 1
+          ? 'Обычная скорость (1.0x)'
+          : isSlowed
+            ? `Slowed (${clamped}x)`
+            : isNightcore
+              ? `Nightcore (${clamped}x)`
+              : `Скорость ${clamped}x`;
+      get().setToast(label);
+      const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
+      if (rm && host && !applyingRemoteRoom) {
+        const s = get();
+        const fxTrack = ct ? ({ ...ct, _roomFx: { audioFx: s.audioFx, playbackRate: s.playbackRate, preservePitch: s.preservePitch } } as any) : null;
+        updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
+      }
+    },
+
+    toggleAudioFx: (effect) => {
+      const cur = get().audioFx;
+      const next = { ...cur };
+      if (effect === 'slowed') {
+        next.slowed = !cur.slowed;
+        if (next.slowed) next.nightcore = false;
+      } else if (effect === 'nightcore') {
+        next.nightcore = !cur.nightcore;
+        if (next.nightcore) next.slowed = false;
+      } else {
+        next[effect] = !cur[effect];
+      }
+
+      const rate = next.slowed ? 0.82 : next.nightcore ? 1.24 : 1.0;
+      const pitch = !next.slowed && !next.nightcore;
+      audioEngine.setPlaybackRate(rate, pitch);
+      audioEngine.setAudioFx({
+        reverb: next.reverb,
+        reverbAmount: next.reverbAmount,
+        bassBoost: next.bassBoost,
+        bassDb: next.bassDb,
+        audio8D: next.audio8D,
+        speed8D: next.speed8D
+      });
+      set({ audioFx: next, playbackRate: rate, preservePitch: pitch });
+      const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
+      if (rm && host && !applyingRemoteRoom) {
+        const fxTrack = ct ? ({ ...ct, _roomFx: { audioFx: next, playbackRate: rate, preservePitch: pitch } } as any) : null;
+        updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
+      }
+    },
+
+    updateAudioFxParams: (patch) => {
+      const cur = get().audioFx;
+      const next = { ...cur, ...patch };
+      if (patch.slowed) next.nightcore = false;
+      if (patch.nightcore) next.slowed = false;
+
+      const rate = next.slowed ? 0.82 : next.nightcore ? 1.24 : 1.0;
+      const pitch = !next.slowed && !next.nightcore;
+      audioEngine.setPlaybackRate(rate, pitch);
+      audioEngine.setAudioFx({
+        reverb: next.reverb,
+        reverbAmount: next.reverbAmount,
+        bassBoost: next.bassBoost,
+        bassDb: next.bassDb,
+        audio8D: next.audio8D,
+        speed8D: next.speed8D
+      });
+      set({ audioFx: next, playbackRate: rate, preservePitch: pitch });
+      const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
+      if (rm && host && !applyingRemoteRoom) {
+        const fxTrack = ct ? ({ ...ct, _roomFx: { audioFx: next, playbackRate: rate, preservePitch: pitch } } as any) : null;
+        updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
+      }
+    },
+
+    resetAudioFx: () => {
+      const clean = {
+        reverb: false,
+        reverbAmount: 0.48,
+        bassBoost: false,
+        bassDb: 8.5,
+        audio8D: false,
+        speed8D: 0.16,
+        slowed: false,
+        nightcore: false
+      };
+      audioEngine.setPlaybackRate(1.0, true);
+      audioEngine.setAudioFx({
+        reverb: false,
+        reverbAmount: 0.48,
+        bassBoost: false,
+        bassDb: 8.5,
+        audio8D: false,
+        speed8D: 0.16
+      });
+      set({ audioFx: clean, playbackRate: 1.0, preservePitch: true });
+      get().setToast('Аудио-эффекты сброшены');
+      const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
+      if (rm && host && !applyingRemoteRoom) {
+        const fxTrack = ct ? ({ ...ct, _roomFx: { audioFx: clean, playbackRate: 1.0, preservePitch: true } } as any) : null;
+        updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
+      }
+    },
+
+    setSleepTimer: (mode) => {
+      if (sleepTimerHandle) {
+        clearTimeout(sleepTimerHandle);
+        sleepTimerHandle = null;
+      }
+      if (mode === null) {
+        set({ sleepTimerEnd: null, sleepTimerTrackEnd: false });
+        get().setToast('Таймер сна отключён');
+        return;
+      }
+      if (mode === 'track-end') {
+        set({ sleepTimerEnd: null, sleepTimerTrackEnd: true });
+        get().setToast('Таймер сна: пауза в конце трека');
+        return;
+      }
+      const endTs = Date.now() + mode * 60 * 1000;
+      set({ sleepTimerEnd: endTs, sleepTimerTrackEnd: false });
+      get().setToast(`Таймер сна установлен на ${mode} мин`);
+      sleepTimerHandle = setTimeout(() => {
+        audioEngine.pause();
+        set({ sleepTimerEnd: null, sleepTimerTrackEnd: false });
+        get().setToast('Таймер сна: воспроизведение остановлено');
+      }, mode * 60 * 1000);
+    },
+
+    setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+
+    setHotkey: (action, combo) => {
+      const next = { ...get().hotkeys, [action]: combo };
+      try {
+        localStorage.setItem('norzify_hotkeys', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      set({ hotkeys: next });
+    },
+
+    resetHotkeys: () => {
+      try {
+        localStorage.removeItem('norzify_hotkeys');
+      } catch {
+        // ignore
+      }
+      set({ hotkeys: { ...DEFAULT_HOTKEYS } });
+      get().setToast('Горячие клавиши сброшены');
+    },
+
+    syncAccountPlaylists: async (accountId) => {
+      if (!window.norzi || !accountId) return;
+      // 1. Remove temporary guest playlists when entering a cloud account
+      await window.norzi.clearGuestPlaylists().catch(() => {});
+
+      // 2. One-time migration for pre-v1.4 legacy local playlists
+      const claimed = await window.norzi.claimLegacyPlaylists(accountId).catch(() => []);
+      if (claimed.length > 0) {
+        for (const item of claimed) {
+          await upsertCloudPlaylist({
+            id: item.playlist.id,
+            name: item.playlist.name,
+            description: item.playlist.description,
+            coverUrl: item.playlist.coverUrl,
+            tracks: item.tracks
+          }).catch(() => {});
+        }
+      }
+
+      // 3. Pull FULL authoritative cloud account state (playlists, likes, history, dislikes, search history)
+      const cloud = await pullFullCloudAccountState();
+      if (cloud) {
+        // Playlists
+        if (cloud.playlists !== null) {
+          await window.norzi.replaceAccountPlaylists(
+            accountId,
+            cloud.playlists.map((r) => ({
+              id: r.id,
+              name: r.name,
+              description: r.description || '',
+              coverUrl: r.cover_url || null,
+              updatedAt: new Date(r.updated_at).getTime() || Date.now(),
+              tracks: Array.isArray(r.tracks_json) ? r.tracks_json : []
+            }))
+          );
+        } else if (cloud.playlistError) {
+          get().setToast(`Ошибка облака плейлистов: ${cloud.playlistError}`);
+        }
+
+        // My Likes (NEVER overwrite cloud with empty local array!)
+        if (cloud.likes !== null && cloud.likes.length > 0) {
+          await window.norzi.replaceLikedTracks(cloud.likes);
+        } else if (cloud.likes === null) {
+          const localLikes = await window.norzi.getPlaylistTracks('my-likes').catch(() => []);
+          if (localLikes.length > 0) {
+            pushCloudLikes(localLikes).catch(() => {});
+          }
+        } else {
+          // Cloud explicitly has 0 likes -> clear local likes to match cloud account
+          await window.norzi.replaceLikedTracks([]);
+        }
+
+        // Listening History
+        if (cloud.history !== null && cloud.history.length > 0) {
+          await window.norzi.replaceHistory(cloud.history);
+        } else if (cloud.history === null) {
+          const localHist = await window.norzi.getHistoryWithTimestamps(150).catch(() => []);
+          if (localHist.length > 0) {
+            pushCloudHistory(localHist).catch(() => {});
+          }
+        }
+
+        // Dislikes
+        if (cloud.dislikes !== null && cloud.dislikes.length > 0) {
+          await window.norzi.replaceDislikes(cloud.dislikes);
+        } else if (cloud.dislikes === null) {
+          const localDis = await window.norzi.getAllDislikes().catch(() => []);
+          if (localDis.length > 0) {
+            pushCloudDislikes(localDis).catch(() => {});
+          }
+        }
+
+        // Search History
+        if (cloud.searchHistory !== null) {
+          try {
+            localStorage.setItem('norzify_search_history', JSON.stringify(cloud.searchHistory));
+            window.dispatchEvent(new Event('norzify:search-history-updated'));
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      await syncCloudStatsWithLocal().catch(() => {});
+      await get().refreshLibrary();
+      await get().refreshStats();
+    },
+
+    setUser: (user) => {
+      const prevId = get().user?.id || null;
+      set({ user });
+      if (sharedPlUnsub) {
+        sharedPlUnsub();
+        sharedPlUnsub = null;
+      }
+      if (user) {
+        if (prevId !== user.id) {
+          // Account changed / logged in: clear active guest playlist selection & hydrate 100% from cloud
+          const curPl = get().activePlaylistId;
+          if (curPl && curPl !== 'my-likes') {
+            set({ activeView: get().activeView === 'playlist' ? 'home' : get().activeView, activePlaylistId: null });
+          }
+          get()
+            .syncAccountPlaylists(user.id)
+            .then(() => get().loadHomeRecs(true))
+            .catch(() => get().refreshLibrary());
+        } else {
+          syncCloudStatsWithLocal()
+            .then(() => get().refreshStats())
+            .catch(() => get().refreshStats());
+        }
+        get().refreshSharedPlaylists().catch(() => {});
+        sharedPlUnsub = subscribeToSharedPlaylists(() => {
+          get().refreshSharedPlaylists().catch(() => {});
+        });
+      } else {
+        set({ sharedPlaylists: [] });
+        get().refreshLibrary().catch(() => {});
+        get().refreshStats();
+      }
+    },
+
+    refreshSharedPlaylists: async () => {
+      if (!get().user) {
+        set({ sharedPlaylists: [] });
+        return;
+      }
+      const items = await getAcceptedSharedPlaylists();
+      const mapped: Playlist[] = items.map((s) => {
+        const pl = s.playlist!;
+        const owner = s.owner_profile;
+        const tracks = Array.isArray(pl.tracks_json) ? pl.tracks_json : [];
+        return {
+          id: `shared:${pl.id}`,
+          name: pl.name,
+          description: pl.description || '',
+          coverUrl: pl.cover_url || null,
+          createdAt: new Date(s.created_at).getTime() || Date.now(),
+          trackCount: tracks.length,
+          isSharedFromFriend: true,
+          sharedByName: owner?.display_name || owner?.username || 'Друг',
+          sharedByUsername: owner?.username || 'friend',
+          ownerId: s.owner_id,
+          remoteTracks: tracks
+        };
+      });
+      set((state) => {
+        const curShared = state.activePlaylistId
+          ? mapped.find((p) => p.id === state.activePlaylistId)
+          : undefined;
+        return {
+          sharedPlaylists: mapped,
+          activePlaylistTracks: curShared ? curShared.remoteTracks || [] : state.activePlaylistTracks
+        };
+      });
+    },
+
+    logoutUser: async () => {
+      if (sharedPlUnsub) {
+        sharedPlUnsub();
+        sharedPlUnsub = null;
+      }
+      await get().leaveListeningRoom();
+      await Promise.all([
+        window.norzi?.authLogout(),
+        window.norzi?.clearAccountLocalState(),
+        logoutCloud()
+      ]);
+      try {
+        localStorage.removeItem('norzify_search_history');
+        window.dispatchEvent(new Event('norzify:search-history-updated'));
+      } catch {}
+      set((s) => ({
+        user: null,
+        sharedPlaylists: [],
+        activeView: s.activeView === 'playlist' && s.activePlaylistId !== 'my-likes' ? 'home' : s.activeView,
+        activePlaylistId: s.activePlaylistId !== 'my-likes' ? null : s.activePlaylistId
+      }));
+      await get().refreshLibrary();
+      await get().refreshStats();
+      get().setToast('Вы вышли из аккаунта · включён гостевой режим');
+    },
+
+    hostListeningRoom: async (opts) => {
+      const { user, currentTrack, isPlaying } = get();
+      if (!user) {
+        get().openAuthModal('login');
+        return null;
+      }
+      await get().leaveListeningRoom();
+      const room = await createListeningRoom({
+        hostName: user.displayName || user.username,
+        title: opts?.title || `Комната ${user.displayName || user.username}`,
+        maxMembers: opts?.maxMembers ?? 10,
+        isPublic: opts?.isPublic ?? true,
+        requireApproval: opts?.requireApproval ?? false,
+        track: currentTrack,
+        isPlaying,
+        posSec: audioEngine.getCurrentTime()
+      });
+      set({ activeRoom: room, isRoomHost: true, guestLocalPaused: false });
+      await setMyActiveRoom(room.id);
+      await get().refreshRoomParticipants();
+      get().setToast(`Комната «${room.title || room.id}» создана! Код: ${room.id}`);
+      return room;
+    },
+
+    refreshRoomParticipants: async () => {
+      const rm = get().activeRoom;
+      if (!rm) {
+        set({ roomParticipants: [] });
+        return;
+      }
+      const list = await getRoomParticipants(rm.id);
+      set((s) => ({
+        roomParticipants: list,
+        activeRoom: s.activeRoom
+          ? { ...s.activeRoom, members_count: Math.max(1, list.length) }
+          : null
+      }));
+    },
+
+    restoreHostedRoom: async () => {
+      if (get().activeRoom) return;
+      const room = await getMyHostedRoom();
+      if (!room) return;
+      if (roomUnsub) {
+        roomUnsub();
+        roomUnsub = null;
+      }
+      await setMyActiveRoom(room.id);
+      const participants = await getRoomParticipants(room.id);
+      set({
+        activeRoom: { ...room, members_count: Math.max(1, participants.length) },
+        roomParticipants: participants,
+        isRoomHost: true,
+        guestLocalPaused: false
+      });
+      roomUnsub = subscribeToListeningRoom(room.id, (updated) => {
+        if (!updated) {
+          set({ activeRoom: null, roomParticipants: [], isRoomHost: false, guestLocalPaused: false });
+          setMyActiveRoom(null);
+        } else {
+          set((s) => ({
+            activeRoom: { ...updated, members_count: Math.max(1, s.roomParticipants.length || updated.members_count || 1) }
+          }));
+        }
+      });
+    },
+
+    joinListeningRoom: async (roomId, bypassApproval = false) => {
+      const room = await fetchListeningRoom(roomId);
+      if (!room) {
+        get().setToast('Комната не найдена или уже закрыта');
+        return;
+      }
+      const isHost = get().user?.id === room.host_id;
+      const liveParticipants = await getRoomParticipants(room.id);
+      const limit = room.max_members || 25;
+      const curCount = Math.max(room.members_count || 1, liveParticipants.length || 1);
+      if (!isHost && limit > 0 && curCount >= limit) {
+        get().setToast(`Комната заполнена (${curCount}/${limit})`);
+        return;
+      }
+      if (!isHost && room.require_approval && !bypassApproval) {
+        await sendRoomJoinRequest(room.id, room.host_id);
+        get().setToast(`Запрос на вход в комнату «${room.title || room.id}» отправлен хосту`);
+        return;
+      }
+
+      await get().leaveListeningRoom();
+      await setMyActiveRoom(room.id);
+      const updatedParticipants = await getRoomParticipants(room.id);
+      const syncedRoom = {
+        ...room,
+        members_count: Math.max(1, updatedParticipants.length)
+      };
+      set({
+        activeRoom: syncedRoom,
+        roomParticipants: updatedParticipants,
+        isRoomHost: isHost,
+        guestLocalPaused: false
+      });
+      if (!isHost) {
+        adjustRoomMembers(room.id, 1).catch(() => {});
+      }
+
+      const applyRoomState = async (r: ListeningRoom | null) => {
+        if (!r) {
+          get().setToast('Хост закрыл комнату');
+          get().leaveListeningRoom();
+          return;
+        }
+        set({ activeRoom: r });
+        if (get().isRoomHost) return;
+
+        // If guest intentionally paused locally, keep their local pause until they hit Play
+        if (get().guestLocalPaused) return;
+
+        applyingRemoteRoom = true;
+        try {
+          const rFx = (r.track_json as any)?._roomFx;
+          if (rFx && rFx.audioFx) {
+            const rate = Number(rFx.playbackRate) || 1.0;
+            const pitch = rFx.preservePitch !== undefined ? Boolean(rFx.preservePitch) : true;
+            audioEngine.setPlaybackRate(rate, pitch);
+            audioEngine.setAudioFx({
+              reverb: Boolean(rFx.audioFx.reverb),
+              reverbAmount: Number(rFx.audioFx.reverbAmount) || 0.48,
+              bassBoost: Boolean(rFx.audioFx.bassBoost),
+              bassDb: Number(rFx.audioFx.bassDb) || 8.5,
+              audio8D: Boolean(rFx.audioFx.audio8D),
+              speed8D: Number(rFx.audioFx.speed8D) || 0.16
+            });
+            set({ audioFx: rFx.audioFx, playbackRate: rate, preservePitch: pitch });
+          }
+          const cur = get().currentTrack;
+          if (r.track_json && (!cur || cur.id !== r.track_json.id)) {
+            await get().playTrack(r.track_json, [r.track_json]);
+          }
+          const drift = Math.abs(audioEngine.getCurrentTime() - (r.position_sec || 0));
+          if (r.track_json && drift > 2.0) {
+            audioEngine.seek(r.position_sec || 0);
+          }
+          if (r.is_playing && (audioEngine.isPaused() || !get().isPlaying)) {
+            await audioEngine.resume();
+          } else if (!r.is_playing && (!audioEngine.isPaused() || get().isPlaying)) {
+            audioEngine.pause();
+          }
+        } finally {
+          applyingRemoteRoom = false;
+        }
+      };
+
+      await applyRoomState(room);
+      roomUnsub = subscribeToListeningRoom(room.id, (updated) => {
+        applyRoomState(updated);
+      });
+      get().setToast(`Подключено к «${room.title || room.id}» (хост: ${room.host_name})`);
+    },
+
+    leaveListeningRoom: async () => {
+      const { activeRoom, isRoomHost } = get();
+      if (roomUnsub) {
+        roomUnsub();
+        roomUnsub = null;
+      }
+      if (activeRoom) {
+        await setMyActiveRoom(null);
+        if (isRoomHost) {
+          await closeListeningRoom(activeRoom.id).catch(() => {});
+        } else {
+          adjustRoomMembers(activeRoom.id, -1).catch(() => {});
+        }
+      }
+      set({ activeRoom: null, roomParticipants: [], isRoomHost: false, guestLocalPaused: false });
+    },
+
+    clearSearchCache: async () => {
+      if (!window.norzi) return;
+      await window.norzi.clearSearchCache();
+      get().setToast('Кэш поиска очищен');
+    },
+
+    downloadTrackOffline: async (track) => {
+      if (!window.norzi) return;
+      if (!get().isOnline) {
+        get().setToast('Невозможно скачать в оффлайн-режиме');
+        return;
+      }
+      try {
+        const updated = await window.norzi.downloadTrackOffline(track);
+        const patch = (list: Track[]) => list.map((t) => (t.id === track.id ? updated : t));
+        set((s) => ({
+          searchResults: patch(s.searchResults),
+          activePlaylistTracks: patch(s.activePlaylistTracks),
+          currentTrack: s.currentTrack?.id === track.id ? updated : s.currentTrack
+        }));
+      } catch (err: any) {
+        get().setToast(err?.message || 'Ошибка скачивания');
+      }
+    },
+
+    downloadPlaylistOffline: async (tracks) => {
+      const onlineOnly = tracks.filter((t) => !t.isOfflineReady && t.source !== 'local');
+      if (onlineOnly.length === 0) {
+        get().setToast('Все треки уже доступны оффлайн');
+        return;
+      }
+      get().setToast(`Скачивание ${onlineOnly.length} треков...`);
+      for (const t of onlineOnly) {
+        await get().downloadTrackOffline(t);
+      }
+    },
+
+    setSearch: (searchQuery, tab) => {
+      set((s) => ({ searchQuery, searchTab: tab ?? s.searchTab }));
+    },
+
+    runSearch: async (query, tab) => {
+      const q = (query ?? get().searchQuery).trim();
+      const activeTab = tab ?? get().searchTab;
+      const mySeq = ++searchSeq;
+
+      if (!q) {
+        set({ searchResults: [], searchArtists: [], searchAlbums: [], searchPlaylists: [], isSearching: false });
+        return;
+      }
+      if (!get().isOnline && activeTab !== 'local') {
+        const localOnly = get().library.filter(
+          (t) =>
+            t.title.toLowerCase().includes(q.toLowerCase()) ||
+            t.artist.toLowerCase().includes(q.toLowerCase())
+        );
+        set({ searchResults: localOnly, searchArtists: [], searchAlbums: [], searchPlaylists: [], isSearching: false });
+        return;
+      }
+      if (!window.norzi) return;
+      set({ isSearching: true });
+
+      // Progressive decoupled search: tracks stream in immediately (0ms local -> ~200ms SC -> YT),
+      // while artists, albums, and playlists populate independently without blocking tracks!
+      const tracksDone = window.norzi
+        .searchTracks(q, activeTab, mySeq)
+        .then((results) => {
+          if (mySeq !== searchSeq) return;
+          set({ searchResults: results, isSearching: false });
+          results
+            .filter((r) => r.sourceUrl && !r.localPath)
+            .slice(0, 2)
+            .forEach((r) => window.norzi?.prefetchStream(r.sourceUrl!));
+        })
+        .catch(() => {
+          if (mySeq === searchSeq) set({ isSearching: false });
+        });
+
+      if (activeTab === 'local') {
+        set({ searchArtists: [], searchAlbums: [], searchPlaylists: [] });
+      } else {
+        window.norzi
+          .searchArtists(q)
+          .then((artists) => {
+            if (mySeq === searchSeq) set({ searchArtists: artists });
+          })
+          .catch(() => {});
+        window.norzi
+          .searchAlbums(q)
+          .then((albums) => {
+            if (mySeq === searchSeq) set({ searchAlbums: albums });
+          })
+          .catch(() => {});
+        window.norzi
+          .searchPlaylists(q)
+          .then((scPlaylists) => {
+            if (mySeq === searchSeq) set({ searchPlaylists: scPlaylists });
+          })
+          .catch(() => {});
+      }
+
+      await tracksDone;
+    },
+
+    openArtistProfile: async (artistName, scUserId) => {
+      if (!artistName.trim()) return;
+      set({ activeView: 'artist', isArtistLoading: true, activeArtistProfile: null });
+      if (!window.norzi) return;
+      try {
+        const profile = await window.norzi.getArtistProfile(artistName, scUserId);
+        set({ activeArtistProfile: profile, isArtistLoading: false });
+      } catch {
+        set({ isArtistLoading: false });
+        get().setToast('Не удалось загрузить профиль исполнителя');
+      }
+    },
+
+    openFriendProfile: (friendId) => {
+      if (!friendId) return;
+      set({ activeFriendId: friendId, activeView: 'friend-profile' });
+    },
+
+    setPlaylistCover: async (playlistId) => {
+      if (!window.norzi) return;
+      const file = await window.norzi.pickImageFile();
+      if (!file) return;
+      await window.norzi.setPlaylistCover(playlistId, file);
+      await get().refreshLibrary();
+      if (get().user) {
+        const pl = get().playlists.find((p) => p.id === playlistId);
+        const tracks = await window.norzi.getPlaylistTracks(playlistId);
+        if (pl) {
+          upsertCloudPlaylist({
+            id: playlistId,
+            name: pl.name,
+            description: pl.description,
+            coverUrl: pl.coverUrl && !pl.coverUrl.includes('127.0.0.1') ? pl.coverUrl : null,
+            tracks
+          }).catch(() => {});
+        }
+      }
+      get().setToast('Обложка плейлиста обновлена');
+    },
+
+    addFolder: async () => {
+      if (!window.norzi) return;
+      const added = await window.norzi.pickAndAddFolder();
+      await get().refreshLibrary();
+      if (added.length > 0) get().setToast(`Добавлено треков: ${added.length}`);
+    },
+
+    removeFolder: async (folder) => {
+      if (!window.norzi) return;
+      await window.norzi.removeWatchedFolder(folder);
+      await get().refreshLibrary();
+    },
+
+    importDroppedFiles: async (paths) => {
+      if (!window.norzi || paths.length === 0) return;
+      const imported = await window.norzi.importFiles(paths);
+      await get().refreshLibrary();
+      if (imported.length > 0) get().setToast(`Импортировано: ${imported.length}`);
+    },
+
+    createPlaylist: async (name, description, coverFilePath) => {
+      if (!window.norzi) return;
+      const accountId = get().user?.id || 'guest';
+      const pl = await window.norzi.createPlaylist(name, description, coverFilePath, accountId);
+      await get().refreshLibrary();
+      if (get().user) {
+        const res = await upsertCloudPlaylist({
+          id: pl.id,
+          name: pl.name,
+          description: pl.description,
+          coverUrl: pl.coverUrl && !pl.coverUrl.includes('127.0.0.1') ? pl.coverUrl : null,
+          tracks: []
+        });
+        if (!res.ok && res.error) {
+          get().setToast(`Не удалось сохранить плейлист в облако: ${res.error}`);
+        }
+      }
+      await get().setActiveView('playlist', pl.id);
+    },
+
+    updatePlaylist: async (id, name, description, coverFilePath) => {
+      if (!window.norzi) return;
+      await window.norzi.updatePlaylist(id, name, description, coverFilePath);
+      await get().refreshLibrary();
+      if (get().user) {
+        const pl = get().playlists.find((p) => p.id === id);
+        const tracks = await window.norzi.getPlaylistTracks(id);
+        if (pl) {
+          upsertCloudPlaylist({ id, name: pl.name, description: pl.description, coverUrl: pl.coverUrl, tracks }).catch(() => {});
+        }
+      }
+    },
+
+    deletePlaylist: async (id) => {
+      if (!window.norzi) return;
+      await window.norzi.deletePlaylist(id);
+      if (get().user) deleteCloudPlaylist(id).catch(() => {});
+      if (get().activePlaylistId === id) set({ activeView: 'home', activePlaylistId: null });
+      await get().refreshLibrary();
+    },
+
+    addTrackToPlaylist: async (playlistId, track) => {
+      if (!window.norzi) return;
+      await window.norzi.addTrackToPlaylist(playlistId, track);
+      await get().refreshLibrary();
+      if (get().user) {
+        const pl = get().playlists.find((p) => p.id === playlistId);
+        const tracks = await window.norzi.getPlaylistTracks(playlistId);
+        if (pl) {
+          const res = await upsertCloudPlaylist({
+            id: playlistId,
+            name: pl.name,
+            description: pl.description,
+            coverUrl: pl.coverUrl,
+            tracks
+          });
+          if (!res.ok && res.error) {
+            get().setToast(`Ошибка синхронизации плейлиста: ${res.error}`);
+            return;
+          }
+        }
+      }
+      get().setToast('Добавлено в плейлист');
+    },
+
+    removeTrackFromPlaylist: async (playlistId, trackId) => {
+      if (!window.norzi) return;
+      await window.norzi.removeTrackFromPlaylist(playlistId, trackId);
+      await get().refreshLibrary();
+      if (get().user) {
+        const pl = get().playlists.find((p) => p.id === playlistId);
+        const tracks = await window.norzi.getPlaylistTracks(playlistId);
+        if (pl) {
+          upsertCloudPlaylist({ id: playlistId, name: pl.name, description: pl.description, coverUrl: pl.coverUrl, tracks }).catch(() => {});
+        }
+      }
+    },
+
+    reorderPlaylistTracks: async (playlistId, orderedTracks) => {
+      set({ activePlaylistTracks: orderedTracks });
+      if (!window.norzi) return;
+      await window.norzi.reorderPlaylistTracks(
+        playlistId,
+        orderedTracks.map((t) => t.id)
+      );
+      if (get().user) {
+        const pl = get().playlists.find((p) => p.id === playlistId);
+        if (pl) {
+          upsertCloudPlaylist({ id: playlistId, name: pl.name, description: pl.description, coverUrl: pl.coverUrl, tracks: orderedTracks }).catch(() => {});
+        }
+      }
+    },
+
+    updateTrackTags: async (trackId, payload) => {
+      if (!window.norzi) return;
+      const updated = await window.norzi.updateTrackTags(trackId, payload);
+      set((s) => ({
+        currentTrack: s.currentTrack?.id === trackId ? updated : s.currentTrack,
+        editingTrack: null
+      }));
+      await get().refreshLibrary();
+      get().setToast('Теги обновлены');
+    },
+
+    setEqBand: (index, gain) => {
+      audioEngine.setEqBand(index, gain);
+      set((s) => {
+        const next = [...s.eqBands];
+        next[index] = gain;
+        return { eqBands: next, activePresetId: 'custom' };
+      });
+    },
+
+    applyEqPreset: (preset) => {
+      audioEngine.setAllEqBands(preset.bands);
+      set({ eqBands: [...preset.bands], activePresetId: preset.id });
+    },
+
+    saveCustomPreset: async (name) => {
+      if (!window.norzi) return;
+      const preset = await window.norzi.saveEqPreset(name, get().eqBands);
+      const presets = await window.norzi.getEqPresets();
+      set({ eqPresets: presets, activePresetId: preset.id });
+      get().setToast(`Пресет «${name}» сохранён`);
+    },
+
+    deleteCustomPreset: async (id) => {
+      if (!window.norzi) return;
+      await window.norzi.deleteEqPreset(id);
+      const presets = await window.norzi.getEqPresets();
+      set({ eqPresets: presets });
+    },
+
+    setCrossfade: (crossfadeSec) => {
+      audioEngine.setCrossfade(crossfadeSec);
+      set({ crossfadeSec });
+    },
+
+    toggleNormalize: () => {
+      const next = !get().normalizeEnabled;
+      audioEngine.setNormalization(next);
+      set({ normalizeEnabled: next });
+    },
+
+    setImmersiveOpen: (immersiveOpen) => set({ immersiveOpen }),
+    setEqModalOpen: (eqModalOpen) => set({ eqModalOpen }),
+    setQueueDrawerOpen: (queueDrawerOpen) => set({ queueDrawerOpen }),
+    setLyricsDrawerOpen: (lyricsDrawerOpen) => set({ lyricsDrawerOpen }),
+    setEditingTrack: (editingTrack) => set({ editingTrack }),
+    openPlaylistModal: (editingPlaylist = null) => set({ playlistModalOpen: true, editingPlaylist }),
+    closePlaylistModal: () => set({ playlistModalOpen: false, editingPlaylist: null }),
+    setSpotifyImportModalOpen: (spotifyImportModalOpen) => set({ spotifyImportModalOpen }),
+    openAuthModal: (authModalMode = 'login') => set({ authModalOpen: true, authModalMode }),
+    closeAuthModal: () => set({ authModalOpen: false }),
+    setSettingsTab: (settingsTab) => set({ settingsTab })
+  };
+});

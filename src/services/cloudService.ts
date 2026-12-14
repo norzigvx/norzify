@@ -1,0 +1,1604 @@
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { Track, UserAccount } from '../types';
+
+export const SUPABASE_URL = 'https://npncfsowrcdmriidzmhd.supabase.co';
+export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_yatXrBCKpwxHI-101VmPjw_dOmMzd7h';
+
+export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: false
+  }
+});
+
+export interface CloudProfile {
+  id: string;
+  numeric_id: string;
+  email: string | null;
+  username: string;
+  display_name: string;
+  status_text: string;
+  bio: string;
+  badge: string;
+  accent_color: string;
+  avatar_url: string | null;
+  banner_url: string | null;
+  background_url: string | null;
+  provider: 'email' | 'google';
+  current_track: Track | null;
+  is_playing: boolean;
+  active_room_id: string | null;
+  last_seen: string;
+  created_at: string;
+}
+
+export interface FriendshipItem {
+  id: string;
+  status: 'pending' | 'accepted';
+  direction: 'incoming' | 'outgoing' | 'accepted';
+  friend: CloudProfile;
+}
+
+export interface ListeningRoomParticipant {
+  id: string;
+  display_name: string;
+  username: string;
+  avatar_url: string | null;
+}
+
+export interface ListeningRoom {
+  id: string;
+  host_id: string;
+  host_name: string;
+  title?: string;
+  max_members?: number;
+  is_public?: boolean;
+  require_approval?: boolean;
+  members_count?: number;
+  participants?: ListeningRoomParticipant[];
+  track_json: Track | null;
+  is_playing: boolean;
+  position_sec: number;
+  updated_at: string;
+}
+
+export interface RoomRequestItem {
+  id: string;
+  room_id: string;
+  from_user_id: string;
+  to_user_id: string;
+  kind: 'invite' | 'join_request';
+  status: 'pending' | 'accepted' | 'declined';
+  created_at: string;
+  from_profile?: CloudProfile;
+  room?: ListeningRoom;
+}
+
+export interface TasteShelfAlbum {
+  id: string;
+  title: string;
+  artist: string;
+  coverUrl: string | null;
+}
+
+export interface TasteShelfArtist {
+  name: string;
+  avatarUrl: string | null;
+}
+
+export interface TasteShelf {
+  tracks: Track[];
+  albums: TasteShelfAlbum[];
+  artists: TasteShelfArtist[];
+}
+
+export interface FriendDetails {
+  profile: CloudProfile;
+  totalSeconds: number;
+  totalPlays: number;
+  roomSecondsTogether?: number;
+  favoriteTrack: Track | null;
+  tasteShelf?: TasteShelf;
+  topArtists: Array<{ artist: string; plays: number; coverUrl: string | null }>;
+  likedTracks: Track[];
+  playedTracks: Array<{ id: string; title: string; artist: string; playCount: number; coverUrl: string | null }>;
+}
+
+export function formatNorziTag(numericId: string | undefined | null): string {
+  const clean = String(numericId || '00000').replace(/^NRZ-/i, '');
+  return `NRZ-${clean}`;
+}
+
+export interface CloudStatsSnapshot {
+  listeningSeconds: number;
+  updatedAt: number;
+  tracks: Array<{
+    id: string;
+    title: string;
+    artist: string;
+    album: string;
+    duration: number;
+    source: 'local' | 'youtube' | 'soundcloud';
+    sourceUrl: string | null;
+    coverUrl: string | null;
+    playCount: number;
+    lastPlayedAt: number;
+  }>;
+}
+
+function mapProfileToUser(p: CloudProfile): UserAccount {
+  return {
+    id: p.id,
+    numericId: p.numeric_id,
+    email: p.email || '',
+    displayName: p.display_name,
+    username: p.username,
+    bio: p.bio || '',
+    statusText: p.status_text || '',
+    avatarUrl: p.avatar_url || null,
+    bannerUrl: p.banner_url || null,
+    backgroundUrl: p.background_url || null,
+    accentColor: p.accent_color || '#FFFFFF',
+    provider: p.provider === 'google' ? 'google' : 'email',
+    badge: p.badge || '',
+    createdAt: new Date(p.created_at).getTime() || Date.now()
+  };
+}
+
+function randomNumericId(): string {
+  return String(Math.floor(10000 + Math.random() * 89999));
+}
+
+function translateAuthError(msg: string): string {
+  const m = msg.toLowerCase();
+  if (m.includes('already registered') || m.includes('already exists')) {
+    return 'Аккаунт с такой почтой уже существует. Выполните вход.';
+  }
+  if (m.includes('invalid login credentials')) {
+    return 'Неверный email или пароль';
+  }
+  if (m.includes('email not confirmed')) {
+    return 'Подтвердите email (или отключите Confirm email в Supabase Auth → Providers → Email)';
+  }
+  if (m.includes('password should be at least')) {
+    return 'Пароль должен содержать минимум 6 символов';
+  }
+  return msg;
+}
+
+async function ensureProfileRow(userId: string, email: string, displayName?: string): Promise<CloudProfile> {
+  const { data: existing } = await supabase.from('profiles').select('*').eq('id', userId).maybeSingle();
+  if (existing) return existing as CloudProfile;
+
+  const baseHandle =
+    email
+      .split('@')[0]
+      .replace(/[^a-zA-Z0-9_]/g, '')
+      .toLowerCase()
+      .slice(0, 14) || 'user';
+  const suffix = String(Math.floor(100 + Math.random() * 899));
+  const payload = {
+    id: userId,
+    numeric_id: randomNumericId(),
+    email,
+    username: `${baseHandle}_${suffix}`,
+    display_name: (displayName || baseHandle).trim(),
+    status_text: '',
+    bio: '',
+    badge: '',
+    accent_color: '#FFFFFF',
+    provider: 'email'
+  };
+
+  const { data: created, error } = await supabase.from('profiles').insert(payload).select('*').single();
+  if (error || !created) {
+    throw new Error(error?.message || 'Не удалось создать профиль в облаке (выполните SQL в Supabase)');
+  }
+  return created as CloudProfile;
+}
+
+export async function hasCloudSession(): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    return Boolean(data.session?.user?.id);
+  } catch {
+    return false;
+  }
+}
+
+function deriveGoogleBridgePassword(email: string): string {
+  // Deterministic high-entropy bridge secret for Google-verified emails
+  const norm = email.trim().toLowerCase();
+  let hash = 2166136261;
+  for (let i = 0; i < norm.length; i++) {
+    hash ^= norm.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `NrzGgl_${(hash >>> 0).toString(16)}_${norm.length * 7331}!#9`;
+}
+
+/**
+ * Bridges a Google-OAuth-verified user into a real Supabase Auth session
+ * so Google users get full Cloud Profiles, Friends, Cloud Stats, and Listen Together Rooms!
+ */
+export async function syncGoogleUserToCloud(
+  emailRaw: string,
+  displayName: string,
+  avatarUrl: string | null,
+  mode: 'login' | 'register'
+): Promise<UserAccount> {
+  const email = emailRaw.trim().toLowerCase();
+  const bridgePass = deriveGoogleBridgePassword(email);
+
+  let userId: string | null = null;
+
+  if (mode === 'login') {
+    const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+      email,
+      password: bridgePass
+    });
+    if (signInData.session?.user) {
+      userId = signInData.session.user.id;
+    } else if (signInErr) {
+      // First-time migration of an existing local Google user into Supabase Cloud
+      const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+        email,
+        password: bridgePass
+      });
+      if (signUpData.session?.user) {
+        userId = signUpData.session.user.id;
+      } else {
+        throw new Error(translateAuthError(signUpErr?.message || signInErr.message));
+      }
+    }
+  } else {
+    const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+      email,
+      password: bridgePass
+    });
+    if (signUpData.session?.user) {
+      userId = signUpData.session.user.id;
+    } else if (signUpErr && signUpErr.message.toLowerCase().includes('already')) {
+      throw new Error('GOOGLE_ALREADY_EXISTS:Аккаунт с этим Google-адресом уже существует в облаке. Выполните вход.');
+    } else {
+      throw new Error(translateAuthError(signUpErr?.message || 'Не удалось создать облачный Google-аккаунт'));
+    }
+  }
+
+  if (!userId) throw new Error('Не удалось получить облачную сессию Supabase');
+
+  const profile = await ensureProfileRow(userId, email, displayName);
+  if (avatarUrl && !profile.avatar_url) {
+    const { data: updated } = await supabase
+      .from('profiles')
+      .update({ avatar_url: avatarUrl, provider: 'google' })
+      .eq('id', userId)
+      .select('*')
+      .single();
+    if (updated) return mapProfileToUser(updated as CloudProfile);
+  }
+  return mapProfileToUser(profile);
+}
+
+export async function getCloudCurrentUser(): Promise<UserAccount | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const sessionUser = data.session?.user;
+    if (!sessionUser) return null;
+    const profile = await ensureProfileRow(sessionUser.id, sessionUser.email || '');
+    return mapProfileToUser(profile);
+  } catch {
+    return null;
+  }
+}
+
+export async function registerCloudEmail(email: string, password: string, displayName?: string): Promise<UserAccount> {
+  const cleanEmail = email.trim().toLowerCase();
+  const { data, error } = await supabase.auth.signUp({
+    email: cleanEmail,
+    password,
+    options: {
+      data: { display_name: (displayName || '').trim() }
+    }
+  });
+  if (error) throw new Error(translateAuthError(error.message));
+  if (!data.user) throw new Error('Не удалось создать облачный аккаунт');
+  if (!data.session) {
+    throw new Error('OTP_REQUIRED:Мы отправили код подтверждения на вашу почту. Введите его ниже.');
+  }
+  const profile = await ensureProfileRow(data.user.id, data.user.email || cleanEmail, displayName);
+  return mapProfileToUser(profile);
+}
+
+export async function verifySignupOtp(email: string, token: string, displayName?: string): Promise<UserAccount> {
+  const cleanEmail = email.trim().toLowerCase();
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: cleanEmail,
+    token: token.trim(),
+    type: 'signup'
+  });
+  if (error) throw new Error(translateAuthError(error.message));
+  if (!data.user) throw new Error('Не удалось подтвердить код');
+  const profile = await ensureProfileRow(data.user.id, data.user.email || cleanEmail, displayName);
+  return mapProfileToUser(profile);
+}
+
+export async function resendSignupOtp(email: string): Promise<void> {
+  const { error } = await supabase.auth.resend({
+    type: 'signup',
+    email: email.trim().toLowerCase()
+  });
+  if (error) throw new Error(translateAuthError(error.message));
+}
+
+export async function sendPasswordResetOtp(email: string): Promise<void> {
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim().toLowerCase());
+  if (error) throw new Error(translateAuthError(error.message));
+}
+
+export async function verifyResetOtpAndChangePassword(
+  email: string,
+  token: string,
+  newPassword: string
+): Promise<UserAccount> {
+  const cleanEmail = email.trim().toLowerCase();
+  const { data, error } = await supabase.auth.verifyOtp({
+    email: cleanEmail,
+    token: token.trim(),
+    type: 'recovery'
+  });
+  if (error) throw new Error(translateAuthError(error.message));
+  const { error: updErr } = await supabase.auth.updateUser({ password: newPassword });
+  if (updErr) throw new Error(translateAuthError(updErr.message));
+  const userId = data.user?.id;
+  if (!userId) throw new Error('Не удалось обновить пароль');
+  const profile = await ensureProfileRow(userId, cleanEmail);
+  return mapProfileToUser(profile);
+}
+
+export async function loginCloudEmail(email: string, password: string): Promise<UserAccount> {
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.trim().toLowerCase(),
+    password
+  });
+  if (error) throw new Error(translateAuthError(error.message));
+  if (!data.user) throw new Error('Не удалось войти в облачный аккаунт');
+  const profile = await ensureProfileRow(data.user.id, data.user.email || email);
+  return mapProfileToUser(profile);
+}
+
+export async function logoutCloud(): Promise<void> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (uid) {
+      await Promise.all([
+        supabase
+          .from('profiles')
+          .update({ is_playing: false, active_room_id: null })
+          .eq('id', uid),
+        supabase
+          .from('listening_rooms')
+          .delete()
+          .eq('host_id', uid)
+      ]);
+    }
+  } catch {
+    // ignore
+  }
+  await supabase.auth.signOut().catch(() => {});
+}
+
+export async function updateCloudProfile(patch: Partial<UserAccount>): Promise<UserAccount | null> {
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user?.id;
+  if (!uid) return null;
+
+  const dbPatch: Record<string, any> = {};
+  if (patch.displayName !== undefined) dbPatch.display_name = patch.displayName;
+  if (patch.username !== undefined) {
+    const cleanUsername = patch.username.toLowerCase().replace(/[^a-z0-9_]/g, '');
+    if (cleanUsername.length < 2) {
+      throw new Error('Юзернейм должен содержать минимум 2 символа (a-z, 0-9, _)');
+    }
+    // Explicitly check if another user already owns this username (case-insensitive)
+    const { data: conflict } = await supabase
+      .from('profiles')
+      .select('id')
+      .ilike('username', cleanUsername)
+      .neq('id', uid)
+      .maybeSingle();
+    if (conflict) {
+      throw new Error(`Юзернейм @${cleanUsername} уже занят другим пользователем`);
+    }
+    dbPatch.username = cleanUsername;
+  }
+  if (patch.statusText !== undefined) dbPatch.status_text = patch.statusText;
+  if (patch.bio !== undefined) dbPatch.bio = patch.bio;
+  if (patch.badge !== undefined) dbPatch.badge = patch.badge;
+  if (patch.accentColor !== undefined) dbPatch.accent_color = patch.accentColor;
+  // Only store publicly reachable URLs in cloud (not 127.0.0.1 local files)
+  if (patch.avatarUrl !== undefined && (!patch.avatarUrl || !patch.avatarUrl.includes('127.0.0.1'))) {
+    dbPatch.avatar_url = patch.avatarUrl;
+  }
+  if (patch.bannerUrl !== undefined && (!patch.bannerUrl || !patch.bannerUrl.includes('127.0.0.1'))) {
+    dbPatch.banner_url = patch.bannerUrl;
+  }
+  if (patch.backgroundUrl !== undefined && (!patch.backgroundUrl || !patch.backgroundUrl.includes('127.0.0.1'))) {
+    dbPatch.background_url = patch.backgroundUrl;
+  }
+
+  const { data: updated, error } = await supabase
+    .from('profiles')
+    .update(dbPatch)
+    .eq('id', uid)
+    .select('*')
+    .single();
+  if (error) throw new Error(error.message.includes('duplicate') ? 'Этот @username уже занят' : error.message);
+  return updated ? mapProfileToUser(updated as CloudProfile) : null;
+}
+
+export async function uploadCloudImage(localUrl: string, kind: 'avatar' | 'banner' | 'bg'): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return null;
+
+    const normalizedUrl =
+      /^(https?:|data:|blob:|file:)/i.test(localUrl)
+        ? localUrl
+        : `file:///${localUrl.replace(/\\/g, '/')}`;
+
+    const res = await fetch(normalizedUrl);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const lowerUrl = localUrl.toLowerCase();
+    const isGif = blob.type.includes('gif') || lowerUrl.endsWith('.gif');
+    const ext = isGif ? 'gif' : blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
+    const contentType = isGif ? 'image/gif' : blob.type || 'image/jpeg';
+    const filePath = `${uid}/${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
+
+    const { error } = await supabase.storage.from('avatars').upload(filePath, blob, {
+      upsert: true,
+      contentType
+    });
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    const { data: pub } = supabase.storage.from('avatars').getPublicUrl(filePath);
+    return pub?.publicUrl ? `${pub.publicUrl}?t=${Date.now()}` : null;
+  } catch (err: any) {
+    throw new Error(err?.message || 'Ошибка загрузки изображения');
+  }
+}
+
+let cachedPresenceAuth: { uid: string; token: string } | null = null;
+
+export async function updateCloudPresence(track: Track | null, isPlaying: boolean, activeRoomId?: string | null): Promise<void> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    const token = data.session?.access_token;
+    if (!uid || !token) return;
+    cachedPresenceAuth = { uid, token };
+    const compactTrack = track
+      ? {
+          id: track.id,
+          title: track.title,
+          artist: track.artist,
+          album: track.album,
+          duration: track.duration,
+          source: track.source,
+          sourceUrl: track.sourceUrl,
+          coverUrl: track.coverUrl && !track.coverUrl.includes('127.0.0.1') ? track.coverUrl : null
+        }
+      : null;
+
+    const patch: Record<string, any> = {
+      current_track: compactTrack,
+      is_playing: isPlaying,
+      last_seen: new Date().toISOString()
+    };
+    if (activeRoomId !== undefined) patch.active_room_id = activeRoomId;
+    await supabase.from('profiles').update(patch).eq('id', uid);
+  } catch {
+    // ignore
+  }
+}
+
+export function markCloudOfflineBeacon(): void {
+  try {
+    if (!cachedPresenceAuth) return;
+    const { uid, token } = cachedPresenceAuth;
+    const url = `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}`;
+    fetch(url, {
+      method: 'PATCH',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${token}`,
+        Prefer: 'return=minimal'
+      },
+      body: JSON.stringify({
+        is_playing: false,
+        current_track: null,
+        last_seen: '2000-01-01T00:00:00.000Z'
+      })
+    }).catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+// ==================== FULL CLOUD ACCOUNT SYNC (STATS, LIKES, HISTORY, DISLIKES, SEARCH) ====================
+function compactTrackForCloud(t: Track) {
+  return {
+    id: t.id,
+    title: t.title,
+    artist: t.artist || 'Unknown Artist',
+    album: t.album || '',
+    duration: Number(t.duration) || 0,
+    source: t.source || 'soundcloud',
+    sourceUrl: t.sourceUrl || null,
+    coverUrl: t.coverUrl && !t.coverUrl.includes('127.0.0.1') ? t.coverUrl : null,
+    releaseDate: t.releaseDate || null
+  };
+}
+
+function hydrateTrackFromCloud(raw: any, isLiked = false): Track {
+  return {
+    id: String(raw.id),
+    title: String(raw.title || 'Track'),
+    artist: String(raw.artist || 'Unknown Artist'),
+    album: String(raw.album || ''),
+    duration: Number(raw.duration) || 0,
+    source: raw.source === 'youtube' || raw.source === 'local' ? raw.source : 'soundcloud',
+    sourceUrl: raw.sourceUrl ? String(raw.sourceUrl) : null,
+    localPath: null,
+    coverUrl: raw.coverUrl ? String(raw.coverUrl) : null,
+    isOfflineReady: false,
+    isLiked,
+    replayGainDb: 0,
+    addedAt: Number(raw.addedAt) || Date.now(),
+    lastPlayedAt: raw.lastPlayedAt ? Number(raw.lastPlayedAt) : null,
+    playCount: Number(raw.playCount) || 0,
+    releaseDate: raw.releaseDate ? String(raw.releaseDate) : null
+  };
+}
+
+export interface FullCloudAccountState {
+  statsRowExists: boolean;
+  likes: Track[] | null;
+  history: Array<{ track: Track; playedAt: number }> | null;
+  dislikes: Array<{ trackId: string; artist: string; title: string; tokens: string; dislikedAt: number }> | null;
+  searchHistory: string[] | null;
+  playlists: CloudPlaylistRow[] | null;
+  playlistError?: string;
+}
+
+export async function pullFullCloudAccountState(): Promise<FullCloudAccountState | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return null;
+
+    const [statsRes, playlistsRes] = await Promise.all([
+      supabase.from('user_stats').select('*').eq('user_id', uid).maybeSingle(),
+      supabase
+        .from('cloud_playlists')
+        .select('*')
+        .eq('owner_id', uid)
+        .order('updated_at', { ascending: false })
+    ]);
+
+    const row: any = statsRes.data || null;
+    const likes: Track[] | null = Array.isArray(row?.likes_json)
+      ? row.likes_json
+          .filter((x: any) => x && x.id && x.title)
+          .map((x: any) => hydrateTrackFromCloud(x, true))
+      : null;
+
+    const history: Array<{ track: Track; playedAt: number }> | null = Array.isArray(row?.history_json)
+      ? row.history_json
+          .filter((x: any) => x && x.track && x.track.id && x.track.title)
+          .map((x: any) => ({
+            track: hydrateTrackFromCloud(x.track, false),
+            playedAt: Number(x.playedAt) || Date.now()
+          }))
+      : null;
+
+    const dislikes = Array.isArray(row?.dislikes_json)
+      ? row.dislikes_json
+          .filter((x: any) => x && x.trackId)
+          .map((x: any) => ({
+            trackId: String(x.trackId),
+            artist: String(x.artist || ''),
+            title: String(x.title || ''),
+            tokens: String(x.tokens || ''),
+            dislikedAt: Number(x.dislikedAt) || Date.now()
+          }))
+      : null;
+
+    const searchHistory: string[] | null = Array.isArray(row?.search_history_json)
+      ? row.search_history_json.map((s: any) => String(s)).filter(Boolean).slice(0, 20)
+      : null;
+
+    return {
+      statsRowExists: Boolean(row),
+      likes,
+      history,
+      dislikes,
+      searchHistory,
+      playlists: playlistsRes.error ? null : ((playlistsRes.data || []) as CloudPlaylistRow[]),
+      playlistError: playlistsRes.error?.message
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function pushCloudLikes(likedTracks: Track[]): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return false;
+    const compactLikes = likedTracks.slice(0, 500).map(compactTrackForCloud);
+    const { error } = await supabase.from('user_stats').upsert({
+      user_id: uid,
+      likes_json: compactLikes,
+      updated_at: new Date().toISOString()
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function pushCloudHistory(entries: Array<{ track: Track; playedAt: number }>): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return false;
+    const compact = entries.slice(0, 150).map((e) => ({
+      playedAt: Number(e.playedAt) || Date.now(),
+      track: compactTrackForCloud(e.track)
+    }));
+    const { error } = await supabase.from('user_stats').upsert({
+      user_id: uid,
+      history_json: compact,
+      updated_at: new Date().toISOString()
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function pushCloudDislikes(
+  items: Array<{ trackId: string; artist: string; title: string; tokens: string; dislikedAt: number }>
+): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return false;
+    const { error } = await supabase.from('user_stats').upsert({
+      user_id: uid,
+      dislikes_json: items.slice(0, 300),
+      updated_at: new Date().toISOString()
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function pushCloudSearchHistory(queries: string[]): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return false;
+    const { error } = await supabase.from('user_stats').upsert({
+      user_id: uid,
+      search_history_json: queries.slice(0, 20),
+      updated_at: new Date().toISOString()
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function setCloudFavoriteTrack(track: Track | null): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return false;
+
+    const { data: existing } = await supabase
+      .from('user_stats')
+      .select('listening_seconds, tracks_json')
+      .eq('user_id', uid)
+      .maybeSingle();
+
+    const prevTracks: any[] = Array.isArray(existing?.tracks_json)
+      ? existing.tracks_json.filter((x: any) => x && !x.__pinnedFavorite)
+      : [];
+
+    const nextTracks = track
+      ? [{ __pinnedFavorite: true, track }, ...prevTracks.slice(0, 299)]
+      : prevTracks.slice(0, 300);
+
+    const { error } = await supabase.from('user_stats').upsert({
+      user_id: uid,
+      listening_seconds: Number(existing?.listening_seconds) || 0,
+      tracks_json: nextTracks,
+      updated_at: new Date().toISOString()
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function getCloudFavoriteTrack(targetUserId?: string): Promise<Track | null> {
+  try {
+    let uid = targetUserId;
+    if (!uid) {
+      const { data } = await supabase.auth.getSession();
+      uid = data.session?.user?.id;
+    }
+    if (!uid) return null;
+    const { data: row } = await supabase
+      .from('user_stats')
+      .select('tracks_json')
+      .eq('user_id', uid)
+      .maybeSingle();
+    const arr: any[] = Array.isArray(row?.tracks_json) ? row.tracks_json : [];
+    const pinned = arr.find((x: any) => x && x.__pinnedFavorite && x.track);
+    return pinned?.track ? (pinned.track as Track) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setCloudTasteShelf(shelf: TasteShelf): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return false;
+
+    const cleanShelf: TasteShelf = {
+      tracks: (shelf.tracks || []).slice(0, 3),
+      albums: (shelf.albums || []).slice(0, 3),
+      artists: (shelf.artists || []).slice(0, 3)
+    };
+
+    const { data: existing } = await supabase
+      .from('user_stats')
+      .select('listening_seconds, tracks_json')
+      .eq('user_id', uid)
+      .maybeSingle();
+
+    const prevTracks: any[] = Array.isArray(existing?.tracks_json)
+      ? existing.tracks_json.filter((x: any) => x && !x.__tasteShelf)
+      : [];
+
+    const nextTracks = [{ __tasteShelf: true, shelf: cleanShelf }, ...prevTracks.slice(0, 299)];
+
+    const { error } = await supabase.from('user_stats').upsert({
+      user_id: uid,
+      listening_seconds: Number(existing?.listening_seconds) || 0,
+      tracks_json: nextTracks,
+      updated_at: new Date().toISOString()
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export async function getCloudTasteShelf(targetUserId?: string): Promise<TasteShelf> {
+  const empty: TasteShelf = { tracks: [], albums: [], artists: [] };
+  try {
+    let uid = targetUserId;
+    if (!uid) {
+      const { data } = await supabase.auth.getSession();
+      uid = data.session?.user?.id;
+    }
+    if (!uid) return empty;
+    const { data: row } = await supabase
+      .from('user_stats')
+      .select('tracks_json')
+      .eq('user_id', uid)
+      .maybeSingle();
+    const arr: any[] = Array.isArray(row?.tracks_json) ? row.tracks_json : [];
+    const entry = arr.find((x: any) => x && x.__tasteShelf && x.shelf);
+    if (!entry?.shelf) return empty;
+    return {
+      tracks: Array.isArray(entry.shelf.tracks) ? entry.shelf.tracks.slice(0, 3) : [],
+      albums: Array.isArray(entry.shelf.albums) ? entry.shelf.albums.slice(0, 3) : [],
+      artists: Array.isArray(entry.shelf.artists) ? entry.shelf.artists.slice(0, 3) : []
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export async function addCloudRoomTimeTogether(friendIds: string[], deltaSec: number): Promise<void> {
+  if (!friendIds.length || deltaSec <= 0) return;
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return;
+    const others = friendIds.filter((id) => id && id !== uid);
+    if (others.length === 0) return;
+
+    const { data: existing } = await supabase
+      .from('user_stats')
+      .select('listening_seconds, tracks_json')
+      .eq('user_id', uid)
+      .maybeSingle();
+
+    const arr: any[] = Array.isArray(existing?.tracks_json) ? existing.tracks_json : [];
+    const oldEntry = arr.find((x: any) => x && x.__roomTimeTogether && x.byFriend);
+    const byFriend: Record<string, number> = { ...(oldEntry?.byFriend || {}) };
+    for (const fid of others) {
+      byFriend[fid] = (Number(byFriend[fid]) || 0) + deltaSec;
+    }
+
+    const rest = arr.filter((x: any) => x && !x.__roomTimeTogether);
+    await supabase.from('user_stats').upsert({
+      user_id: uid,
+      listening_seconds: Number(existing?.listening_seconds) || 0,
+      tracks_json: [{ __roomTimeTogether: true, byFriend }, ...rest.slice(0, 299)],
+      updated_at: new Date().toISOString()
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function syncCloudStatsWithLocal(): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid || !window.norzi) return false;
+
+    const { data: remoteRow } = await supabase.from('user_stats').select('*').eq('user_id', uid).maybeSingle();
+    let pinnedEntry: any = null;
+    let shelfEntry: any = null;
+    let roomTimeEntry: any = null;
+    if (remoteRow) {
+      const rawRemoteTracks: any[] = Array.isArray(remoteRow.tracks_json) ? remoteRow.tracks_json : [];
+      pinnedEntry = rawRemoteTracks.find((x: any) => x && x.__pinnedFavorite && x.track) || null;
+      shelfEntry = rawRemoteTracks.find((x: any) => x && x.__tasteShelf && x.shelf) || null;
+      roomTimeEntry = rawRemoteTracks.find((x: any) => x && x.__roomTimeTogether && x.byFriend) || null;
+      const cleanRemoteTracks = rawRemoteTracks.filter(
+        (x: any) => x && !x.__pinnedFavorite && !x.__tasteShelf && !x.__roomTimeTogether
+      );
+      const remoteSnap: CloudStatsSnapshot = {
+        listeningSeconds: Number(remoteRow.listening_seconds) || 0,
+        updatedAt: new Date(remoteRow.updated_at).getTime() || Date.now(),
+        tracks: cleanRemoteTracks
+      };
+      await window.norzi.mergeStatsSnapshot(uid, remoteSnap);
+    }
+
+    // Also respect locally pinned favorite track if not yet in remoteRow
+    if (!pinnedEntry) {
+      try {
+        const localRaw = localStorage.getItem(`norzify_custom_fav_${uid}`);
+        if (localRaw) {
+          const parsed = JSON.parse(localRaw);
+          if (parsed?.id && parsed?.title) {
+            pinnedEntry = { __pinnedFavorite: true, track: parsed };
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const mergedLocal = await window.norzi.getStatsSnapshot(uid);
+    if (mergedLocal) {
+      const mergedTracks = mergedLocal.tracks.slice(0, 297);
+      const metaEntries: any[] = [];
+      if (pinnedEntry) metaEntries.push(pinnedEntry);
+      if (shelfEntry) metaEntries.push(shelfEntry);
+      if (roomTimeEntry) metaEntries.push(roomTimeEntry);
+      const finalTracks = [...metaEntries, ...mergedTracks];
+      const payload: Record<string, any> = {
+        user_id: uid,
+        listening_seconds: mergedLocal.listeningSeconds,
+        tracks_json: finalTracks,
+        updated_at: new Date().toISOString()
+      };
+      await supabase.from('user_stats').upsert(payload);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function fetchFriendDetails(userId: string): Promise<FriendDetails | null> {
+  try {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const myUid = sessionData.session?.user?.id || null;
+    const [{ data: profile }, { data: statsRow }, myStatsRes] = await Promise.all([
+      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+      supabase.from('user_stats').select('*').eq('user_id', userId).maybeSingle(),
+      myUid && myUid !== userId
+        ? supabase.from('user_stats').select('tracks_json').eq('user_id', myUid).maybeSingle()
+        : Promise.resolve({ data: null })
+    ]);
+    if (!profile) return null;
+
+    const totalSeconds = Number(statsRow?.listening_seconds) || 0;
+    const rawTracksAll: any[] = Array.isArray(statsRow?.tracks_json) ? statsRow.tracks_json : [];
+    const pinnedFavEntry = rawTracksAll.find((x: any) => x && x.__pinnedFavorite && x.track);
+    const tasteShelfEntry = rawTracksAll.find((x: any) => x && x.__tasteShelf && x.shelf);
+    const friendRoomTimeEntry = rawTracksAll.find((x: any) => x && x.__roomTimeTogether && x.byFriend);
+    const myTracksAll: any[] = Array.isArray(myStatsRes?.data?.tracks_json) ? myStatsRes.data.tracks_json : [];
+    const myRoomTimeEntry = myTracksAll.find((x: any) => x && x.__roomTimeTogether && x.byFriend);
+    const secFromFriend = myUid ? Number(friendRoomTimeEntry?.byFriend?.[myUid]) || 0 : 0;
+    const secFromMe = Number(myRoomTimeEntry?.byFriend?.[userId]) || 0;
+    const roomSecondsTogether = Math.max(secFromFriend, secFromMe);
+    const rawTracks: any[] = rawTracksAll.filter(
+      (x: any) => x && !x.__pinnedFavorite && !x.__tasteShelf && !x.__roomTimeTogether
+    );
+    const totalPlays = rawTracks.reduce((acc, t) => acc + (Number(t.playCount) || 0), 0);
+
+    const sortedTracks = [...rawTracks].sort((a, b) => (Number(b.playCount) || 0) - (Number(a.playCount) || 0));
+    const fav = sortedTracks[0];
+    const autoFavoriteTrack: Track | null = fav
+      ? {
+          id: String(fav.id),
+          title: String(fav.title),
+          artist: String(fav.artist || 'Artist'),
+          album: String(fav.album || ''),
+          duration: Number(fav.duration) || 0,
+          source: fav.source || 'soundcloud',
+          sourceUrl: fav.sourceUrl || null,
+          localPath: null,
+          coverUrl: fav.coverUrl || null,
+          isOfflineReady: false,
+          isLiked: false,
+          replayGainDb: 0,
+          addedAt: Number(fav.lastPlayedAt) || Date.now(),
+          lastPlayedAt: Number(fav.lastPlayedAt) || null,
+          playCount: Number(fav.playCount) || 0
+        }
+      : null;
+    const favoriteTrack: Track | null = pinnedFavEntry?.track
+      ? (pinnedFavEntry.track as Track)
+      : autoFavoriteTrack;
+
+    const artistMap = new Map<string, { plays: number; coverUrl: string | null }>();
+    for (const t of rawTracks) {
+      const a = String(t.artist || '').trim();
+      if (!a || a.toLowerCase() === 'unknown artist') continue;
+      const prev = artistMap.get(a) || { plays: 0, coverUrl: null };
+      prev.plays += Number(t.playCount) || 0;
+      if (!prev.coverUrl && t.coverUrl) prev.coverUrl = String(t.coverUrl);
+      artistMap.set(a, prev);
+    }
+    const topArtists = Array.from(artistMap.entries())
+      .map(([artist, v]) => ({ artist, plays: v.plays, coverUrl: v.coverUrl }))
+      .sort((a, b) => b.plays - a.plays)
+      .slice(0, 6);
+
+    const rawLikes: any[] = Array.isArray(statsRow?.likes_json) ? statsRow.likes_json : [];
+    const likedTracks: Track[] = rawLikes.map((t) => ({
+      id: String(t.id),
+      title: String(t.title),
+      artist: String(t.artist || 'Artist'),
+      album: String(t.album || ''),
+      duration: Number(t.duration) || 0,
+      source: t.source || 'soundcloud',
+      sourceUrl: t.sourceUrl || null,
+      localPath: null,
+      coverUrl: t.coverUrl || null,
+      isOfflineReady: false,
+      isLiked: true,
+      replayGainDb: 0,
+      addedAt: Date.now(),
+      lastPlayedAt: null,
+      playCount: 0
+    }));
+
+    const playedTracks = rawTracks.map((t) => ({
+      id: String(t.id || ''),
+      title: String(t.title || ''),
+      artist: String(t.artist || ''),
+      playCount: Number(t.playCount) || 0,
+      coverUrl: t.coverUrl ? String(t.coverUrl) : null
+    }));
+
+    const tasteShelf: TasteShelf = tasteShelfEntry?.shelf
+      ? {
+          tracks: Array.isArray(tasteShelfEntry.shelf.tracks) ? tasteShelfEntry.shelf.tracks.slice(0, 3) : [],
+          albums: Array.isArray(tasteShelfEntry.shelf.albums) ? tasteShelfEntry.shelf.albums.slice(0, 3) : [],
+          artists: Array.isArray(tasteShelfEntry.shelf.artists) ? tasteShelfEntry.shelf.artists.slice(0, 3) : []
+        }
+      : { tracks: [], albums: [], artists: [] };
+
+    return {
+      profile: profile as CloudProfile,
+      totalSeconds,
+      totalPlays,
+      roomSecondsTogether,
+      favoriteTrack,
+      tasteShelf,
+      topArtists,
+      likedTracks,
+      playedTracks
+    };
+  } catch {
+    return null;
+  }
+}
+
+// ==================== FRIENDS SYSTEM ====================
+export async function searchCloudUsers(queryRaw: string): Promise<CloudProfile[]> {
+  const q = queryRaw.trim().replace(/^[@#]/, '').replace(/^NRZ-/i, '');
+  if (!q) return [];
+  const { data } = await supabase.auth.getSession();
+  const myId = data.session?.user?.id;
+
+  const { data: rows } = await supabase
+    .from('profiles')
+    .select('*')
+    .or(`username.ilike.%${q}%,display_name.ilike.%${q}%,numeric_id.eq.${q}`)
+    .limit(12);
+
+  return ((rows || []) as CloudProfile[]).filter((p) => p.id !== myId);
+}
+
+export async function getCloudFriendships(): Promise<FriendshipItem[]> {
+  const { data } = await supabase.auth.getSession();
+  const myId = data.session?.user?.id;
+  if (!myId) return [];
+
+  const { data: rows } = await supabase
+    .from('friendships')
+    .select('*')
+    .or(`requester_id.eq.${myId},addressee_id.eq.${myId}`)
+    .order('created_at', { ascending: false });
+
+  if (!rows || rows.length === 0) return [];
+
+  const otherIds = Array.from(
+    new Set(rows.map((r: any) => (r.requester_id === myId ? r.addressee_id : r.requester_id)))
+  );
+  const { data: profiles } = await supabase.from('profiles').select('*').in('id', otherIds);
+  const byId = new Map<string, CloudProfile>();
+  for (const p of (profiles || []) as CloudProfile[]) byId.set(p.id, p);
+
+  const items: FriendshipItem[] = [];
+  for (const r of rows as any[]) {
+    const otherId = r.requester_id === myId ? r.addressee_id : r.requester_id;
+    const friend = byId.get(otherId);
+    if (!friend) continue;
+    const direction =
+      r.status === 'accepted' ? 'accepted' : r.addressee_id === myId ? 'incoming' : 'outgoing';
+    items.push({ id: r.id, status: r.status, direction, friend });
+  }
+  return items;
+}
+
+export async function sendFriendRequest(targetUserId: string): Promise<void> {
+  const { data } = await supabase.auth.getSession();
+  const myId = data.session?.user?.id;
+  if (!myId) throw new Error('Войдите в облачный аккаунт');
+  const { error } = await supabase.from('friendships').insert({
+    requester_id: myId,
+    addressee_id: targetUserId,
+    status: 'pending'
+  });
+  if (error) {
+    if (error.message.includes('duplicate')) throw new Error('Заявка уже отправлена');
+    throw new Error(error.message);
+  }
+}
+
+export async function acceptFriendRequest(friendshipId: string): Promise<void> {
+  const { error } = await supabase.from('friendships').update({ status: 'accepted' }).eq('id', friendshipId);
+  if (error) throw new Error(error.message);
+}
+
+export async function removeFriendship(friendshipId: string): Promise<void> {
+  const { error } = await supabase.from('friendships').delete().eq('id', friendshipId);
+  if (error) throw new Error(error.message);
+}
+
+// ==================== LISTEN TOGETHER (REALTIME ROOMS, PUBLIC ROOMS & INVITES) ====================
+export interface CreateRoomParams {
+  hostName: string;
+  title: string;
+  maxMembers: number;
+  isPublic: boolean;
+  requireApproval: boolean;
+  track: Track | null;
+  isPlaying: boolean;
+  posSec: number;
+}
+
+export async function createListeningRoom(params: CreateRoomParams): Promise<ListeningRoom> {
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user?.id;
+  if (!uid) throw new Error('Войдите в облачный аккаунт, чтобы создать комнату');
+
+  const code = `NRZ${Math.floor(100 + Math.random() * 899)}`;
+  const { data: room, error } = await supabase
+    .from('listening_rooms')
+    .upsert({
+      id: code,
+      host_id: uid,
+      host_name: params.hostName,
+      title: params.title.trim() || `Комната ${params.hostName}`,
+      max_members: params.maxMembers,
+      is_public: params.isPublic,
+      require_approval: params.requireApproval,
+      members_count: 1,
+      track_json: params.track,
+      is_playing: params.isPlaying,
+      position_sec: params.posSec,
+      updated_at: new Date().toISOString()
+    })
+    .select('*')
+    .single();
+  if (error || !room) throw new Error(error?.message || 'Не удалось создать комнату');
+
+  await supabase.from('profiles').update({ active_room_id: code }).eq('id', uid);
+  return room as ListeningRoom;
+}
+
+export async function getPublicListeningRooms(): Promise<ListeningRoom[]> {
+  try {
+    const cutoff = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString();
+    const { data } = await supabase
+      .from('listening_rooms')
+      .select('*')
+      .eq('is_public', true)
+      .gte('updated_at', cutoff)
+      .order('updated_at', { ascending: false })
+      .limit(20);
+    const rooms = (data || []) as ListeningRoom[];
+    if (rooms.length === 0) return [];
+
+    // Compute exact live member counts & participant avatars from profiles.active_room_id + host profiles
+    const ids = rooms.map((r) => r.id);
+    const hostIds = Array.from(new Set(rooms.map((r) => r.host_id).filter(Boolean)));
+    const [{ data: activeProfs }, { data: hostProfs }] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('id, display_name, username, avatar_url, active_room_id')
+        .in('active_room_id', ids),
+      hostIds.length > 0
+        ? supabase.from('profiles').select('id, display_name, username, avatar_url').in('id', hostIds)
+        : Promise.resolve({ data: [] as any[] })
+    ]);
+
+    const hostMap = new Map<string, ListeningRoomParticipant>();
+    for (const hp of (hostProfs || []) as any[]) {
+      hostMap.set(hp.id, {
+        id: hp.id,
+        display_name: hp.display_name || hp.username || 'Host',
+        username: hp.username || 'user',
+        avatar_url: hp.avatar_url || null
+      });
+    }
+
+    const byRoom = new Map<string, ListeningRoomParticipant[]>();
+    for (const p of (activeProfs || []) as any[]) {
+      if (!p.active_room_id) continue;
+      const arr = byRoom.get(p.active_room_id) || [];
+      if (!arr.some((x) => x.id === p.id)) {
+        arr.push({
+          id: p.id,
+          display_name: p.display_name || p.username || 'Слушатель',
+          username: p.username || 'user',
+          avatar_url: p.avatar_url || null
+        });
+      }
+      byRoom.set(p.active_room_id, arr);
+    }
+
+    return rooms.map((r) => {
+      const list = [...(byRoom.get(r.id) || [])];
+      if (!list.some((x) => x.id === r.host_id)) {
+        const hostProf = hostMap.get(r.host_id);
+        if (hostProf) list.unshift(hostProf);
+      } else {
+        list.sort((a, b) => (a.id === r.host_id ? -1 : b.id === r.host_id ? 1 : 0));
+      }
+      return {
+        ...r,
+        participants: list,
+        members_count: Math.max(1, list.length || r.members_count || 1)
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function setMyActiveRoom(roomId: string | null): Promise<void> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return;
+    await supabase.from('profiles').update({ active_room_id: roomId }).eq('id', uid);
+  } catch {
+    // ignore
+  }
+}
+
+export async function getRoomParticipants(roomId: string): Promise<CloudProfile[]> {
+  try {
+    const { data } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('active_room_id', roomId)
+      .order('last_seen', { ascending: false });
+    return (data || []) as CloudProfile[];
+  } catch {
+    return [];
+  }
+}
+
+export async function sendRoomInvite(roomId: string, toUserId: string): Promise<void> {
+  const { data } = await supabase.auth.getSession();
+  const myId = data.session?.user?.id;
+  if (!myId) throw new Error('Войдите в облачный аккаунт');
+  const { error } = await supabase.from('room_requests').insert({
+    room_id: roomId,
+    from_user_id: myId,
+    to_user_id: toUserId,
+    kind: 'invite',
+    status: 'pending'
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function sendRoomJoinRequest(roomId: string, hostUserId: string): Promise<void> {
+  const { data } = await supabase.auth.getSession();
+  const myId = data.session?.user?.id;
+  if (!myId) throw new Error('Войдите в облачный аккаунт');
+  const { error } = await supabase.from('room_requests').insert({
+    room_id: roomId,
+    from_user_id: myId,
+    to_user_id: hostUserId,
+    kind: 'join_request',
+    status: 'pending'
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function getMyRoomRequests(): Promise<RoomRequestItem[]> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const myId = data.session?.user?.id;
+    if (!myId) return [];
+
+    const { data: rows } = await supabase
+      .from('room_requests')
+      .select('*')
+      .or(`to_user_id.eq.${myId},from_user_id.eq.${myId}`)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false })
+      .limit(25);
+
+    if (!rows || rows.length === 0) return [];
+
+    const userIds = Array.from(new Set(rows.map((r: any) => r.from_user_id)));
+    const roomIds = Array.from(new Set(rows.map((r: any) => r.room_id)));
+
+    const [{ data: profs }, { data: rooms }] = await Promise.all([
+      supabase.from('profiles').select('*').in('id', userIds),
+      supabase.from('listening_rooms').select('*').in('id', roomIds)
+    ]);
+
+    const profMap = new Map<string, CloudProfile>();
+    for (const p of (profs || []) as CloudProfile[]) profMap.set(p.id, p);
+    const roomMap = new Map<string, ListeningRoom>();
+    for (const rm of (rooms || []) as ListeningRoom[]) roomMap.set(rm.id, rm);
+
+    return (rows as any[])
+      .filter((r) => roomMap.has(r.room_id))
+      .map((r) => ({
+        ...r,
+        from_profile: profMap.get(r.from_user_id),
+        room: roomMap.get(r.room_id)
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export async function respondToRoomRequest(reqId: string, status: 'accepted' | 'declined'): Promise<void> {
+  await supabase.from('room_requests').update({ status }).eq('id', reqId);
+}
+
+export async function adjustRoomMembers(roomId: string, delta: 1 | -1): Promise<void> {
+  try {
+    const rm = await fetchListeningRoom(roomId);
+    if (!rm) return;
+    const next = Math.max(1, (Number(rm.members_count) || 1) + delta);
+    await supabase.from('listening_rooms').update({ members_count: next }).eq('id', roomId);
+  } catch {
+    // ignore
+  }
+}
+
+export async function updateListeningRoom(
+  roomId: string,
+  track: Track | null,
+  isPlaying: boolean,
+  posSec: number
+): Promise<void> {
+  await supabase
+    .from('listening_rooms')
+    .update({
+      track_json: track,
+      is_playing: isPlaying,
+      position_sec: posSec,
+      updated_at: new Date().toISOString()
+    })
+    .eq('id', roomId);
+}
+
+export async function closeListeningRoom(roomId: string): Promise<void> {
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user?.id;
+  await supabase.from('listening_rooms').delete().eq('id', roomId);
+  if (uid) {
+    await supabase.from('profiles').update({ active_room_id: null }).eq('id', uid);
+  }
+}
+
+export async function fetchListeningRoom(roomId: string): Promise<ListeningRoom | null> {
+  const clean = roomId.trim().toUpperCase();
+  const { data } = await supabase.from('listening_rooms').select('*').eq('id', clean).maybeSingle();
+  return (data as ListeningRoom) || null;
+}
+
+export async function getMyHostedRoom(): Promise<ListeningRoom | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return null;
+    const { data: room } = await supabase
+      .from('listening_rooms')
+      .select('*')
+      .eq('host_id', uid)
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    return (room as ListeningRoom) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function subscribeToListeningRoom(
+  roomId: string,
+  onChange: (room: ListeningRoom | null) => void
+): () => void {
+  const channel = supabase
+    .channel(`room:${roomId}`)
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'listening_rooms', filter: `id=eq.${roomId}` },
+      (payload) => {
+        if (payload.eventType === 'DELETE') onChange(null);
+        else if (payload.new) onChange(payload.new as ListeningRoom);
+      }
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}
+
+// ==================== CLOUD PLAYLISTS & LIVE FRIEND SHARING ====================
+
+export interface CloudPlaylistRow {
+  id: string;
+  owner_id: string;
+  name: string;
+  description: string | null;
+  cover_url: string | null;
+  tracks_json: Track[] | null;
+  updated_at: string;
+}
+
+export interface PlaylistShareItem {
+  id: string;
+  playlist_id: string;
+  owner_id: string;
+  friend_id: string;
+  status: 'pending' | 'accepted' | 'declined';
+  created_at: string;
+  owner_profile?: CloudProfile;
+  playlist?: CloudPlaylistRow;
+}
+
+export async function upsertCloudPlaylist(pl: {
+  id: string;
+  name: string;
+  description?: string;
+  coverUrl?: string | null;
+  tracks: Track[];
+}): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid || !pl.id) return { ok: false, error: 'Нет облачной сессии' };
+    const { error } = await supabase.from('cloud_playlists').upsert({
+      id: pl.id,
+      owner_id: uid,
+      name: pl.name,
+      description: pl.description || '',
+      cover_url: pl.coverUrl && !pl.coverUrl.includes('127.0.0.1') ? pl.coverUrl : null,
+      tracks_json: pl.tracks.map((t) => ({
+        ...compactTrackForCloud(t),
+        localPath: null,
+        isOfflineReady: false
+      })),
+      updated_at: new Date().toISOString()
+    });
+    if (error) {
+      console.error('[Norzify Cloud] upsertCloudPlaylist failed:', error.message);
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Ошибка облака' };
+  }
+}
+
+export async function deleteCloudPlaylist(playlistId: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return { ok: false, error: 'Нет облачной сессии' };
+    const { error } = await supabase.from('cloud_playlists').delete().eq('id', playlistId).eq('owner_id', uid);
+    if (error) return { ok: false, error: error.message };
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, error: err?.message || 'Ошибка облака' };
+  }
+}
+
+export async function getMyCloudPlaylists(): Promise<CloudPlaylistRow[] | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return null;
+    const { data: rows, error } = await supabase
+      .from('cloud_playlists')
+      .select('*')
+      .eq('owner_id', uid)
+      .order('updated_at', { ascending: false });
+    if (error) return null;
+    return (rows || []) as CloudPlaylistRow[];
+  } catch {
+    return null;
+  }
+}
+
+export async function sharePlaylistWithFriend(playlistId: string, friendId: string): Promise<void> {
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user?.id;
+  if (!uid) throw new Error('Войдите в облачный аккаунт');
+  const { error } = await supabase.from('playlist_shares').upsert(
+    {
+      playlist_id: playlistId,
+      owner_id: uid,
+      friend_id: friendId,
+      status: 'pending'
+    },
+    { onConflict: 'playlist_id,friend_id' }
+  );
+  if (error) throw new Error(error.message);
+}
+
+export async function getIncomingPlaylistShares(): Promise<PlaylistShareItem[]> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return [];
+    const { data: shares } = await supabase
+      .from('playlist_shares')
+      .select('*')
+      .eq('friend_id', uid)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false });
+
+    if (!shares || shares.length === 0) return [];
+    const ownerIds = Array.from(new Set(shares.map((s: any) => s.owner_id)));
+    const plIds = Array.from(new Set(shares.map((s: any) => s.playlist_id)));
+
+    const [{ data: profs }, { data: pls }] = await Promise.all([
+      supabase.from('profiles').select('*').in('id', ownerIds),
+      supabase.from('cloud_playlists').select('*').in('id', plIds)
+    ]);
+
+    const profMap = new Map<string, CloudProfile>();
+    for (const p of (profs || []) as CloudProfile[]) profMap.set(p.id, p);
+    const plMap = new Map<string, CloudPlaylistRow>();
+    for (const p of (pls || []) as CloudPlaylistRow[]) plMap.set(p.id, p);
+
+    return (shares as any[]).map((s) => ({
+      ...s,
+      owner_profile: profMap.get(s.owner_id),
+      playlist: plMap.get(s.playlist_id)
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export async function respondPlaylistShare(shareId: string, accept: boolean): Promise<void> {
+  const { error } = await supabase
+    .from('playlist_shares')
+    .update({ status: accept ? 'accepted' : 'declined' })
+    .eq('id', shareId);
+  if (error) throw new Error(error.message);
+}
+
+export async function getAcceptedSharedPlaylists(): Promise<PlaylistShareItem[]> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return [];
+    const { data: shares } = await supabase
+      .from('playlist_shares')
+      .select('*')
+      .eq('friend_id', uid)
+      .eq('status', 'accepted')
+      .order('created_at', { ascending: false });
+
+    if (!shares || shares.length === 0) return [];
+    const ownerIds = Array.from(new Set(shares.map((s: any) => s.owner_id)));
+    const plIds = Array.from(new Set(shares.map((s: any) => s.playlist_id)));
+
+    const [{ data: profs }, { data: pls }] = await Promise.all([
+      supabase.from('profiles').select('*').in('id', ownerIds),
+      supabase.from('cloud_playlists').select('*').in('id', plIds)
+    ]);
+
+    const profMap = new Map<string, CloudProfile>();
+    for (const p of (profs || []) as CloudProfile[]) profMap.set(p.id, p);
+    const plMap = new Map<string, CloudPlaylistRow>();
+    for (const p of (pls || []) as CloudPlaylistRow[]) plMap.set(p.id, p);
+
+    return (shares as any[])
+      .filter((s) => plMap.has(s.playlist_id))
+      .map((s) => ({
+        ...s,
+        owner_profile: profMap.get(s.owner_id),
+        playlist: plMap.get(s.playlist_id)
+      }));
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeToSharedPlaylists(onChange: () => void): () => void {
+  const channel = supabase
+    .channel('norzify-shared-playlists')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'cloud_playlists' }, () => onChange())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'playlist_shares' }, () => onChange())
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}

@@ -1,0 +1,915 @@
+import crypto from 'crypto';
+import { DbTrack } from './database';
+import { ResolvedStream } from './ytdlpService';
+
+interface ScTranscoding {
+  url: string;
+  preset?: string;
+  snipped?: boolean;
+  format?: {
+    protocol?: string;
+    mime_type?: string;
+  };
+}
+
+export interface ArtistSummary {
+  id: string;
+  scUserId?: number;
+  name: string;
+  avatarUrl: string | null;
+  followers: number;
+  trackCount: number;
+  permalinkUrl?: string;
+}
+
+export interface ArtistAlbum {
+  id: string;
+  scPlaylistId?: number;
+  title: string;
+  artist?: string;
+  coverUrl: string | null;
+  year: string;
+  trackCount: number;
+  playbackCount?: number;
+  tracks: DbTrack[];
+}
+
+export interface ArtistProfile {
+  name: string;
+  avatarUrl: string | null;
+  bannerUrl: string | null;
+  followers: number;
+  bio: string;
+  tracks: DbTrack[];
+  albums: ArtistAlbum[];
+}
+
+/**
+ * Direct SoundCloud API v2 client in pure Node.js:
+ * - Instant search for tracks & artists (~200-350ms)
+ * - Full Artist Profile (avatar, bio, top tracks, albums/playlists)
+ * - Native /tracks/{id}/related for diverse, taste-matched My Wave
+ */
+export class SoundCloudService {
+  private clientId: string | null = null;
+  private clientIdFetchedAt = 0;
+  private clientIdPromise: Promise<string | null> | null = null;
+  private transcodingCache = new Map<string, { items: ScTranscoding[]; expiresAt: number }>();
+  private snippedCache = new Map<string, boolean>();
+  private trackScIdCache = new Map<string, number>();
+  private trackMetaCache = new Map<string, { title: string; artist: string; fullDurSec?: number }>();
+  private streamCache = new Map<string, { info: ResolvedStream; expiresAt: number }>();
+  private inFlightResolve = new Map<string, Promise<ResolvedStream>>();
+  private artistAvatarCache = new Map<string, { url: string | null; expiresAt: number }>();
+
+  warmup(): void {
+    this.ensureClientId().catch(() => {});
+  }
+
+  invalidateStream(sourceUrl: string): void {
+    this.streamCache.delete(sourceUrl);
+    this.transcodingCache.delete(sourceUrl);
+  }
+
+  private getCachedTranscodings(url: string): ScTranscoding[] | undefined {
+    const entry = this.transcodingCache.get(url);
+    if (!entry) return undefined;
+    if (entry.expiresAt <= Date.now()) {
+      this.transcodingCache.delete(url);
+      return undefined;
+    }
+    return entry.items;
+  }
+
+  private setCachedTranscodings(url: string, items: ScTranscoding[]): void {
+    if (this.transcodingCache.size > 400) {
+      const oldest = this.transcodingCache.keys().next().value;
+      if (oldest) this.transcodingCache.delete(oldest);
+    }
+    this.transcodingCache.set(url, { items, expiresAt: Date.now() + 15 * 60 * 1000 });
+  }
+
+  private async ensureClientId(forceRefresh = false): Promise<string | null> {
+    if (forceRefresh) {
+      this.clientId = null;
+      this.clientIdFetchedAt = 0;
+    }
+    if (this.clientId && Date.now() - this.clientIdFetchedAt < 30 * 60 * 1000) {
+      return this.clientId;
+    }
+    if (this.clientIdPromise) return this.clientIdPromise;
+
+    this.clientIdPromise = this.fetchClientId()
+      .then((cid) => {
+        if (cid) {
+          this.clientId = cid;
+          this.clientIdFetchedAt = Date.now();
+        }
+        return cid;
+      })
+      .finally(() => {
+        this.clientIdPromise = null;
+      });
+
+    return this.clientIdPromise;
+  }
+
+  private async fetchClientId(): Promise<string | null> {
+    try {
+      const res = await fetch('https://soundcloud.com', {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+        signal: AbortSignal.timeout(4500)
+      });
+      const html = await res.text();
+      const matches = Array.from(html.matchAll(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^"]+\.js/g)).map((m) => m[0]);
+      const candidates = matches.slice(-6).reverse();
+      const results = await Promise.all(
+        candidates.map(async (jsUrl) => {
+          try {
+            const jsRes = await fetch(jsUrl, { signal: AbortSignal.timeout(4000) });
+            const js = await jsRes.text();
+            const m = /client_id\s*:\s*"([a-zA-Z0-9]{20,40})"/.exec(js);
+            return m ? m[1] : null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      return results.find(Boolean) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  private isItemSnipped(item: any): boolean {
+    const transcodings: ScTranscoding[] = item?.media?.transcodings || [];
+    const dur = Number(item?.duration) || 0;
+    const fullDur = Number(item?.full_duration) || 0;
+    const policy = String(item?.policy || '').toUpperCase();
+    const monModel = String(item?.monetization_model || '').toUpperCase();
+    const allTranscodingsSnipped =
+      transcodings.length > 0 &&
+      transcodings.every((t) => t.snipped === true || String(t.url || '').includes('/preview/'));
+    return (
+      policy === 'SNIP' ||
+      policy === 'BLOCK' ||
+      monModel.includes('HIGH_TIER') ||
+      monModel.includes('MID_TIER') ||
+      monModel === 'BLACKBOX' ||
+      allTranscodingsSnipped ||
+      (fullDur > 45000 && dur > 0 && dur <= 32500) ||
+      (dur > 0 && dur <= 31500 && transcodings.some((t) => t.snipped === true || String(t.url || '').includes('/preview/')))
+    );
+  }
+
+  isUrlKnownSnipped(sourceUrl: string): boolean {
+    return this.snippedCache.get(sourceUrl) === true;
+  }
+
+  private mapScTrack(item: any): (DbTrack & { _snipped?: boolean }) | null {
+    const permalink: string = item?.permalink_url || '';
+    if (!permalink) return null;
+
+    const transcodings: ScTranscoding[] = item?.media?.transcodings || [];
+    const snipped = this.isItemSnipped(item);
+    this.snippedCache.set(permalink, snipped);
+
+    if (transcodings.length > 0) {
+      this.setCachedTranscodings(permalink, transcodings);
+    }
+    if (item?.id) {
+      this.trackScIdCache.set(permalink, Number(item.id));
+    }
+
+    const mappedTitle = String(item.title || 'Unknown Track').trim();
+    const mappedArtist = String(item.publisher_metadata?.artist || item.user?.username || 'SoundCloud Artist').trim();
+    const durationSec = Math.round((Number(item.full_duration || item.duration) || 0) / 1000);
+    this.trackMetaCache.set(permalink, {
+      title: mappedTitle,
+      artist: mappedArtist,
+      fullDurSec: durationSec
+    });
+
+    const id = `soundcloud_${crypto.createHash('sha1').update(permalink).digest('hex').slice(0, 14)}`;
+    const rawArt: string | null = item.artwork_url || item.user?.avatar_url || null;
+    const coverUrl = rawArt ? rawArt.replace('-large.', '-t500x500.') : null;
+    const popularity = (Number(item.playback_count) || 0) + (Number(item.likes_count) || 0) * 15;
+    const isExplicit = Boolean(item.publisher_metadata?.explicit);
+    const rawDate = item.release_date || item.display_date || item.created_at || null;
+    const releaseDate = rawDate ? String(rawDate).slice(0, 10) : null;
+
+    return {
+      id,
+      title: mappedTitle,
+      artist: mappedArtist,
+      album: 'SoundCloud',
+      duration: durationSec,
+      source: 'soundcloud',
+      sourceUrl: permalink,
+      localPath: null,
+      coverUrl,
+      isOfflineReady: false,
+      isLiked: false,
+      replayGainDb: 0,
+      addedAt: Date.now(),
+      lastPlayedAt: null,
+      playCount: 0,
+      playbackCount: Number(item.playback_count) || 0,
+      popularity,
+      isExplicit,
+      releaseDate,
+      _snipped: snipped
+    };
+  }
+
+  async search(query: string, limit = 15): Promise<DbTrack[]> {
+    const cid = await this.ensureClientId();
+    if (!cid) throw new Error('SoundCloud client_id unavailable');
+
+    // Fetch extra items so we can drop 30s Go+ snippets in favor of full unofficial uploads
+    const fetchLimit = Math.min(30, limit + 10);
+    const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${fetchLimit}`;
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) this.clientId = null;
+      throw new Error(`SoundCloud search HTTP ${res.status}`);
+    }
+
+    const data: any = await res.json();
+    const items: any[] = Array.isArray(data?.collection) ? data.collection : [];
+    const mapped = items.map((i) => this.mapScTrack(i)).filter((t): t is DbTrack & { _snipped?: boolean } => Boolean(t));
+
+    // Strongly prefer full (non-snipped) tracks; sort by popularity within each group
+    const fullTracks = mapped.filter((t) => !t._snipped).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+    const snippedTracks = mapped.filter((t) => t._snipped).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+
+    const combined = (fullTracks.length >= 4 ? fullTracks : [...fullTracks, ...snippedTracks])
+      .slice(0, limit)
+      .map(({ _snipped, ...rest }) => rest);
+
+    return combined;
+  }
+
+  async searchArtists(query: string, limit = 6): Promise<ArtistSummary[]> {
+    const cid = await this.ensureClientId();
+    if (!cid || !query.trim()) return [];
+    try {
+      const url = `https://api-v2.soundcloud.com/search/users?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${limit}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!res.ok) return [];
+      const data: any = await res.json();
+      const users: any[] = Array.isArray(data?.collection) ? data.collection : [];
+      return users
+        .map((u) => ({
+          id: `sc_user_${u.id}`,
+          scUserId: Number(u.id),
+          name: String(u.username || u.full_name || 'Artist').trim(),
+          avatarUrl: u.avatar_url ? String(u.avatar_url).replace('-large.', '-t500x500.') : null,
+          followers: Number(u.followers_count) || 0,
+          trackCount: Number(u.track_count) || 0,
+          permalinkUrl: u.permalink_url ? String(u.permalink_url) : undefined
+        }))
+        .sort((a, b) => b.followers - a.followers);
+    } catch {
+      return [];
+    }
+  }
+
+  async searchAlbums(query: string, limit = 8): Promise<ArtistAlbum[]> {
+    const cid = await this.ensureClientId();
+    if (!cid || !query.trim()) return [];
+    try {
+      const url = `https://api-v2.soundcloud.com/search/albums?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${limit}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!res.ok) return [];
+      const data: any = await res.json();
+      const col: any[] = Array.isArray(data?.collection) ? data.collection : [];
+      const albums: ArtistAlbum[] = [];
+
+      for (const p of col) {
+        const rawArt = p.artwork_url || p.tracks?.[0]?.artwork_url || p.user?.avatar_url || null;
+        const coverUrl = rawArt ? String(rawArt).replace('-large.', '-t500x500.') : null;
+        const year = p.release_date || p.created_at ? String(p.release_date || p.created_at).slice(0, 4) : '';
+        const rawTracks: any[] = Array.isArray(p.tracks) ? p.tracks : [];
+        const hydrated = rawTracks
+          .filter((t) => t && t.permalink_url)
+          .map((t) => this.mapScTrack(t))
+          .filter((t): t is DbTrack => Boolean(t));
+
+        const totalPlays = hydrated.reduce((acc, t) => acc + (t.playbackCount || 0), 0);
+        albums.push({
+          id: `sc_alb_${p.id}`,
+          scPlaylistId: Number(p.id),
+          title: String(p.title || 'Album').trim(),
+          artist: String(p.user?.username || 'Artist').trim(),
+          coverUrl,
+          year,
+          trackCount: Number(p.track_count) || hydrated.length,
+          playbackCount: totalPlays || (Number(p.likes_count) || 0) * 18,
+          tracks: hydrated
+        });
+      }
+
+      return albums
+        .filter((a) => a.trackCount > 0)
+        .sort((a, b) => (b.playbackCount || 0) - (a.playbackCount || 0));
+    } catch {
+      return [];
+    }
+  }
+
+  async searchPlaylists(query: string, limit = 8): Promise<ArtistAlbum[]> {
+    const cid = await this.ensureClientId();
+    if (!cid || !query.trim()) return [];
+    try {
+      const url = `https://api-v2.soundcloud.com/search/playlists_without_albums?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${limit}`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!res.ok) return [];
+      const data: any = await res.json();
+      const col: any[] = Array.isArray(data?.collection) ? data.collection : [];
+      const playlists: ArtistAlbum[] = [];
+
+      for (const p of col) {
+        const rawArt = p.artwork_url || p.tracks?.[0]?.artwork_url || p.user?.avatar_url || null;
+        const coverUrl = rawArt ? String(rawArt).replace('-large.', '-t500x500.') : null;
+        const year = p.release_date || p.created_at ? String(p.release_date || p.created_at).slice(0, 4) : '';
+        const rawTracks: any[] = Array.isArray(p.tracks) ? p.tracks : [];
+        const hydrated = rawTracks
+          .filter((t) => t && t.permalink_url)
+          .map((t) => this.mapScTrack(t))
+          .filter((t): t is DbTrack => Boolean(t));
+
+        const totalPlays = hydrated.reduce((acc, t) => acc + (t.playbackCount || 0), 0);
+        playlists.push({
+          id: `sc_pl_${p.id}`,
+          scPlaylistId: Number(p.id),
+          title: String(p.title || 'Playlist').trim(),
+          artist: String(p.user?.username || 'SoundCloud').trim(),
+          coverUrl,
+          year,
+          trackCount: Number(p.track_count) || hydrated.length,
+          playbackCount: totalPlays || (Number(p.likes_count) || 0) * 14,
+          tracks: hydrated
+        });
+      }
+
+      return playlists
+        .filter((a) => a.trackCount > 0)
+        .sort((a, b) => (b.playbackCount || 0) - (a.playbackCount || 0));
+    } catch {
+      return [];
+    }
+  }
+
+  async resolvePlaylistByUrl(
+    playlistUrl: string
+  ): Promise<{ name: string; coverUrl: string | null; tracks: DbTrack[] } | null> {
+    const cid = await this.ensureClientId();
+    if (!cid) return null;
+    try {
+      const res = await fetch(
+        `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(playlistUrl.trim())}&client_id=${cid}`,
+        {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+          signal: AbortSignal.timeout(7000)
+        }
+      );
+      if (!res.ok) return null;
+      const p: any = await res.json();
+      if (!p || !p.id) return null;
+      const name = String(p.title || 'SoundCloud Playlist').trim();
+      const rawArt = p.artwork_url || p.tracks?.[0]?.artwork_url || p.user?.avatar_url || null;
+      const coverUrl = rawArt ? String(rawArt).replace('-large.', '-t500x500.') : null;
+      const tracks = await this.getAlbumTracks(Number(p.id));
+      return { name, coverUrl, tracks };
+    } catch {
+      return null;
+    }
+  }
+
+  async getAlbumTracks(scPlaylistId: number): Promise<DbTrack[]> {
+    const cid = await this.ensureClientId();
+    if (!cid || !scPlaylistId) return [];
+    try {
+      const res = await fetch(`https://api-v2.soundcloud.com/playlists/${scPlaylistId}?client_id=${cid}`, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+        signal: AbortSignal.timeout(5500)
+      });
+      if (!res.ok) return [];
+      const p: any = await res.json();
+      const rawTracks: any[] = Array.isArray(p?.tracks) ? p.tracks : [];
+
+      const byId = new Map<number, DbTrack>();
+      const missingIds: number[] = [];
+
+      for (const t of rawTracks) {
+        if (!t) continue;
+        if (t.permalink_url) {
+          const mapped = this.mapScTrack(t);
+          if (mapped && t.id) byId.set(Number(t.id), mapped);
+        } else if (t.id) {
+          missingIds.push(Number(t.id));
+        }
+      }
+
+      // Hydrate stub track IDs in chunks of 40
+      for (let i = 0; i < missingIds.length; i += 40) {
+        const chunk = missingIds.slice(i, i + 40);
+        try {
+          const trRes = await fetch(
+            `https://api-v2.soundcloud.com/tracks?ids=${chunk.join(',')}&client_id=${cid}`,
+            { signal: AbortSignal.timeout(5500) }
+          );
+          if (trRes.ok) {
+            const arr: any[] = await trRes.json();
+            if (Array.isArray(arr)) {
+              for (const item of arr) {
+                const mapped = this.mapScTrack(item);
+                if (mapped && item.id) byId.set(Number(item.id), mapped);
+              }
+            }
+          }
+        } catch {
+          // continue
+        }
+      }
+
+      const ordered: DbTrack[] = [];
+      for (const t of rawTracks) {
+        const idNum = Number(t?.id);
+        const found = byId.get(idNum);
+        if (found) ordered.push(found);
+      }
+      return ordered;
+    } catch {
+      return [];
+    }
+  }
+
+  async getArtistProfile(artistName: string, scUserId?: number): Promise<ArtistProfile> {
+    const cid = await this.ensureClientId();
+    let user: any = null;
+
+    if (cid) {
+      try {
+        if (scUserId) {
+          const uRes = await fetch(`https://api-v2.soundcloud.com/users/${scUserId}?client_id=${cid}`);
+          if (uRes.ok) user = await uRes.json();
+        }
+        if (!user) {
+          const sRes = await fetch(
+            `https://api-v2.soundcloud.com/search/users?q=${encodeURIComponent(artistName.trim())}&client_id=${cid}&limit=5`
+          );
+          if (sRes.ok) {
+            const sJson: any = await sRes.json();
+            const list: any[] = Array.isArray(sJson?.collection) ? sJson.collection : [];
+            const exact = list.find(
+              (u) => String(u.username || '').toLowerCase() === artistName.trim().toLowerCase()
+            );
+            user = exact || list.sort((a, b) => (b.followers_count || 0) - (a.followers_count || 0))[0] || null;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    let tracks: DbTrack[] = [];
+    const albums: ArtistAlbum[] = [];
+
+    if (cid && user?.id) {
+      const [tracksRes, albumsRes] = await Promise.all([
+        fetch(`https://api-v2.soundcloud.com/users/${user.id}/tracks?client_id=${cid}&limit=30`).catch(() => null),
+        fetch(`https://api-v2.soundcloud.com/users/${user.id}/playlists_without_albums?client_id=${cid}&limit=8`).catch(() => null)
+      ]);
+
+      const albumsAltRes = await fetch(
+        `https://api-v2.soundcloud.com/users/${user.id}/albums?client_id=${cid}&limit=10`
+      ).catch(() => null);
+
+      if (tracksRes && tracksRes.ok) {
+        const tj: any = await tracksRes.json();
+        const col: any[] = Array.isArray(tj?.collection) ? tj.collection : [];
+        tracks = col.map((i) => this.mapScTrack(i)).filter((t): t is DbTrack => Boolean(t));
+      }
+
+      const rawSets: any[] = [];
+      if (albumsAltRes && albumsAltRes.ok) {
+        const aj: any = await albumsAltRes.json();
+        if (Array.isArray(aj?.collection)) rawSets.push(...aj.collection);
+      }
+      if (albumsRes && albumsRes.ok) {
+        const pj: any = await albumsRes.json();
+        if (Array.isArray(pj?.collection)) rawSets.push(...pj.collection);
+      }
+
+      const seenAlb = new Set<string>();
+      for (const setItem of rawSets.slice(0, 10)) {
+        const aid = String(setItem.id || setItem.title);
+        if (seenAlb.has(aid)) continue;
+        seenAlb.add(aid);
+
+        const rawTrackEntries: any[] = Array.isArray(setItem.tracks) ? setItem.tracks : [];
+        // SoundCloud only embeds full data for first 5 tracks in album listings; hydrate remaining stub IDs!
+        const missingIds = rawTrackEntries
+          .filter((t) => t && t.id && !t.title)
+          .map((t) => Number(t.id))
+          .slice(0, 50);
+
+        const hydratedMap = new Map<number, any>();
+        if (missingIds.length > 0 && cid) {
+          try {
+            const hRes = await fetch(
+              `https://api-v2.soundcloud.com/tracks?ids=${missingIds.join(',')}&client_id=${cid}`
+            );
+            if (hRes.ok) {
+              const hList: any[] = await hRes.json();
+              if (Array.isArray(hList)) {
+                for (const ht of hList) {
+                  if (ht?.id) hydratedMap.set(Number(ht.id), ht);
+                }
+              }
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        const setTracks = rawTrackEntries
+          .map((t: any) => this.mapScTrack(t?.title ? t : hydratedMap.get(Number(t?.id))))
+          .filter((t: DbTrack | null): t is DbTrack => Boolean(t));
+
+        const rawCover = setItem.artwork_url || setTracks[0]?.coverUrl || null;
+        const sumPlays = setTracks.reduce((acc, t) => acc + (t.playbackCount || 0), 0);
+        albums.push({
+          id: `sc_alb_${aid}`,
+          title: String(setItem.title || 'Album').trim(),
+          coverUrl: rawCover ? String(rawCover).replace('-large.', '-t500x500.') : null,
+          year: setItem.created_at ? String(setItem.created_at).slice(0, 4) : '',
+          trackCount: Math.max(Number(setItem.track_count) || 0, setTracks.length),
+          playbackCount: Number(setItem.playback_count) || sumPlays,
+          tracks: setTracks
+        });
+      }
+    }
+
+    // Fallback to track search by artist name if user endpoint returned few tracks
+    if (tracks.length < 5 && cid) {
+      const extra = await this.search(artistName, 16).catch(() => []);
+      const seen = new Set(tracks.map((t) => t.id));
+      for (const t of extra) {
+        if (!seen.has(t.id)) {
+          seen.add(t.id);
+          tracks.push(t);
+        }
+      }
+    }
+
+    tracks.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+
+    const avatarUrl = user?.avatar_url
+      ? String(user.avatar_url).replace('-large.', '-t500x500.')
+      : tracks[0]?.coverUrl || null;
+    const bannerUrl = user?.visuals?.visuals?.[0]?.visual_url || avatarUrl;
+
+    return {
+      name: user?.username ? String(user.username) : artistName,
+      avatarUrl,
+      bannerUrl,
+      followers: Number(user?.followers_count) || 0,
+      bio: String(user?.description || '').slice(0, 220),
+      tracks,
+      albums
+    };
+  }
+
+  async getArtistAvatar(artistName: string): Promise<string | null> {
+    const clean = (artistName || '').trim();
+    if (!clean || clean.toLowerCase() === 'unknown artist') return null;
+    // Strip feat./x/& secondary artists to look up the primary artist cleanly
+    const primary = clean.split(/\s*(?:,|&|feat\.?|ft\.?|×|x\s)\s*/i)[0].trim() || clean;
+    const key = primary.toLowerCase();
+    const cached = this.artistAvatarCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.url;
+    }
+    try {
+      const artists = await this.searchArtists(primary, 4);
+      const exact =
+        artists.find((a) => a.name.trim().toLowerCase() === key && a.avatarUrl) ||
+        artists.find((a) => a.avatarUrl && !a.avatarUrl.includes('default_avatar'));
+      const url = exact?.avatarUrl || null;
+      if (this.artistAvatarCache.size > 300) {
+        const oldest = this.artistAvatarCache.keys().next().value;
+        if (oldest) this.artistAvatarCache.delete(oldest);
+      }
+      this.artistAvatarCache.set(key, { url, expiresAt: Date.now() + 60 * 60 * 1000 });
+      return url;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Fetch truly related tracks via SoundCloud's recommendation graph (/tracks/{id}/related)
+   * so My Wave stays diverse and genuinely musically similar!
+   */
+  async getRelatedTracks(sourceUrl: string, limit = 12): Promise<DbTrack[]> {
+    const cid = await this.ensureClientId();
+    if (!cid || !sourceUrl) return [];
+    try {
+      let scId = this.trackScIdCache.get(sourceUrl);
+      if (!scId) {
+        const res = await fetch(
+          `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(sourceUrl)}&client_id=${cid}`
+        );
+        if (res.ok) {
+          const item: any = await res.json();
+          if (item?.id) {
+            scId = Number(item.id);
+            this.trackScIdCache.set(sourceUrl, scId);
+          }
+        }
+      }
+      if (!scId) return [];
+      const relRes = await fetch(
+        `https://api-v2.soundcloud.com/tracks/${scId}/related?client_id=${cid}&limit=${limit}`
+      );
+      if (!relRes.ok) return [];
+      const data: any = await relRes.json();
+      const col: any[] = Array.isArray(data?.collection) ? data.collection : [];
+      return col.map((i) => this.mapScTrack(i)).filter((t): t is DbTrack => Boolean(t));
+    } catch {
+      return [];
+    }
+  }
+
+  private isReasonableMatch(candTitle: string, candArtist: string, targetTitle: string, targetArtist: string): boolean {
+    const cleanCore = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/\(prod\.?[^)]*\)|\[prod\.?[^\]]*\]|\(feat\.?[^)]*\)|\(ft\.?[^)]*\)/gi, ' ')
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    const coreTitle = cleanCore(targetTitle);
+    const hay = cleanCore(`${candTitle} ${candArtist}`);
+    const titleWords = coreTitle.split(' ').filter((w) => w.length >= 2);
+    if (titleWords.length === 0) return false;
+
+    const matchedTitleWords = titleWords.filter((w) => hay.includes(w));
+    const titleRatio = matchedTitleWords.length / titleWords.length;
+    if (titleWords.length <= 2 ? titleRatio < 1 : titleRatio < 0.7) {
+      return false;
+    }
+
+    const artistWords = cleanCore(targetArtist)
+      .split(' ')
+      .filter((w) => w.length >= 2 && w !== 'artist' && w !== 'unknown');
+    if (artistWords.length > 0 && titleWords.length < 2) {
+      const hasArtist = artistWords.some((w) => hay.includes(w));
+      if (!hasArtist) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Find a full (non-snipped, >45s, non-slowed/remix) unofficial SoundCloud upload for a Go+ 30s preview track.
+   */
+  private async findFullUnofficialAlternative(
+    title: string,
+    artist: string,
+    expectedDurSec = 0
+  ): Promise<string | null> {
+    const cid = await this.ensureClientId();
+    if (!cid) return null;
+    try {
+      const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
+      const origLower = title.toLowerCase();
+      const query = `${artist} ${cleanTitle}`.trim();
+      const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query)}&client_id=${cid}&limit=20`;
+      const res = await fetch(url, {
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+        signal: AbortSignal.timeout(4500)
+      });
+      if (!res.ok) return null;
+      const data: any = await res.json();
+      const items: any[] = Array.isArray(data?.collection) ? data.collection : [];
+
+      const modWords = ['slowed', 'reverb', 'nightcore', 'sped up', '8d', 'instrumental', 'karaoke', 'cover', 'remix'];
+      const wantModified = modWords.some((w) => origLower.includes(w));
+
+      const candidates = items
+        .filter((item) => {
+          if (this.isItemSnipped(item)) return false;
+          const durMs = Number(item?.duration) || 0;
+          if (durMs < 60000) return false;
+          const tLower = String(item?.title || '').toLowerCase();
+          if (!wantModified && modWords.some((w) => tLower.includes(w))) return false;
+          const candArtist = String(item?.publisher_metadata?.artist || item?.user?.username || '');
+          if (!this.isReasonableMatch(String(item?.title || ''), candArtist, title, artist)) return false;
+          if (expectedDurSec > 60) {
+            const dSec = durMs / 1000;
+            if (Math.abs(dSec - expectedDurSec) > Math.max(35, expectedDurSec * 0.25)) return false;
+          }
+          return true;
+        })
+        .sort((a, b) => (Number(b.playback_count) || 0) - (Number(a.playback_count) || 0));
+
+      if (candidates.length === 0) return null;
+      const best = candidates[0];
+      const mapped = this.mapScTrack(best);
+      return mapped?.sourceUrl || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async resolveStream(sourceUrl: string, trackMeta?: { title?: string; artist?: string }): Promise<ResolvedStream> {
+    const cached = this.streamCache.get(sourceUrl);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.info;
+    }
+
+    const existing = this.inFlightResolve.get(sourceUrl);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = this.resolveStreamFresh(sourceUrl, trackMeta).finally(() => {
+      this.inFlightResolve.delete(sourceUrl);
+    });
+    this.inFlightResolve.set(sourceUrl, promise);
+    return promise;
+  }
+
+  private async resolveStreamFresh(
+    sourceUrl: string,
+    trackMeta?: { title?: string; artist?: string },
+    allowRetry = true
+  ): Promise<ResolvedStream> {
+    const cid = await this.ensureClientId(!allowRetry);
+    if (!cid) throw new Error('SoundCloud client_id unavailable');
+
+    let targetUrl = sourceUrl;
+    let transcodings = this.getCachedTranscodings(targetUrl);
+    let isSnipped = this.snippedCache.get(targetUrl) === true;
+    const cachedMeta = this.trackMetaCache.get(targetUrl);
+    let resolvedMeta = trackMeta?.title ? { ...trackMeta, fullDurSec: cachedMeta?.fullDurSec } : cachedMeta;
+
+    if (!transcodings || transcodings.length === 0) {
+      const res = await fetch(
+        `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(targetUrl)}&client_id=${cid}`,
+        { signal: AbortSignal.timeout(4500) }
+      );
+      if (!res.ok) {
+        if ((res.status === 401 || res.status === 403) && allowRetry) {
+          this.clientId = null;
+          this.clientIdFetchedAt = 0;
+          return this.resolveStreamFresh(sourceUrl, trackMeta, false);
+        }
+        throw new Error(`SoundCloud resolve HTTP ${res.status}`);
+      }
+      const item: any = await res.json();
+      if (item?.id) this.trackScIdCache.set(targetUrl, Number(item.id));
+      isSnipped = this.isItemSnipped(item);
+      this.snippedCache.set(targetUrl, isSnipped);
+      transcodings = item?.media?.transcodings || [];
+      if (transcodings && transcodings.length > 0) {
+        this.setCachedTranscodings(targetUrl, transcodings);
+      }
+      if (item?.title) {
+        const metaObj = {
+          title: String(item.title),
+          artist: String(item.publisher_metadata?.artist || item.user?.username || ''),
+          fullDurSec: Math.round((Number(item.full_duration || item.duration) || 0) / 1000)
+        };
+        this.trackMetaCache.set(targetUrl, metaObj);
+        if (!resolvedMeta?.title) resolvedMeta = metaObj;
+      }
+    }
+
+    // If this track is a 30-second Go+ preview, automatically substitute a full unofficial upload or YouTube!
+    if (isSnipped) {
+      const altUrl = resolvedMeta?.title
+        ? await this.findFullUnofficialAlternative(
+            resolvedMeta.title,
+            resolvedMeta.artist || '',
+            resolvedMeta.fullDurSec || 0
+          )
+        : null;
+      const altTranscodings = altUrl ? this.getCachedTranscodings(altUrl) : undefined;
+      if (altUrl && altTranscodings) {
+        targetUrl = altUrl;
+        transcodings = altTranscodings;
+        isSnipped = false;
+      } else {
+        // Throw specific marker so main.ts immediately fetches full studio audio from YouTube!
+        throw new Error('SC_SNIPPED_ONLY');
+      }
+    }
+
+    if (!transcodings || transcodings.length === 0) {
+      throw new Error('No SoundCloud audio transcodings found');
+    }
+
+    const nonSnipped = transcodings.filter((t) => !t.snipped && !String(t.url || '').includes('/preview/'));
+    if (nonSnipped.length === 0) {
+      throw new Error('SC_SNIPPED_ONLY');
+    }
+    const sortedPool = [...nonSnipped].sort((a, b) => {
+      const score = (t: ScTranscoding): number => {
+        const proto = t.format?.protocol || '';
+        const mime = (t.format?.mime_type || '').toLowerCase();
+        if (proto === 'progressive' && mime === 'audio/mpeg') return 1;
+        if (proto === 'progressive') return 2;
+        if (proto === 'hls' && mime.includes('mp4')) return 3;
+        if (proto === 'hls' && mime.includes('audio/mpeg') && !mime.includes('mpegurl')) return 4;
+        if (proto === 'hls' && !mime.includes('mpegurl')) return 5;
+        return 6;
+      };
+      return score(a) - score(b);
+    });
+
+    let picked: ScTranscoding | null = null;
+    let finalUrl = '';
+    let lastStatus = 0;
+
+    for (const candidate of sortedPool) {
+      const sep = candidate.url.includes('?') ? '&' : '?';
+      try {
+        const mediaRes = await fetch(`${candidate.url}${sep}client_id=${cid}`, {
+          signal: AbortSignal.timeout(4500)
+        });
+        if (!mediaRes.ok) {
+          lastStatus = mediaRes.status;
+          continue;
+        }
+        const mediaJson: any = await mediaRes.json();
+        if (mediaJson?.url) {
+          picked = candidate;
+          finalUrl = String(mediaJson.url);
+          break;
+        }
+      } catch {
+        // try next transcoding
+      }
+    }
+
+    if (!picked || !finalUrl) {
+      this.transcodingCache.delete(targetUrl);
+      if (allowRetry && (lastStatus === 401 || lastStatus === 403 || lastStatus === 404 || lastStatus === 410 || lastStatus === 0)) {
+        if (lastStatus === 401 || lastStatus === 403) {
+          this.clientId = null;
+          this.clientIdFetchedAt = 0;
+        }
+        return this.resolveStreamFresh(sourceUrl, trackMeta, false);
+      }
+      throw new Error(
+        lastStatus ? `SoundCloud media URL HTTP ${lastStatus}` : 'SoundCloud returned empty media URL'
+      );
+    }
+
+    const isHls = picked.format?.protocol === 'hls' || finalUrl.includes('.m3u8');
+    const ext = picked.format?.mime_type?.includes('mpeg') ? 'mp3' : 'm4a';
+
+    const info: ResolvedStream = {
+      url: finalUrl,
+      ext,
+      protocol: isHls ? 'm3u8_native' : 'https',
+      httpHeaders: {},
+      isHls,
+      sourceUrl
+    };
+
+    if (this.streamCache.size > 120) {
+      const oldest = this.streamCache.keys().next().value;
+      if (oldest) this.streamCache.delete(oldest);
+    }
+    this.streamCache.set(sourceUrl, {
+      info,
+      expiresAt: Date.now() + 4 * 60 * 1000
+    });
+    return info;
+  }
+
+  prefetch(sourceUrl: string): void {
+    if (!sourceUrl) return;
+    const cached = this.streamCache.get(sourceUrl);
+    if (cached && cached.expiresAt > Date.now()) return;
+    this.resolveStream(sourceUrl).catch(() => {});
+  }
+}

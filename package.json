@@ -1,0 +1,94 @@
+{
+  "name": "norzify",
+  "version": "1.4.0",
+  "norziBuild": 62,
+  "description": "Norzify — Hybrid local & streaming OLED desktop music player (YouTube Audio, SoundCloud, Local Hi-Res)",
+  "author": "norzi (@programstool)",
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "build:renderer": "vite build",
+    "build:electron": "tsc -p tsconfig.node.json",
+    "build": "npm run build:renderer && npm run build:electron",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --win portable",
+    "dist:all": "npm run build && electron-builder"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.0",
+    "@tanstack/react-virtual": "^3.10.8",
+    "chokidar": "^4.0.3",
+    "framer-motion": "^11.15.0",
+    "hls.js": "^1.7.5",
+    "lucide-react": "^0.468.0",
+    "music-metadata": "^10.6.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "sql.js": "^1.12.0",
+    "zustand": "^5.0.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.1",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@types/sql.js": "^1.4.9",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.16",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  },
+  "build": {
+    "appId": "com.norzi.norzify",
+    "productName": "Norzify",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/sql.js/**"
+    ],
+    "extraResources": [
+      {
+        "from": "build/installer.mode",
+        "to": "installer.mode"
+      },
+      {
+        "from": "bin",
+        "to": "bin"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "Norzify-Setup.exe"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ]
+    }
+  }
+}

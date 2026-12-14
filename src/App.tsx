@@ -1,0 +1,509 @@
+import React, { useEffect, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { usePlayerStore } from './store/usePlayerStore';
+import { AnimatedBackground } from './components/AnimatedBackground';
+import { SplashScreen } from './components/SplashScreen';
+import { TitleBar } from './components/TitleBar';
+import { Sidebar } from './components/Sidebar';
+import { PlayerBar } from './components/PlayerBar';
+import { HomeView } from './components/Views/HomeView';
+import { SearchView } from './components/Views/SearchView';
+import { LibraryView } from './components/Views/LibraryView';
+import { OfflineVaultView } from './components/Views/OfflineVaultView';
+import { PlaylistView } from './components/Views/PlaylistView';
+import { StatsView } from './components/Views/StatsView';
+import { SettingsView } from './components/Views/SettingsView';
+import { ArtistView } from './components/Views/ArtistView';
+import { ProfileView } from './components/Views/ProfileView';
+import { FriendsView } from './components/Views/FriendsView';
+import { FriendProfileView } from './components/Views/FriendProfileView';
+import { DiscoverView } from './components/Views/DiscoverView';
+import { EqualizerModal } from './components/Modals/EqualizerModal';
+import { QueueDrawer } from './components/Modals/QueueDrawer';
+import { LyricsDrawer } from './components/Modals/LyricsDrawer';
+import { TagEditorModal } from './components/Modals/TagEditorModal';
+import { PlaylistModal } from './components/Modals/PlaylistModal';
+import { SpotifyImportModal } from './components/Modals/SpotifyImportModal';
+import { AuthModal } from './components/Modals/AuthModal';
+import { CommandPaletteModal } from './components/Modals/CommandPaletteModal';
+import { UpdateBanner } from './components/UpdateBanner';
+import { ImmersiveMode } from './components/ImmersiveMode';
+import { AmbientScreensaver } from './components/AmbientScreensaver';
+import { MiniWidgetView } from './components/MiniWidgetView';
+import { addCloudRoomTimeTogether } from './services/cloudService';
+import { keyboardEventToCombo } from './utils/hotkeys';
+
+class ViewErrorBoundary extends React.Component<
+  { viewKey: string; children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { viewKey: string; children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+  static getDerivedStateFromError(err: any) {
+    return { hasError: true, message: String(err?.message || 'Ошибка отображения вкладки') };
+  }
+  componentDidUpdate(prevProps: { viewKey: string }) {
+    if (prevProps.viewKey !== this.props.viewKey && this.state.hasError) {
+      this.setState({ hasError: false, message: '' });
+    }
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="h-full flex flex-col items-center justify-center gap-3 p-8 text-center">
+          <p className="text-sm font-semibold text-white">Не удалось отобразить страницу</p>
+          <p className="text-xs text-zinc-400 max-w-md">{this.state.message}</p>
+          <button
+            onClick={() => this.setState({ hasError: false, message: '' })}
+            className="px-4 py-2 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors"
+          >
+            Обновить вкладку
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export const App: React.FC = () => {
+  if (typeof window !== 'undefined' && window.location.hash === '#mini-widget') {
+    return <MiniWidgetView />;
+  }
+
+  const {
+    appReady,
+    activeView,
+    activePlaylistId,
+    activeFriendId,
+    activeArtistProfile,
+    activeRoom,
+    roomParticipants,
+    user,
+    currentTrack,
+    isPlaying,
+    currentTime,
+    duration,
+    coverBloomColor,
+    coverPalette,
+    settings,
+    toastMessage,
+    initApp,
+    setOnline,
+    togglePlay,
+    nextTrack,
+    prevTrack,
+    importDroppedFiles
+  } = usePlayerStore();
+
+  // Sync Mini-Widget state & handle widget playback commands
+  useEffect(() => {
+    window.norzi?.sendMiniWidgetState?.({
+      title: currentTrack?.title || 'Norzify',
+      artist: currentTrack?.artist || 'Выберите трек',
+      coverUrl: currentTrack?.coverUrl || null,
+      isPlaying,
+      bloomColor: coverBloomColor,
+      currentTime,
+      duration
+    });
+  }, [currentTrack?.id, isPlaying, coverBloomColor, Math.floor(currentTime), duration]);
+
+  useEffect(() => {
+    const unsub = window.norzi?.onMiniWidgetCommand?.((cmd: any) => {
+      if (cmd === 'toggle') togglePlay();
+      else if (cmd === 'next') nextTrack();
+      else if (cmd === 'prev') prevTrack();
+      else if (cmd === 'close') window.norzi?.closeMiniWidget?.();
+      else if (cmd === 'sync') {
+        const st = usePlayerStore.getState();
+        window.norzi?.sendMiniWidgetState?.({
+          title: st.currentTrack?.title || 'Norzify',
+          artist: st.currentTrack?.artist || 'Выберите трек',
+          coverUrl: st.currentTrack?.coverUrl || null,
+          isPlaying: st.isPlaying,
+          bloomColor: st.coverBloomColor,
+          currentTime: st.currentTime,
+          duration: st.duration
+        });
+      }
+    });
+    return () => unsub?.();
+  }, []);
+
+  useEffect(() => {
+    window.norzi?.setAutoCacheOnExit?.(settings.autoCacheOnExit ?? true);
+  }, [settings.autoCacheOnExit]);
+
+  // Track time spent together with friends in Listen Together rooms (every 30s -> Cloud)
+  useEffect(() => {
+    if (!activeRoom?.id || !user?.id) return;
+    const iv = setInterval(() => {
+      const st = usePlayerStore.getState();
+      if (!st.activeRoom?.id || !st.user?.id) return;
+      const otherIds = (st.roomParticipants || [])
+        .map((p) => p.id)
+        .filter((id) => id && id !== st.user?.id);
+      if (otherIds.length > 0) {
+        addCloudRoomTimeTogether(otherIds, 30).catch(() => {});
+      }
+    }, 30000);
+    return () => clearInterval(iv);
+  }, [activeRoom?.id, user?.id]);
+
+  const [minSplashDone, setMinSplashDone] = useState(false);
+
+  // Seamlessly remove inline HTML #boot-splash once React SplashScreen is mounted
+  useEffect(() => {
+    const htmlSplash = document.getElementById('boot-splash');
+    if (htmlSplash) htmlSplash.remove();
+    const t = setTimeout(() => setMinSplashDone(true), 650);
+    return () => clearTimeout(t);
+  }, []);
+
+  const showSplash = !appReady || !minSplashDone;
+
+  useEffect(() => {
+    const html = document.documentElement;
+    html.setAttribute('data-theme', settings.theme);
+    html.setAttribute('data-font', settings.fontFamily || 'montserrat');
+    html.setAttribute('data-radius', settings.borderRadius || 'normal');
+    html.setAttribute('data-blur', settings.glassBlur || 'medium');
+    html.setAttribute('data-anim', settings.animSpeed || 'normal');
+    html.setAttribute('data-density', settings.trackDensity || 'comfortable');
+    html.setAttribute('data-3d-tilt', (settings.enable3dTilt ?? true) ? 'true' : 'false');
+    html.removeAttribute('data-liquid-glass');
+    if (settings.customAccent) {
+      html.style.setProperty('--accent-glow', `${settings.customAccent}88`);
+    } else {
+      html.style.removeProperty('--accent-glow');
+    }
+    const basePx = settings.fontSize === 'sm' ? '14.5px' : settings.fontSize === 'lg' ? '17px' : '16px';
+    html.style.fontSize = basePx;
+    window.norzi?.setZoom(settings.uiScale);
+  }, [
+    settings.theme,
+    settings.fontFamily,
+    settings.borderRadius,
+    settings.glassBlur,
+    settings.animSpeed,
+    settings.trackDensity,
+    settings.customAccent,
+    settings.fontSize,
+    settings.uiScale,
+    settings.enable3dTilt
+  ]);
+
+  // Global zero-lag 3D Tilt + 1px cursor-lit border engine for all buttons & track rows
+  useEffect(() => {
+    const enabled = settings.enable3dTilt ?? true;
+    if (!enabled) return;
+
+    let activeEl: HTMLElement | null = null;
+
+    const clearActive = () => {
+      if (activeEl) {
+        activeEl.removeAttribute('data-t3d-active');
+        activeEl.style.removeProperty('--t3d-x');
+        activeEl.style.removeProperty('--t3d-y');
+        activeEl.style.removeProperty('--t3d-rx');
+        activeEl.style.removeProperty('--t3d-ry');
+        activeEl = null;
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) {
+        clearActive();
+        return;
+      }
+      const el = target.closest(
+        'button:not([data-no-3d="true"]), [data-track-row="true"]'
+      ) as HTMLElement | null;
+
+      if (!el || el.closest('[data-no-3d="true"]')) {
+        clearActive();
+        return;
+      }
+
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 22 || rect.height < 20) {
+        clearActive();
+        return;
+      }
+
+      if (activeEl && activeEl !== el) {
+        clearActive();
+      }
+      activeEl = el;
+
+      const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+      const isRow = el.hasAttribute('data-track-row');
+      // Subtle micro-tilt on long track rows (so scrolling never feels dizzy), crisp tilt on buttons
+      const maxX = isRow ? 1.8 : 7;
+      const maxY = isRow ? 1.4 : 8;
+      const rx = ((0.5 - py) * maxX).toFixed(2);
+      const ry = ((px - 0.5) * maxY).toFixed(2);
+
+      el.setAttribute('data-t3d-active', 'true');
+      el.style.setProperty('--t3d-x', `${(px * 100).toFixed(1)}%`);
+      el.style.setProperty('--t3d-y', `${(py * 100).toFixed(1)}%`);
+      el.style.setProperty('--t3d-rx', `${rx}deg`);
+      el.style.setProperty('--t3d-ry', `${ry}deg`);
+    };
+
+    document.addEventListener('pointermove', onPointerMove, { passive: true });
+    document.addEventListener('pointerleave', clearActive, { passive: true });
+    window.addEventListener('blur', clearActive);
+
+    return () => {
+      clearActive();
+      document.removeEventListener('pointermove', onPointerMove);
+      document.removeEventListener('pointerleave', clearActive);
+      window.removeEventListener('blur', clearActive);
+    };
+  }, [settings.enable3dTilt]);
+
+  // Dynamic 3-second smooth Glow Theme color sync (falls back to pure OLED when no track is loaded)
+  useEffect(() => {
+    const root = document.documentElement.style;
+    if (settings.theme === 'glow' && currentTrack && coverPalette) {
+      const [r1, g1, b1] = coverPalette.primary;
+      const [r2, g2, b2] = coverPalette.secondary;
+      const dr1 = Math.round(r1 * 0.12);
+      const dg1 = Math.round(g1 * 0.12);
+      const db1 = Math.round(b1 * 0.12);
+      const sr1 = Math.round(r1 * 0.22);
+      const sg1 = Math.round(g1 * 0.22);
+      const sb1 = Math.round(b1 * 0.22);
+      const sr2 = Math.round(r2 * 0.16);
+      const sg2 = Math.round(g2 * 0.16);
+      const sb2 = Math.round(b2 * 0.16);
+
+      root.setProperty('--glow-bg', `rgb(${dr1}, ${dg1}, ${db1})`);
+      root.setProperty('--glow-sidebar-top', `rgba(${sr1}, ${sg1}, ${sb1}, 0.72)`);
+      root.setProperty('--glow-sidebar-bot', `rgba(${sr2}, ${sg2}, ${sb2}, 0.80)`);
+      root.setProperty('--glow-titlebar', `rgba(${sr1}, ${sg1}, ${sb1}, 0.70)`);
+      root.setProperty('--glow-surface', `rgba(${sr1}, ${sg1}, ${sb1}, 0.48)`);
+      root.setProperty('--glow-border', `rgba(${r1}, ${g1}, ${b1}, 0.28)`);
+      root.setProperty('--glow-bar', `rgba(${sr2}, ${sg2}, ${sb2}, 0.76)`);
+      root.setProperty('--glow-grid', `rgba(${r1}, ${g1}, ${b1}, 0.09)`);
+      root.setProperty('--glow-bloom-a', `rgba(${r1}, ${g1}, ${b1}, 0.56)`);
+      root.setProperty('--glow-bloom-b', `rgba(${r2}, ${g2}, ${b2}, 0.46)`);
+      root.setProperty('--glow-accent', `rgba(${r1}, ${g1}, ${b1}, 0.62)`);
+    } else {
+      // Pure OLED black fallback when no track is active
+      root.setProperty('--glow-bg', '#000000');
+      root.setProperty('--glow-sidebar-top', 'rgba(7, 7, 10, 0.82)');
+      root.setProperty('--glow-sidebar-bot', 'rgba(7, 7, 10, 0.86)');
+      root.setProperty('--glow-titlebar', 'rgba(5, 5, 7, 0.82)');
+      root.setProperty('--glow-surface', 'rgba(10, 10, 13, 0.72)');
+      root.setProperty('--glow-border', 'rgba(255, 255, 255, 0.085)');
+      root.setProperty('--glow-bar', 'rgba(6, 6, 8, 0.8)');
+      root.setProperty('--glow-grid', 'rgba(255, 255, 255, 0.045)');
+      root.setProperty('--glow-bloom-a', 'rgba(255, 255, 255, 0.11)');
+      root.setProperty('--glow-bloom-b', 'rgba(212, 212, 216, 0.08)');
+      root.setProperty('--glow-accent', 'rgba(255, 255, 255, 0.22)');
+    }
+  }, [settings.theme, currentTrack?.id, coverPalette]);
+
+  useEffect(() => {
+    initApp();
+
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK') {
+        e.preventDefault();
+        const s = usePlayerStore.getState();
+        s.setCommandPaletteOpen(!s.commandPaletteOpen);
+        return;
+      }
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const combo = keyboardEventToCombo(e);
+      if (!combo) return;
+
+      const s = usePlayerStore.getState();
+      const hk = s.hotkeys;
+      const match = (action: keyof typeof hk) => hk[action] === combo;
+
+      if (match('playPause')) { e.preventDefault(); s.togglePlay(); }
+      else if (match('nextTrack')) { e.preventDefault(); s.nextTrack(false); }
+      else if (match('prevTrack')) { e.preventDefault(); s.prevTrack(); }
+      else if (match('seekForward')) { e.preventDefault(); s.seek(Math.min(s.duration || 0, s.currentTime + 10)); }
+      else if (match('seekBackward')) { e.preventDefault(); s.seek(Math.max(0, s.currentTime - 10)); }
+      else if (match('volumeUp')) { e.preventDefault(); s.setVolume(Math.min(1, s.volume + 0.08)); }
+      else if (match('volumeDown')) { e.preventDefault(); s.setVolume(Math.max(0, s.volume - 0.08)); }
+      else if (match('mute')) { e.preventDefault(); s.toggleMute(); }
+      else if (match('toggleLike') && s.currentTrack) { e.preventDefault(); s.toggleLike(s.currentTrack); }
+      else if (match('toggleShuffle')) { e.preventDefault(); s.toggleShuffle(); }
+      else if (match('cycleRepeat')) { e.preventDefault(); s.cycleRepeat(); }
+      else if (match('openSearch')) { e.preventDefault(); s.setActiveView('search'); }
+      else if (match('toggleImmersive') && s.currentTrack) { e.preventDefault(); s.setImmersiveOpen(!s.immersiveOpen); }
+      else if (match('toggleQueue')) { e.preventDefault(); s.setQueueDrawerOpen(!s.queueDrawerOpen); }
+      else if (match('toggleEq')) { e.preventDefault(); s.setEqModalOpen(!s.eqModalOpen); }
+      else if (match('startWave')) { e.preventDefault(); s.startWave(); }
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
+  const handleGlobalDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    const paths = Array.from(e.dataTransfer.files)
+      .map((f: any) => f.path as string)
+      .filter(Boolean);
+    if (paths.length > 0) {
+      await importDroppedFiles(paths);
+    }
+  };
+
+  const viewKey =
+    activeView === 'playlist'
+      ? `playlist_${activePlaylistId}`
+      : activeView === 'artist'
+        ? `artist_${activeArtistProfile?.name || 'loading'}`
+        : activeView === 'friend-profile'
+          ? `friend_${activeFriendId || 'none'}`
+          : activeView;
+
+  return (
+    <div
+      data-theme={settings.theme}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={handleGlobalDrop}
+      className="h-screen w-screen flex flex-col overflow-hidden relative"
+    >
+      {/* Hide global theme background on profiles so app theme never tints user/friend profiles */}
+      {activeView !== 'profile' && activeView !== 'friend-profile' && <AnimatedBackground />}
+      <SplashScreen visible={showSplash} />
+
+      <motion.div
+        initial={{ opacity: 0, y: -16 }}
+        animate={showSplash ? { opacity: 0, y: -16 } : { opacity: 1, y: 0 }}
+        transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+        className="shrink-0 z-30"
+      >
+        <TitleBar />
+      </motion.div>
+
+      <div
+        className={`flex-1 flex min-h-0 relative overflow-hidden z-10 ${
+          settings.sidebarPosition === 'top'
+            ? 'flex-col'
+            : settings.sidebarPosition === 'right'
+              ? 'flex-row-reverse'
+              : 'flex-row'
+        }`}
+      >
+        <motion.div
+          initial={{
+            opacity: 0,
+            x: settings.sidebarPosition === 'top' ? 0 : settings.sidebarPosition === 'right' ? 24 : -24,
+            y: settings.sidebarPosition === 'top' ? -16 : 0
+          }}
+          animate={
+            showSplash
+              ? {
+                  opacity: 0,
+                  x: settings.sidebarPosition === 'top' ? 0 : settings.sidebarPosition === 'right' ? 24 : -24,
+                  y: settings.sidebarPosition === 'top' ? -16 : 0
+                }
+              : { opacity: 1, x: 0, y: 0 }
+          }
+          transition={{ duration: 0.5, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+          className={settings.sidebarPosition === 'top' ? 'w-full shrink-0 z-20' : 'h-full shrink-0 z-20'}
+        >
+          <Sidebar />
+        </motion.div>
+
+        <motion.main
+          initial={{ opacity: 0, y: 20, scale: 0.985 }}
+          animate={showSplash ? { opacity: 0, y: 20, scale: 0.985 } : { opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.55, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className="flex-1 min-w-0 relative overflow-hidden flex flex-col"
+        >
+          <motion.div
+            key={viewKey}
+            initial={{ opacity: 0, y: 12, scale: 0.994 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
+            className="relative z-10 flex-1 min-h-0 h-full"
+          >
+            <ViewErrorBoundary viewKey={viewKey}>
+              {activeView === 'home' && <HomeView />}
+              {activeView === 'discover' && <DiscoverView />}
+              {activeView === 'search' && <SearchView />}
+              {activeView === 'library' && <LibraryView />}
+              {activeView === 'offline' && <OfflineVaultView />}
+              {activeView === 'playlist' && <PlaylistView />}
+              {activeView === 'stats' && <StatsView />}
+              {activeView === 'settings' && <SettingsView />}
+              {activeView === 'artist' && <ArtistView />}
+              {activeView === 'profile' && <ProfileView />}
+              {activeView === 'friends' && <FriendsView />}
+              {activeView === 'friend-profile' && <FriendProfileView />}
+            </ViewErrorBoundary>
+          </motion.div>
+        </motion.main>
+      </div>
+
+      {/* Hide bottom PlayerBar smoothly until a track is playing/loaded */}
+      <AnimatePresence>
+        {currentTrack && (
+          <motion.div
+            key="player-bar-wrap"
+            initial={{ y: 96, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: 96, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+            className="shrink-0 z-30"
+          >
+            <PlayerBar />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Overlays, Drawers & Modals */}
+      <QueueDrawer />
+      <LyricsDrawer />
+      <EqualizerModal />
+      <TagEditorModal />
+      <PlaylistModal />
+      <SpotifyImportModal />
+      <AuthModal />
+      <CommandPaletteModal />
+      <UpdateBanner />
+      <ImmersiveMode />
+      <AmbientScreensaver />
+
+      {/* Toast Notification */}
+      <AnimatePresence>
+        {toastMessage && (
+          <motion.div
+            initial={{ opacity: 0, y: 18, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 14, scale: 0.96 }}
+            className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-white text-black text-xs font-semibold shadow-[0_12px_40px_rgba(0,0,0,0.8)]"
+          >
+            {toastMessage}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
+
+export default App;

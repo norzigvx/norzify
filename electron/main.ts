@@ -1,0 +1,1028 @@
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron';
+import path from 'path';
+import crypto from 'crypto';
+import fs from 'fs';
+import { spawn } from 'child_process';
+import { NorziDatabase, DbTrack } from './database';
+import { LocalAudioServer } from './audioServer';
+import { YtDlpService } from './ytdlpService';
+import { SoundCloudService } from './soundcloudService';
+import { WaveService, WaveMood } from './waveService';
+import { AuthService } from './authService';
+import { DiscordRpcService, DiscordPresencePayload } from './discordRpc';
+import { LibraryService } from './libraryService';
+import { LyricsService } from './lyricsService';
+import { SpotifyImportService } from './spotifyImportService';
+import { getSpotifyStyleCharts, ChartRegion, ChartPeriod } from './chartsService';
+import { getDefaultInstallDir, InstallOptions, runInstallation, runSilentUpdate } from './installerService';
+import { checkForAppUpdates, downloadAndInstallUpdate, getAppVersionInfo } from './updaterService';
+
+// Identify cleanly as Norzify in Windows Volume Mixer, SMTC, Wallpaper Engine & Windhawk
+app.setAppUserModelId('Norzify');
+app.commandLine.appendSwitch('enable-features', 'HardwareMediaKeyHandling,MediaSessionService');
+
+let mainWindow: BrowserWindow | null = null;
+let miniWidgetWindow: BrowserWindow | null = null;
+let lastMiniWidgetState: any = null;
+let autoCacheOnExit = true;
+let tray: Tray | null = null;
+let isQuitting = false;
+
+let db: NorziDatabase;
+let audioServer: LocalAudioServer;
+let ytdlp: YtDlpService;
+let soundcloud: SoundCloudService;
+let waveService: WaveService;
+let authService: AuthService;
+let discordRpc: DiscordRpcService;
+let library: LibraryService;
+let lyricsService: LyricsService;
+let spotifyImport: SpotifyImportService;
+
+const isDev = !app.isPackaged;
+const isInstallerMode =
+  process.argv.includes('--installer') ||
+  fs.existsSync(path.join(process.resourcesPath || '', 'installer.mode'));
+
+// Enforce Single Instance for the music player: if already running (or minimized to tray), bring it to front!
+if (!isInstallerMode) {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+  } else {
+    app.on('second-instance', () => {
+      if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        if (!mainWindow.isVisible()) mainWindow.show();
+        mainWindow.setAlwaysOnTop(true);
+        mainWindow.focus();
+        mainWindow.setAlwaysOnTop(false);
+      }
+    });
+  }
+}
+
+function createInstallerWindow(): void {
+  const iconPath = getAppIconPath();
+  mainWindow = new BrowserWindow({
+    width: 800,
+    height: 580,
+    resizable: false,
+    maximizable: false,
+    frame: false,
+    center: true,
+    icon: iconPath || undefined,
+    backgroundColor: '#000000',
+    title: 'Установка Norzify',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: false
+    }
+  });
+
+  if (isDev && process.env.VITE_DEV_SERVER_URL) {
+    mainWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}?mode=installer`);
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'), { query: { mode: 'installer' } });
+  }
+
+  mainWindow.on('closed', () => {
+    app.quit();
+  });
+}
+
+function registerInstallerHandlers(): void {
+  ipcMain.handle('window:control', (_, action: 'minimize' | 'maximize' | 'close') => {
+    if (!mainWindow) return;
+    if (action === 'minimize') mainWindow.minimize();
+    else if (action === 'close') {
+      isQuitting = true;
+      app.quit();
+    }
+  });
+
+  ipcMain.on('shell:openExternal', (_, url: string) => {
+    if (url && /^https?:\/\//i.test(url)) shell.openExternal(url);
+  });
+
+  ipcMain.handle('installer:getDefaultPath', () => getDefaultInstallDir());
+
+  ipcMain.handle('installer:pickFolder', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Выберите папку для установки Norzify',
+      properties: ['openDirectory', 'createDirectory']
+    });
+    return res.canceled ? null : res.filePaths[0] || null;
+  });
+
+  ipcMain.handle('installer:run', async (_, options: InstallOptions) => {
+    return runInstallation(options, (ev) => {
+      mainWindow?.webContents.send('installer:progress', ev);
+    });
+  });
+
+  ipcMain.handle('installer:launchInstalled', (_, targetDir: string) => {
+    const exe = path.join(targetDir, 'Norzify.exe');
+    if (fs.existsSync(exe)) {
+      const child = spawn(exe, [], {
+        cwd: targetDir,
+        detached: true,
+        stdio: 'ignore'
+      });
+      child.unref();
+    }
+    isQuitting = true;
+    app.quit();
+  });
+}
+
+function getAppIconPath(): string {
+  const candidates = [
+    path.join(__dirname, '../build/icon.png'),
+    path.join(__dirname, '../dist/icon.png'),
+    path.join(process.resourcesPath || '', 'icon.png')
+  ];
+  return candidates.find((p) => fs.existsSync(p)) || '';
+}
+
+function createTrayIcon(): Electron.NativeImage {
+  const iconPath = getAppIconPath();
+  if (iconPath) {
+    const img = nativeImage.createFromPath(iconPath);
+    if (!img.isEmpty()) return img;
+  }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+    <rect width="32" height="32" rx="8" fill="#FFFFFF"/>
+    <path d="M12 10l11 6-11 6V10z" fill="#000000"/>
+  </svg>`;
+  return nativeImage.createFromDataURL(`data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`);
+}
+
+function createWindow(): void {
+  const iconPath = getAppIconPath();
+  mainWindow = new BrowserWindow({
+    width: 1360,
+    height: 860,
+    minWidth: 1024,
+    minHeight: 680,
+    frame: false,
+    icon: iconPath || undefined,
+    backgroundColor: '#000000',
+    title: 'Norzify',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: false
+    }
+  });
+
+  if (isDev && process.env.VITE_DEV_SERVER_URL) {
+    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+  }
+
+  mainWindow.on('close', (e) => {
+    if (!isQuitting) {
+      e.preventDefault();
+      mainWindow?.hide();
+    }
+  });
+}
+
+function setupTray(): void {
+  tray = new Tray(createTrayIcon());
+  tray.setToolTip('Norzify');
+  const menu = Menu.buildFromTemplate([
+    { label: 'Открыть Norzify', click: () => { mainWindow?.show(); mainWindow?.focus(); } },
+    { type: 'separator' },
+    { label: 'Воспроизвести / Пауза', click: () => mainWindow?.webContents.send('media:key', 'play-pause') },
+    { label: 'Следующий трек', click: () => mainWindow?.webContents.send('media:key', 'next') },
+    { label: 'Предыдущий трек', click: () => mainWindow?.webContents.send('media:key', 'prev') },
+    { type: 'separator' },
+    { label: 'Выйти', click: () => { isQuitting = true; app.quit(); } }
+  ]);
+  tray.setContextMenu(menu);
+  tray.on('double-click', () => {
+    mainWindow?.show();
+    mainWindow?.focus();
+  });
+}
+
+function registerMediaShortcuts(): void {
+  const bindings: Array<[string, 'play-pause' | 'next' | 'prev' | 'stop']> = [
+    ['MediaPlayPause', 'play-pause'],
+    ['MediaNextTrack', 'next'],
+    ['MediaPreviousTrack', 'prev'],
+    ['MediaStop', 'stop']
+  ];
+  for (const [accel, action] of bindings) {
+    try {
+      globalShortcut.register(accel, () => mainWindow?.webContents.send('media:key', action));
+    } catch {
+      // ignore if another media app claimed shortcut
+    }
+  }
+}
+
+function registerIpcHandlers(): void {
+  ipcMain.handle('window:control', (_, action: 'minimize' | 'maximize' | 'close') => {
+    if (!mainWindow) return;
+    if (action === 'minimize') mainWindow.minimize();
+    else if (action === 'maximize') mainWindow.isMaximized() ? mainWindow.unmaximize() : mainWindow.maximize();
+    else if (action === 'close') mainWindow.hide();
+  });
+
+  ipcMain.on('shell:openExternal', (_, url: string) => {
+    if (url && /^https?:\/\//i.test(url)) shell.openExternal(url);
+  });
+
+  ipcMain.handle('library:getAll', () => db.getAllTracks());
+  ipcMain.handle('library:getOffline', () => db.getOfflineTracks());
+  ipcMain.handle('library:getRecent', () => db.getRecentTracks(24));
+  ipcMain.handle('library:getFolders', () => db.getWatchedFolders());
+
+  ipcMain.handle('library:pickFolder', async () => {
+    if (!mainWindow) return [];
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Выберите папку с музыкой',
+      properties: ['openDirectory']
+    });
+    if (res.canceled || !res.filePaths[0]) return [];
+    return library.addFolder(res.filePaths[0]);
+  });
+
+  ipcMain.handle('library:removeFolder', (_, folderPath: string) => {
+    library.removeFolder(folderPath);
+  });
+
+  ipcMain.handle('library:importFiles', (_, filePaths: string[]) => library.importFiles(filePaths));
+
+  ipcMain.handle('dialog:pickImage', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Выберите изображение или GIF',
+      filters: [{ name: 'Images & GIF', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif'] }],
+      properties: ['openFile']
+    });
+    return res.canceled ? null : res.filePaths[0] || null;
+  });
+
+  ipcMain.handle(
+    'search:query',
+    async (_, query: string, tab: 'all' | 'local' | 'youtube' | 'soundcloud', searchId = 0) => {
+      const q = query.trim();
+      if (!q) return [];
+      const cacheKey = `${tab}:${q.toLowerCase()}`;
+      if (tab !== 'local') {
+        const cached = db.getCachedSearch(cacheKey);
+        if (cached) return cached;
+      }
+
+      const enrich = (items: DbTrack[]) =>
+        items.map((item) => {
+          const existing = db.getTrackById(item.id);
+          return existing ? { ...item, ...existing } : item;
+        });
+
+      const sortCombined = (items: DbTrack[]) =>
+        items.sort(
+          (a, b) => (b.popularity || b.playCount * 1000 || 0) - (a.popularity || a.playCount * 1000 || 0)
+        );
+
+      const emitPartial = (tracks: DbTrack[]) => {
+        if (searchId && tracks.length > 0) {
+          mainWindow?.webContents.send('search:partial', { searchId, tracks });
+        }
+      };
+
+      const localResults = tab === 'all' || tab === 'local' ? db.searchLocalTracks(q) : [];
+      if (localResults.length > 0 && tab !== 'local') {
+        emitPartial(sortCombined([...localResults]));
+      }
+      if (tab === 'local') {
+        return sortCombined([...localResults]);
+      }
+
+      let scDone: DbTrack[] = [];
+      let ytDone: DbTrack[] = [];
+
+      const scPromise =
+        tab === 'all' || tab === 'soundcloud'
+          ? soundcloud
+              .search(q, tab === 'all' ? 10 : 16)
+              .then((res) => {
+                scDone = enrich(res);
+                // Immediately push SoundCloud + local results (~200ms) without waiting for YouTube!
+                emitPartial(sortCombined([...scDone, ...ytDone, ...localResults]));
+                // Pre-warm top 3 SoundCloud tracks immediately
+                for (const t of scDone.filter((x) => x.sourceUrl && !x.localPath).slice(0, 3)) {
+                  soundcloud
+                    .resolveStream(t.sourceUrl!, { title: t.title, artist: t.artist })
+                    .then((info) => {
+                      if (info.isHls) audioServer.warmHlsStream(info).catch(() => {});
+                    })
+                    .catch(() => {});
+                }
+                return scDone;
+              })
+              .catch(() => [])
+          : Promise.resolve([]);
+
+      const ytPromise =
+        tab === 'all' || tab === 'youtube'
+          ? ytdlp
+              .search(q, 'youtube', tab === 'all' ? 8 : 16)
+              .then((res) => {
+                ytDone = enrich(res);
+                emitPartial(sortCombined([...scDone, ...ytDone, ...localResults]));
+                return ytDone;
+              })
+              .catch(() => [])
+          : Promise.resolve([]);
+
+      await Promise.all([scPromise, ytPromise]);
+
+      const combined = sortCombined([...scDone, ...ytDone, ...localResults]);
+      if (combined.length > 0) {
+        db.setCachedSearch(cacheKey, combined);
+      }
+      return combined;
+    }
+  );
+
+  const chartResolvedUrlCache = new Map<string, string>();
+
+  ipcMain.handle('charts:get', async (_, region: ChartRegion, period: ChartPeriod, force?: boolean) => {
+    return getSpotifyStyleCharts(region, period, Boolean(force));
+  });
+
+  ipcMain.handle('stream:resolve', async (_, track: DbTrack) => {
+    const stored = db.getTrackById(track.id);
+    const localPath = stored?.localPath || track.localPath;
+    if (localPath && fs.existsSync(localPath)) {
+      return audioServer.getLocalFileUrl(localPath);
+    }
+    if (!track.sourceUrl) {
+      throw new Error('Track has no local file or stream URL');
+    }
+
+    // On-the-fly full-track resolver for Top 50 Chart tracks (SoundCloud full -> YouTube fallback)
+    if (track.sourceUrl.startsWith('chart://')) {
+      const query = track.sourceUrl.slice('chart://'.length).trim() || `${track.artist} ${track.title}`;
+      let resolvedTarget = chartResolvedUrlCache.get(track.sourceUrl) || chartResolvedUrlCache.get(track.id);
+      if (!resolvedTarget) {
+        try {
+          const scFound = await soundcloud.search(query, 6);
+          const fullSc =
+            scFound.find((t) => t.sourceUrl && !soundcloud.isUrlKnownSnipped(t.sourceUrl) && (t.duration || 0) >= 60) ||
+            scFound[0];
+          if (fullSc?.sourceUrl) {
+            resolvedTarget = fullSc.sourceUrl;
+          }
+        } catch {
+          // fallback to YouTube
+        }
+        if (!resolvedTarget) {
+          const ytFound = await ytdlp.search(query, 'youtube', 3).catch(() => []);
+          if (ytFound[0]?.sourceUrl) {
+            resolvedTarget = ytFound[0].sourceUrl;
+          }
+        }
+        if (!resolvedTarget) {
+          throw new Error('Не удалось найти полную аудиодорожку для трека');
+        }
+        chartResolvedUrlCache.set(track.sourceUrl, resolvedTarget);
+        chartResolvedUrlCache.set(track.id, resolvedTarget);
+      }
+
+      if (resolvedTarget.includes('soundcloud.com')) {
+        try {
+          const info = await soundcloud.resolveStream(resolvedTarget, {
+            title: track.title,
+            artist: track.artist
+          });
+          return audioServer.registerStream(info);
+        } catch {
+          // Any SoundCloud failure (HTTP 404, geo-block, Go+ 30s preview) -> instant YouTube fallback
+          const ytMatches = await ytdlp.search(query, 'youtube', 3).catch(() => []);
+          if (ytMatches[0]?.sourceUrl) {
+            chartResolvedUrlCache.set(track.id, ytMatches[0].sourceUrl);
+            const ytInfo = await ytdlp.getStreamInfo(ytMatches[0].sourceUrl);
+            return audioServer.registerStream(ytInfo);
+          }
+          throw new Error('Не удалось загрузить аудиопоток трека');
+        }
+      }
+      const ytInfo = await ytdlp.getStreamInfo(resolvedTarget);
+      return audioServer.registerStream(ytInfo);
+    }
+  const isYtFallbackMatch = (candTitle: string, candArtist: string, reqTitle: string, reqArtist: string): boolean => {
+    const clean = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/\(prod\.?[^)]*\)|\[prod\.?[^\]]*\]|\(feat\.?[^)]*\)|\(ft\.?[^)]*\)/gi, ' ')
+        .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    const titleWords = clean(reqTitle)
+      .split(' ')
+      .filter((w) => w.length >= 2);
+    if (titleWords.length === 0) return false;
+    const hay = clean(`${candTitle} ${candArtist}`);
+    const matched = titleWords.filter((w) => hay.includes(w)).length;
+    if (titleWords.length <= 2 ? matched < titleWords.length : matched / titleWords.length < 0.7) {
+      return false;
+    }
+    const artistWords = clean(reqArtist)
+      .split(' ')
+      .filter((w) => w.length >= 2 && w !== 'artist' && w !== 'unknown');
+    if (artistWords.length > 0) {
+      const hasArtist = artistWords.some((w) => hay.includes(w));
+      if (!hasArtist && titleWords.length < 2) return false;
+    }
+    return true;
+  };
+
+  if (track.source === 'soundcloud' || track.sourceUrl.includes('soundcloud.com')) {
+      try {
+        const info = await soundcloud.resolveStream(track.sourceUrl, {
+          title: track.title,
+          artist: track.artist
+        });
+        return audioServer.registerStream(info);
+      } catch (err: any) {
+        // SoundCloud Go+ 30s preview or unavailable -> fetch matching full studio track from YouTube
+        const ytMatches = await ytdlp.search(`${track.artist} ${track.title}`, 'youtube', 5).catch(() => []);
+        const validYt = ytMatches.find((m) =>
+          isYtFallbackMatch(m.title, m.artist, track.title, track.artist)
+        );
+        if (validYt?.sourceUrl) {
+          const ytInfo = await ytdlp.getStreamInfo(validYt.sourceUrl);
+          return audioServer.registerStream(ytInfo);
+        }
+        throw new Error(
+          err?.message === 'SC_SNIPPED_ONLY'
+            ? 'Трек ограничен SoundCloud Go+ (30с) и не найден на YouTube'
+            : err?.message || 'Не удалось загрузить аудиопоток трека'
+        );
+      }
+    }
+    const info = await ytdlp.getStreamInfo(track.sourceUrl);
+    return audioServer.registerStream(info);
+  });
+
+  ipcMain.on('stream:prefetch', (_, sourceUrl: string) => {
+    if (!sourceUrl) return;
+    if (sourceUrl.startsWith('chart://')) {
+      const query = sourceUrl.slice('chart://'.length).trim();
+      if (!query || chartResolvedUrlCache.has(sourceUrl)) return;
+      // Pre-resolve chart:// query into SoundCloud or YouTube URL and warm stream cache!
+      soundcloud
+        .search(query, 5)
+        .then(async (scFound) => {
+          const fullSc =
+            scFound.find((t) => t.sourceUrl && !soundcloud.isUrlKnownSnipped(t.sourceUrl) && (t.duration || 0) >= 60) ||
+            scFound[0];
+          if (fullSc?.sourceUrl) {
+            chartResolvedUrlCache.set(sourceUrl, fullSc.sourceUrl);
+            const info = await soundcloud.resolveStream(fullSc.sourceUrl).catch(() => null);
+            if (info?.isHls) audioServer.warmHlsStream(info).catch(() => {});
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+    if (sourceUrl.includes('soundcloud.com')) {
+      soundcloud
+        .resolveStream(sourceUrl)
+        .then((info) => {
+          if (info.isHls) audioServer.warmHlsStream(info).catch(() => {});
+        })
+        .catch(() => {});
+    } else {
+      ytdlp.prefetch(sourceUrl);
+    }
+  });
+
+  ipcMain.handle('stream:download', async (_, track: DbTrack) => {
+    db.upsertTrack(track);
+    let downloadTrackObj = track;
+    if (track.sourceUrl?.startsWith('chart://') || (track.sourceUrl && track.sourceUrl.includes('soundcloud.com'))) {
+      let needsFullResolve = track.sourceUrl.startsWith('chart://');
+      if (!needsFullResolve && soundcloud.isUrlKnownSnipped(track.sourceUrl)) {
+        needsFullResolve = true;
+      } else if (!needsFullResolve) {
+        try {
+          await soundcloud.resolveStream(track.sourceUrl, { title: track.title, artist: track.artist });
+        } catch (err: any) {
+          if (err?.message === 'SC_SNIPPED_ONLY') needsFullResolve = true;
+        }
+      }
+      if (needsFullResolve) {
+        const ytMatches = await ytdlp.search(`${track.artist} ${track.title}`, 'youtube', 3).catch(() => []);
+        if (ytMatches[0]?.sourceUrl) {
+          downloadTrackObj = { ...track, sourceUrl: ytMatches[0].sourceUrl };
+        }
+      }
+    }
+    const savedPath = await ytdlp.downloadTrack(downloadTrackObj, (ev) => {
+      mainWindow?.webContents.send('download:progress', ev);
+    });
+    const updated = db.markOfflineReady(track.id, savedPath, track.coverUrl);
+    mainWindow?.webContents.send('library:updated');
+    return updated;
+  });
+
+  ipcMain.handle('track:toggleLike', (_, track: DbTrack) => {
+    const liked = db.toggleLikeTrack(track);
+    mainWindow?.webContents.send('library:updated');
+    return liked;
+  });
+
+  ipcMain.handle('track:dislike', (_, track: DbTrack) => {
+    db.recordDislike(track);
+    mainWindow?.webContents.send('library:updated');
+    return true;
+  });
+  const getActiveAccountId = () => authService.getCurrentUser()?.id || 'guest';
+
+  const syncAccountStats = () => {
+    const u = authService.getCurrentUser();
+    if (!u) return { syncedAt: 0, stats: db.getListeningStats('guest') };
+    const savedSnap = authService.getCurrentUserStatsSnapshot();
+    if (savedSnap) {
+      db.mergeAccountStatsSnapshot(u.id, savedSnap);
+    }
+    const mergedSnap = db.exportAccountStatsSnapshot(u.id);
+    const syncedAt = authService.saveCurrentUserStatsSnapshot(mergedSnap);
+    return { syncedAt, stats: db.getListeningStats(u.id) };
+  };
+
+  ipcMain.handle('track:recordPlay', (_, track: DbTrack, accountId?: string) => {
+    const accId = accountId || getActiveAccountId();
+    db.recordPlay(track, accId);
+    if (accId !== 'guest' && !accountId) {
+      authService.saveCurrentUserStatsSnapshot(db.exportAccountStatsSnapshot(accId));
+    }
+  });
+  ipcMain.handle('track:recordSkip', (_, trackId: string, artist: string) => db.recordSkip(trackId, artist));
+  ipcMain.handle('track:delete', (_, trackId: string) => {
+    db.deleteTrackById(trackId);
+    mainWindow?.webContents.send('library:updated');
+  });
+  ipcMain.handle('track:showInFolder', (_, localPath: string) => {
+    if (localPath && fs.existsSync(localPath)) {
+      shell.showItemInFolder(localPath);
+    }
+  });
+  ipcMain.handle('stats:get', (_, accountId?: string) => db.getListeningStats(accountId || getActiveAccountId()));
+  ipcMain.on('stats:addSeconds', (_, seconds: number, accountId?: string) => {
+    db.addListeningSeconds(seconds, accountId || getActiveAccountId());
+  });
+  ipcMain.handle('stats:getSnapshot', (_, accountId?: string) =>
+    db.exportAccountStatsSnapshot(accountId || getActiveAccountId())
+  );
+  ipcMain.handle('stats:mergeSnapshot', (_, accountId: string, snapshot: any) => {
+    db.mergeAccountStatsSnapshot(accountId, snapshot);
+    return db.getListeningStats(accountId);
+  });
+  ipcMain.handle('stats:syncNow', () => syncAccountStats());
+  ipcMain.handle('stats:exportBundle', async () => {
+    if (!mainWindow) return false;
+    const accId = getActiveAccountId();
+    const snap = db.exportAccountStatsSnapshot(accId);
+    const res = await dialog.showSaveDialog(mainWindow, {
+      title: 'Экспорт аккаунта и статистики Norzify',
+      defaultPath: `norzify-sync-${authService.getCurrentUser()?.username || 'guest'}.norzify`,
+      filters: [{ name: 'Norzify Sync Bundle', extensions: ['norzify', 'json'] }]
+    });
+    if (res.canceled || !res.filePath) return false;
+    fs.writeFileSync(res.filePath, authService.exportSyncBundle(snap), 'utf8');
+    return true;
+  });
+  ipcMain.handle('stats:importBundle', async () => {
+    if (!mainWindow) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Импорт статистики Norzify',
+      filters: [{ name: 'Norzify Sync Bundle', extensions: ['norzify', 'json'] }],
+      properties: ['openFile']
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const raw = fs.readFileSync(res.filePaths[0], 'utf8');
+    const parsed = authService.parseSyncBundle(raw);
+    const accId = getActiveAccountId();
+    db.mergeAccountStatsSnapshot(accId, parsed.stats);
+    if (accId !== 'guest') {
+      authService.saveCurrentUserStatsSnapshot(db.exportAccountStatsSnapshot(accId));
+    }
+    return db.getListeningStats(accId);
+  });
+  ipcMain.handle('settings:clearCache', () => db.clearSearchCache());
+  ipcMain.handle('settings:openDataDir', () => {
+    shell.openPath(app.getPath('userData'));
+  });
+  ipcMain.handle('search:artists', async (_, query: string) => {
+    const q = query.trim();
+    if (!q) return [];
+    return soundcloud.searchArtists(q, 8).catch(() => []);
+  });
+
+  ipcMain.handle('search:albums', async (_, query: string) => {
+    const q = query.trim();
+    if (!q) return [];
+    return soundcloud.searchAlbums(q, 8).catch(() => []);
+  });
+
+  ipcMain.handle('search:playlists', async (_, query: string) => {
+    const q = query.trim();
+    if (!q) return [];
+    return soundcloud.searchPlaylists(q, 8).catch(() => []);
+  });
+
+  ipcMain.handle('album:tracks', async (_, scPlaylistId: number) => {
+    return soundcloud.getAlbumTracks(scPlaylistId).catch(() => []);
+  });
+
+  ipcMain.handle('artist:profile', async (_, artistName: string, scUserId?: number) => {
+    const profile = await soundcloud.getArtistProfile(artistName, scUserId);
+    const localTracks = db.getTracksByArtist(artistName);
+    const seen = new Set(profile.tracks.map((t) => t.id));
+    for (const lt of localTracks) {
+      if (!seen.has(lt.id)) {
+        seen.add(lt.id);
+        profile.tracks.push(lt);
+      }
+    }
+    return profile;
+  });
+
+  ipcMain.handle('artist:avatar', async (_, artistName: string) => {
+    return soundcloud.getArtistAvatar(artistName).catch(() => null);
+  });
+
+  ipcMain.handle('playlist:setCover', (_, id: string, coverFilePath: string) => {
+    if (!coverFilePath) return null;
+    if (/^https?:\/\//i.test(coverFilePath)) {
+      db.setPlaylistCover(id, coverFilePath);
+      mainWindow?.webContents.send('library:updated');
+      return coverFilePath;
+    }
+    if (fs.existsSync(coverFilePath)) {
+      const coverUrl = library.saveCustomCover(id, coverFilePath);
+      db.setPlaylistCover(id, coverUrl);
+      mainWindow?.webContents.send('library:updated');
+      return coverUrl;
+    }
+    return null;
+  });
+
+  ipcMain.handle('wave:generate', (_, mood: WaveMood, excludeIds: string[], language?: 'auto' | 'ru' | 'en') =>
+    waveService.generateWave(mood, excludeIds, language || 'auto')
+  );
+  ipcMain.handle('wave:generateByTrack', (_, seedTrack: any, excludeIds: string[] = []) =>
+    waveService.generateWaveByTrack(seedTrack, excludeIds)
+  );
+  ipcMain.handle('miniwidget:toggle', () => {
+    if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) {
+      miniWidgetWindow.close();
+      miniWidgetWindow = null;
+      return false;
+    }
+    miniWidgetWindow = new BrowserWindow({
+      width: 344,
+      height: 108,
+      frame: false,
+      transparent: true,
+      alwaysOnTop: true,
+      resizable: false,
+      skipTaskbar: true,
+      hasShadow: false,
+      backgroundColor: '#00000000',
+      webPreferences: {
+        preload: path.join(__dirname, 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: false
+      }
+    });
+    const devUrl = process.env.VITE_DEV_SERVER_URL;
+    if (devUrl) {
+      miniWidgetWindow.loadURL(`${devUrl}#mini-widget`);
+    } else {
+      miniWidgetWindow.loadFile(path.join(__dirname, '../dist/index.html'), { hash: 'mini-widget' });
+    }
+    miniWidgetWindow.webContents.once('did-finish-load', () => {
+      if (miniWidgetWindow && !miniWidgetWindow.isDestroyed() && lastMiniWidgetState) {
+        miniWidgetWindow.webContents.send('miniwidget:state', lastMiniWidgetState);
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('miniwidget:cmd', 'sync');
+      }
+    });
+    miniWidgetWindow.on('closed', () => {
+      miniWidgetWindow = null;
+    });
+    return true;
+  });
+  ipcMain.handle('miniwidget:close', () => {
+    if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) {
+      miniWidgetWindow.close();
+    }
+    miniWidgetWindow = null;
+  });
+  ipcMain.on('miniwidget:state', (_, state: any) => {
+    lastMiniWidgetState = state;
+    if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) {
+      miniWidgetWindow.webContents.send('miniwidget:state', state);
+    }
+  });
+  ipcMain.on('miniwidget:cmd', (_, cmd: string) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('miniwidget:cmd', cmd);
+    }
+  });
+  ipcMain.on('settings:setAutoCacheOnExit', (_, enabled: boolean) => {
+    autoCacheOnExit = Boolean(enabled);
+  });
+  ipcMain.handle('home:recommendations', () => waveService.getHomeRecommendations());
+  ipcMain.handle('lyrics:get', (_, title: string, artist: string, duration: number) =>
+    lyricsService.getLyrics(title, artist, duration)
+  );
+  ipcMain.handle('spotify:importUrl', async (_, url: string, accountId?: string) => {
+    const res = await spotifyImport.importFromSpotifyUrl(
+      url,
+      (ev) => {
+        mainWindow?.webContents.send('spotify:importProgress', ev);
+      },
+      accountId || getActiveAccountId()
+    );
+    mainWindow?.webContents.send('library:updated');
+    return res;
+  });
+  ipcMain.handle('spotify:importText', async (_, playlistName: string, rawList: string, accountId?: string) => {
+    const res = await spotifyImport.importFromTextList(
+      playlistName,
+      rawList,
+      (ev) => {
+        mainWindow?.webContents.send('spotify:importProgress', ev);
+      },
+      accountId || getActiveAccountId()
+    );
+    mainWindow?.webContents.send('library:updated');
+    return res;
+  });
+
+  // ==================== AUTH & PROFILE ====================
+  ipcMain.handle('auth:getUser', () => authService.getCurrentUser());
+  ipcMain.handle('auth:registerEmail', (_, email: string, password: string, displayName?: string) => {
+    const u = authService.registerWithEmail(email, password, displayName);
+    syncAccountStats();
+    return u;
+  });
+  ipcMain.handle('auth:loginEmail', (_, email: string, password: string) => {
+    const u = authService.loginWithEmail(email, password);
+    syncAccountStats();
+    return u;
+  });
+  ipcMain.handle('auth:sendCode', (_, email: string) => authService.sendEmailCode(email));
+  ipcMain.handle('auth:verifyCode', (_, email: string, code: string, displayName?: string) => {
+    const u = authService.verifyEmailCode(email, code, displayName);
+    syncAccountStats();
+    return u;
+  });
+  ipcMain.handle('auth:googleSignIn', async (_, mode: 'login' | 'register' = 'login') => {
+    const u = await authService.signInWithGoogle(mode);
+    syncAccountStats();
+    return u;
+  });
+  ipcMain.handle('auth:getGoogleConfig', () => authService.getGoogleConfig());
+  ipcMain.handle('auth:saveGoogleConfig', (_, clientId: string, clientSecret: string) =>
+    authService.saveGoogleConfig(clientId, clientSecret)
+  );
+  ipcMain.handle(
+    'auth:updateProfile',
+    (
+      _,
+      payload: {
+        displayName?: string;
+        username?: string;
+        bio?: string;
+        statusText?: string;
+        badge?: string;
+        accentColor?: string;
+        avatarUrl?: string | null;
+        bannerUrl?: string | null;
+        backgroundUrl?: string | null;
+        avatarFilePath?: string | null;
+        bannerFilePath?: string | null;
+        backgroundFilePath?: string | null;
+      }
+    ) => {
+      const patch: any = {};
+      if (payload.displayName !== undefined) patch.displayName = payload.displayName;
+      if (payload.username !== undefined) patch.username = payload.username;
+      if (payload.bio !== undefined) patch.bio = payload.bio;
+      if (payload.statusText !== undefined) patch.statusText = payload.statusText;
+      if (payload.badge !== undefined) patch.badge = payload.badge;
+      if (payload.accentColor !== undefined) patch.accentColor = payload.accentColor;
+      if (payload.avatarUrl !== undefined) patch.avatarUrl = payload.avatarUrl;
+      if (payload.bannerUrl !== undefined) patch.bannerUrl = payload.bannerUrl;
+      if (payload.backgroundUrl !== undefined) patch.backgroundUrl = payload.backgroundUrl;
+      if (payload.avatarFilePath && fs.existsSync(payload.avatarFilePath)) {
+        patch.avatarUrl = library.saveCustomCover('user_avatar', payload.avatarFilePath);
+      }
+      if (payload.bannerFilePath && fs.existsSync(payload.bannerFilePath)) {
+        patch.bannerUrl = library.saveCustomCover('user_banner', payload.bannerFilePath);
+      }
+      if (payload.backgroundFilePath && fs.existsSync(payload.backgroundFilePath)) {
+        patch.backgroundUrl = library.saveCustomCover('user_bg', payload.backgroundFilePath);
+      }
+      return authService.updateProfile(patch);
+    }
+  );
+  ipcMain.handle('auth:logout', () => authService.logout());
+
+  // ==================== DISCORD RICH PRESENCE ====================
+  ipcMain.handle('discord:status', () => discordRpc.getStatus());
+  ipcMain.handle('discord:setConfig', (_, enabled: boolean, clientId?: string) =>
+    discordRpc.setConfig(enabled, clientId)
+  );
+  ipcMain.on('discord:update', (_, payload: DiscordPresencePayload) => {
+    discordRpc.updateActivity(payload);
+  });
+
+  ipcMain.handle(
+    'track:updateTags',
+    (_, trackId: string, payload: { title: string; artist: string; album: string; coverFilePath?: string | null }) => {
+      let coverUrl: string | null = null;
+      if (payload.coverFilePath && fs.existsSync(payload.coverFilePath)) {
+        coverUrl = library.saveCustomCover(trackId, payload.coverFilePath);
+      }
+      const updated = db.updateTrackMetadata(trackId, {
+        title: payload.title,
+        artist: payload.artist,
+        album: payload.album,
+        coverUrl
+      });
+      mainWindow?.webContents.send('library:updated');
+      return updated;
+    }
+  );
+
+  ipcMain.handle('playlist:list', (_, accountId?: string) => db.getPlaylists(accountId || 'guest'));
+  ipcMain.handle(
+    'playlist:create',
+    (_, name: string, description: string, coverFilePath?: string | null, accountId?: string) => {
+      const id = `pl_${crypto.randomBytes(6).toString('hex')}`;
+      const coverUrl =
+        coverFilePath && /^https?:\/\//i.test(coverFilePath)
+          ? coverFilePath
+          : coverFilePath && fs.existsSync(coverFilePath)
+            ? library.saveCustomCover(id, coverFilePath)
+            : null;
+      return db.createPlaylist(id, name, description, coverUrl, accountId || 'guest');
+    }
+  );
+  ipcMain.handle('playlist:update', (_, id: string, name: string, description: string, coverFilePath?: string | null) => {
+    const coverUrl =
+      coverFilePath && /^https?:\/\//i.test(coverFilePath)
+        ? coverFilePath
+        : coverFilePath && fs.existsSync(coverFilePath)
+          ? library.saveCustomCover(id, coverFilePath)
+          : null;
+    db.updatePlaylist(id, name, description, coverUrl);
+  });
+  ipcMain.handle('playlist:delete', (_, id: string) => db.deletePlaylist(id));
+  ipcMain.handle('playlist:clearGuest', () => db.clearGuestPlaylists());
+  ipcMain.handle('playlist:replaceAccount', (_, accountId: string, cloudPlaylists: any[]) => {
+    db.replaceAccountPlaylists(accountId, cloudPlaylists);
+  });
+  ipcMain.handle('playlist:claimLegacy', (_, accountId: string) => db.claimLegacyPlaylists(accountId));
+  ipcMain.handle('cloud:replaceLikes', (_, tracks: DbTrack[]) => {
+    db.replaceLikedTracks(tracks || []);
+  });
+  ipcMain.handle('cloud:getHistory', (_, limit?: number) => db.getHistoryWithTimestamps(limit || 150));
+  ipcMain.handle('cloud:replaceHistory', (_, entries: Array<{ track: DbTrack; playedAt: number }>) => {
+    db.replaceHistory(entries || []);
+  });
+  ipcMain.handle('cloud:getDislikes', () => db.getAllDislikes());
+  ipcMain.handle('cloud:replaceDislikes', (_, items: any[]) => {
+    db.replaceDislikes(items || []);
+  });
+  ipcMain.handle('cloud:clearLocalAccountState', () => {
+    db.clearAccountLocalState();
+  });
+  ipcMain.handle('playlist:tracks', (_, playlistId: string) => db.getPlaylistTracks(playlistId));
+  ipcMain.handle('playlist:addTrack', (_, playlistId: string, track: DbTrack) => {
+    db.upsertTrack(track);
+    db.addTrackToPlaylist(playlistId, track.id);
+  });
+  ipcMain.handle('playlist:removeTrack', (_, playlistId: string, trackId: string) =>
+    db.removeTrackFromPlaylist(playlistId, trackId)
+  );
+  ipcMain.handle('playlist:reorder', (_, playlistId: string, orderedTrackIds: string[]) =>
+    db.reorderPlaylistTracks(playlistId, orderedTrackIds)
+  );
+
+  ipcMain.handle('eq:list', () => db.getEqPresets());
+  ipcMain.handle('eq:save', (_, name: string, bands: number[]) => {
+    const id = `eq_${crypto.randomBytes(4).toString('hex')}`;
+    return db.saveEqPreset(id, name, bands);
+  });
+  ipcMain.handle('eq:delete', (_, id: string) => db.deleteEqPreset(id));
+
+  ipcMain.handle('updater:info', () => getAppVersionInfo());
+  ipcMain.handle('updater:check', () => checkForAppUpdates());
+  ipcMain.handle('updater:install', async (_, downloadUrl: string) => {
+    await downloadAndInstallUpdate(
+      downloadUrl,
+      (ev) => mainWindow?.webContents.send('updater:progress', ev),
+      () => {
+        isQuitting = true;
+      }
+    );
+  });
+
+  ipcMain.on('notify:track', (_, title: string, artist: string) => {
+    if (Notification.isSupported() && mainWindow && !mainWindow.isFocused()) {
+      new Notification({ title, body: artist, silent: true }).show();
+    }
+  });
+}
+
+app.whenReady().then(async () => {
+  const silentIdx = process.argv.indexOf('--silent-update');
+  if (silentIdx !== -1 && process.argv[silentIdx + 1]) {
+    await runSilentUpdate(process.argv[silentIdx + 1]);
+    isQuitting = true;
+    app.quit();
+    return;
+  }
+
+  if (isInstallerMode) {
+    registerInstallerHandlers();
+    createInstallerWindow();
+    return;
+  }
+
+  const userDataDir = app.getPath('userData');
+  db = new NorziDatabase(userDataDir);
+  audioServer = new LocalAudioServer();
+
+  // Initialize DB and local audio server in parallel for fastest possible startup
+  await Promise.all([db.init(), audioServer.start()]);
+
+  ytdlp = new YtDlpService(userDataDir);
+  soundcloud = new SoundCloudService();
+  audioServer.setOnStreamInvalidated((sourceUrl) => {
+    soundcloud.invalidateStream(sourceUrl);
+    ytdlp.invalidateStream(sourceUrl);
+  });
+  waveService = new WaveService(db, soundcloud, ytdlp);
+  authService = new AuthService(userDataDir);
+  discordRpc = new DiscordRpcService(userDataDir);
+  lyricsService = new LyricsService();
+  spotifyImport = new SpotifyImportService(db, soundcloud, ytdlp);
+  library = new LibraryService(db, audioServer, userDataDir, () => {
+    mainWindow?.webContents.send('library:updated');
+  });
+
+  registerIpcHandlers();
+  createWindow();
+
+  // Defer non-critical background services until after the window is created and painting
+  setImmediate(() => {
+    setupTray();
+    soundcloud.warmup();
+    discordRpc.connect().catch(() => {});
+    library.initWatchers().catch(() => {});
+  });
+});
+
+app.on('will-quit', () => {
+  if (autoCacheOnExit) {
+    try {
+      db?.clearSearchCache();
+    } catch {
+      // ignore
+    }
+  }
+  if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) {
+    miniWidgetWindow.close();
+    miniWidgetWindow = null;
+  }
+  globalShortcut.unregisterAll();
+  discordRpc?.disconnect();
+  library?.dispose();
+  audioServer?.stop();
+});
+
+app.on('activate', () => {
+  if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  else mainWindow?.show();
+});
