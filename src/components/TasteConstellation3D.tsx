@@ -135,9 +135,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const [hoveredIdx, setHoveredIdx] = useState<number>(-1);
   const [selectedIdx, setSelectedIdx] = useState<number>(-1);
-  const [panelHovered, setPanelHovered] = useState(false);
+  const [cursorOnStar, setCursorOnStar] = useState(false);
 
   const [resolvedAvatars, setResolvedAvatars] = useState<Record<string, string | null>>({});
   const [catalogMap, setCatalogMap] = useState<Record<string, ArtistCatalogEntry>>({});
@@ -149,13 +148,12 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   const accentRef = useRef(accentColor);
   accentRef.current = accentColor;
 
-  const activeIdx = selectedIdx >= 0 ? selectedIdx : hoveredIdx;
+  // Panel & left-shift ONLY activate when an artist is selected (via 3s hover hold or click)
+  const activeIdx = selectedIdx;
   const activeIdxRef = useRef(activeIdx);
   const selectedIdxRef = useRef(selectedIdx);
-  const panelHoveredRef = useRef(panelHovered);
   activeIdxRef.current = activeIdx;
   selectedIdxRef.current = selectedIdx;
-  panelHoveredRef.current = panelHovered;
 
   // Camera state (kept in refs for 60fps zero-rerender loop)
   const rotRef = useRef({ rx: 0.22, ry: 0.4, vx: 0, vy: 0 });
@@ -165,7 +163,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, lastX: 0, lastY: 0 });
   const pointerRef = useRef<{ x: number; y: number; inside: boolean }>({ x: -999, y: -999, inside: false });
   const hoveredIdxRef = useRef<number>(-1);
-  const hoverLeaveTimerRef = useRef<number | null>(null);
+  const hoverHoldRef = useRef<{ idx: number; startedAt: number }>({ idx: -1, startedAt: 0 });
+  const panelHoveredRef = useRef(false);
 
   // Load cloud + local artist exploration state and full listening history for accurate unlocked status
   useEffect(() => {
@@ -770,7 +769,10 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             rot.rx += rot.vx;
             rot.vx *= 0.92;
             rot.vy *= 0.92;
-            rot.ry += 0.002;
+            // Pause auto-rotation while hovering a star so it stays completely steady during the 3s hold
+            if (hoveredIdxRef.current < 0) {
+              rot.ry += 0.002;
+            }
             rot.rx = Math.max(-1.15, Math.min(1.15, rot.rx));
           }
         }
@@ -845,22 +847,30 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         }
 
         if (hitIdx !== hoveredIdxRef.current) {
+          const prevHit = hoveredIdxRef.current;
           hoveredIdxRef.current = hitIdx;
-          if (hitIdx >= 0) {
-            if (hoverLeaveTimerRef.current) {
-              window.clearTimeout(hoverLeaveTimerRef.current);
-              hoverLeaveTimerRef.current = null;
-            }
-            setHoveredIdx(hitIdx);
-          } else if (selectedIdxRef.current < 0) {
-            // Brief grace period so the user can move cursor from the star over to the right panel smoothly
-            if (hoverLeaveTimerRef.current) window.clearTimeout(hoverLeaveTimerRef.current);
-            hoverLeaveTimerRef.current = window.setTimeout(() => {
-              if (!panelHoveredRef.current && hoveredIdxRef.current === -1 && selectedIdxRef.current < 0) {
-                setHoveredIdx(-1);
-              }
-            }, 340);
+          if ((prevHit >= 0) !== (hitIdx >= 0)) {
+            setCursorOnStar(hitIdx >= 0);
           }
+        }
+
+        // 3-second hold timer on an artist star before opening (only when no artist is already open)
+        const HOLD_DURATION_MS = 3000;
+        let holdProgress = 0;
+        let holdTargetIdx = -1;
+        if (selectedIdxRef.current < 0 && hitIdx >= 0 && !dragRef.current.active) {
+          const now = performance.now();
+          if (hoverHoldRef.current.idx !== hitIdx) {
+            hoverHoldRef.current = { idx: hitIdx, startedAt: now };
+          }
+          holdTargetIdx = hitIdx;
+          holdProgress = Math.min(1, (now - hoverHoldRef.current.startedAt) / HOLD_DURATION_MS);
+          if (holdProgress >= 1) {
+            hoverHoldRef.current = { idx: -1, startedAt: 0 };
+            setSelectedIdx(hitIdx);
+          }
+        } else {
+          hoverHoldRef.current = { idx: -1, startedAt: 0 };
         }
 
         const highlightIdx = focusedIdx;
@@ -967,11 +977,23 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             ? '#ffffff'
             : isCompleted
               ? '#ffffff'
-              : node.index === 0
-                ? hexOrRgbToRgba(accent, 0.9)
-                : 'rgba(255, 255, 255, 0.42)';
-          ctx.lineWidth = isFocused ? 2.5 : node.index === 0 ? 1.9 : 1.15;
+              : node.index === holdTargetIdx
+                ? 'rgba(255, 255, 255, 0.85)'
+                : node.index === 0
+                  ? hexOrRgbToRgba(accent, 0.9)
+                  : 'rgba(255, 255, 255, 0.42)';
+          ctx.lineWidth = isFocused ? 2.5 : node.index === holdTargetIdx ? 2 : node.index === 0 ? 1.9 : 1.15;
           ctx.stroke();
+
+          // Smooth 3-second hold progress ring around hovered star
+          if (node.index === holdTargetIdx && holdProgress > 0.01) {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * holdProgress);
+            ctx.strokeStyle = accent;
+            ctx.lineWidth = 2.6;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+          }
 
           // Artist Name Label
           if (scale > 0.84 || isFocused || node.index <= 4) {
@@ -999,7 +1021,6 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
-      if (hoverLeaveTimerRef.current) window.clearTimeout(hoverLeaveTimerRef.current);
     };
   }, []);
 
@@ -1010,12 +1031,6 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   return (
     <section
       ref={sectionRef}
-      onMouseLeave={() => {
-        if (selectedIdx < 0) {
-          setPanelHovered(false);
-          setHoveredIdx(-1);
-        }
-      }}
       style={{
         borderColor: hexOrRgbToRgba(accentColor, 0.24),
         boxShadow: `0 22px 60px rgba(0,0,0,0.45), 0 0 36px ${hexOrRgbToRgba(accentColor, 0.14)}`
@@ -1084,27 +1099,21 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
           } catch {}
           if (wasClick) {
             if (hoveredIdxRef.current >= 0) {
+              hoverHoldRef.current = { idx: -1, startedAt: 0 };
               setSelectedIdx((prev) => (prev === hoveredIdxRef.current ? -1 : hoveredIdxRef.current));
             } else if (selectedIdxRef.current >= 0) {
               setSelectedIdx(-1);
-              setHoveredIdx(-1);
             }
           }
         }}
         onPointerLeave={() => {
           pointerRef.current.inside = false;
           hoveredIdxRef.current = -1;
-          if (selectedIdxRef.current < 0 && !panelHoveredRef.current) {
-            if (hoverLeaveTimerRef.current) window.clearTimeout(hoverLeaveTimerRef.current);
-            hoverLeaveTimerRef.current = window.setTimeout(() => {
-              if (!panelHoveredRef.current && hoveredIdxRef.current === -1 && selectedIdxRef.current < 0) {
-                setHoveredIdx(-1);
-              }
-            }, 260);
-          }
+          hoverHoldRef.current = { idx: -1, startedAt: 0 };
+          setCursorOnStar(false);
         }}
         className={`relative z-10 w-full h-[430px] sm:h-[470px] select-none ${
-          hoveredIdx >= 0 ? 'cursor-pointer' : dragRef.current.active ? 'cursor-grabbing' : 'cursor-grab'
+          cursorOnStar ? 'cursor-pointer' : dragRef.current.active ? 'cursor-grabbing' : 'cursor-grab'
         }`}
       >
         <canvas ref={canvasRef} className="w-full h-full block" />
@@ -1116,17 +1125,10 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
               key={activeArtistData.node.artistKey}
               data-artist-panel="true"
               onMouseEnter={() => {
-                if (hoverLeaveTimerRef.current) {
-                  window.clearTimeout(hoverLeaveTimerRef.current);
-                  hoverLeaveTimerRef.current = null;
-                }
-                setPanelHovered(true);
+                panelHoveredRef.current = true;
               }}
               onMouseLeave={() => {
-                setPanelHovered(false);
-                if (selectedIdx < 0) {
-                  setHoveredIdx(-1);
-                }
+                panelHoveredRef.current = false;
               }}
               initial={{ opacity: 0, x: 34, scale: 0.97 }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
@@ -1152,6 +1154,10 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div
                       style={{
+                        width: 48,
+                        height: 48,
+                        minWidth: 48,
+                        minHeight: 48,
                         borderColor: activeArtistData.isCompleted
                           ? accentColor
                           : 'rgba(255,255,255,0.18)',
@@ -1159,13 +1165,13 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
                           ? `0 0 20px ${hexOrRgbToRgba(accentColor, 0.45)}`
                           : undefined
                       }}
-                      className="w-13 h-13 rounded-full overflow-hidden bg-zinc-900 border-2 shrink-0"
+                      className="w-12 h-12 rounded-full overflow-hidden bg-zinc-900 border-2 shrink-0"
                     >
                       {activeArtistData.avatar ? (
                         <img
                           src={activeArtistData.avatar}
                           alt={activeArtistData.node.artist}
-                          className="w-full h-full object-cover"
+                          className="w-full h-full object-cover block"
                         />
                       ) : (
                         <div className="w-full h-full flex items-center justify-center text-zinc-500">
@@ -1194,20 +1200,17 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
                     >
                       <ArrowUpRight className="w-3.5 h-3.5" />
                     </button>
-                    {selectedIdx >= 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedIdx(-1);
-                          setHoveredIdx(-1);
-                          setPanelHovered(false);
-                        }}
-                        title="Закрыть"
-                        className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedIdx(-1);
+                        panelHoveredRef.current = false;
+                      }}
+                      title="Закрыть"
+                      className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
 
