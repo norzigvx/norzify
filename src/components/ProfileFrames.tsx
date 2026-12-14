@@ -426,27 +426,66 @@ const AVATAR_PNG_MAP: Partial<
   'blue-hellfire-ring': { src: avBlueHellfireRing, scaleClass: '-inset-[24%] w-[148%] h-[148%]', animClass: 'nf-anim-eclipse', particles: 'stars' }
 };
 
+export interface ProfilePanelTheme {
+  mode: 'default' | 'solid' | 'gradient';
+  c1: string;
+  c2: string;
+  bloom: boolean;
+}
+
+export const DEFAULT_PROFILE_PANEL_THEME: ProfilePanelTheme = {
+  mode: 'default',
+  c1: '#121218',
+  c2: '#1f1633',
+  bloom: true
+};
+
+export function getProfilePanelStyle(theme?: ProfilePanelTheme | null): React.CSSProperties {
+  if (!theme || theme.mode === 'default') return {};
+  if (theme.mode === 'solid') {
+    return { background: theme.c1 };
+  }
+  return {
+    background: `linear-gradient(135deg, ${theme.c1} 0%, ${theme.c2} 100%)`
+  };
+}
+
 export function encodeProfileFrames(
   avatarFrame: AvatarFrameId,
   cardFrame: CardFrameId,
-  nickGradient: NickGradientId = 'none'
+  nickGradient: NickGradientId = 'none',
+  panelTheme?: ProfilePanelTheme
 ): string {
-  if (avatarFrame === 'none' && cardFrame === 'none' && nickGradient === 'none') return '';
-  return nickGradient === 'none'
-    ? `frames:${avatarFrame}|${cardFrame}`
-    : `frames:${avatarFrame}|${cardFrame}|${nickGradient}`;
+  const pt = panelTheme || DEFAULT_PROFILE_PANEL_THEME;
+  const hasCustomPanel = pt.mode !== 'default' || pt.bloom === false;
+  if (avatarFrame === 'none' && cardFrame === 'none' && nickGradient === 'none' && !hasCustomPanel) {
+    return '';
+  }
+  const base = `frames:${avatarFrame}|${cardFrame}|${nickGradient}`;
+  if (!hasCustomPanel) {
+    return nickGradient === 'none' ? `frames:${avatarFrame}|${cardFrame}` : base;
+  }
+  const c1 = /^#[0-9a-f]{6}$/i.test(pt.c1) ? pt.c1 : DEFAULT_PROFILE_PANEL_THEME.c1;
+  const c2 = /^#[0-9a-f]{6}$/i.test(pt.c2) ? pt.c2 : DEFAULT_PROFILE_PANEL_THEME.c2;
+  return `${base}|p:${pt.mode},${c1},${c2},${pt.bloom ? 1 : 0}`;
 }
 
 export function decodeProfileFrames(badge?: string | null): {
   avatarFrame: AvatarFrameId;
   cardFrame: CardFrameId;
   nickGradient: NickGradientId;
+  panelTheme: ProfilePanelTheme;
 } {
   if (!badge || !badge.startsWith('frames:')) {
-    return { avatarFrame: 'none', cardFrame: 'none', nickGradient: 'none' };
+    return {
+      avatarFrame: 'none',
+      cardFrame: 'none',
+      nickGradient: 'none',
+      panelTheme: { ...DEFAULT_PROFILE_PANEL_THEME }
+    };
   }
   const raw = badge.slice('frames:'.length);
-  const [af, cf, ng] = raw.split('|');
+  const [af, cf, ng, ptRaw] = raw.split('|');
   const validAf =
     isCustomGradientFrame(af) || AVATAR_FRAMES.some((f) => f.id === af)
       ? (af as AvatarFrameId)
@@ -456,7 +495,18 @@ export function decodeProfileFrames(badge?: string | null): {
       ? (cf as CardFrameId)
       : 'none';
   const validNg = isValidNickGradient(ng) ? (ng as NickGradientId) : 'none';
-  return { avatarFrame: validAf, cardFrame: validCf, nickGradient: validNg };
+
+  let panelTheme: ProfilePanelTheme = { ...DEFAULT_PROFILE_PANEL_THEME };
+  if (ptRaw && ptRaw.startsWith('p:')) {
+    const parts = ptRaw.slice(2).split(',');
+    const mode = parts[0] === 'solid' || parts[0] === 'gradient' ? parts[0] : 'default';
+    const c1 = /^#[0-9a-f]{6}$/i.test(parts[1] || '') ? parts[1] : DEFAULT_PROFILE_PANEL_THEME.c1;
+    const c2 = /^#[0-9a-f]{6}$/i.test(parts[2] || '') ? parts[2] : DEFAULT_PROFILE_PANEL_THEME.c2;
+    const bloom = parts[3] === '0' ? false : true;
+    panelTheme = { mode, c1, c2, bloom };
+  }
+
+  return { avatarFrame: validAf, cardFrame: validCf, nickGradient: validNg, panelTheme };
 }
 
 /**

@@ -49,7 +49,13 @@ import {
   sendRoomInvite,
   supabase
 } from '../../services/cloudService';
-import { AvatarFrameOverlay, decodeProfileFrames } from '../ProfileFrames';
+import {
+  AvatarFrameOverlay,
+  ProfileCardFrameOverlay,
+  decodeProfileFrames,
+  getProfilePanelStyle
+} from '../ProfileFrames';
+import { getNickGradientStyle } from '../NickGradients';
 import { ConfirmModal } from '../Modals/ConfirmModal';
 import { TiltCard3D } from '../TiltCard3D';
 
@@ -845,36 +851,46 @@ export const FriendsView: React.FC = () => {
                   </p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2">
                   {accepted.map((item) => {
                     const fr = item.friend;
                     const online = isRecentlyOnline(fr.last_seen);
                     const liveTrack = online && fr.is_playing && fr.current_track ? fr.current_track : null;
-                    const { avatarFrame } = decodeProfileFrames(fr.badge);
+                    const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(fr.badge);
                     const friendAccent = (fr.accent_color || '#ffffff').trim();
+                    const panelBgStyle = getProfilePanelStyle(panelTheme);
+                    const allowBloom = panelTheme.bloom !== false;
 
                     return (
                       <TiltCard3D
                         key={item.id}
-                        maxTilt={9}
-                        glowColor={`${friendAccent}3D`}
+                        maxTilt={8}
+                        glowColor={allowBloom ? `${friendAccent}3D` : 'transparent'}
                         borderGlowColor={`${friendAccent}E8`}
                         onClick={() => openFriendProfile(fr.id)}
                         style={{
+                          ...panelBgStyle,
                           borderColor: `${friendAccent}30`,
-                          boxShadow: `0 12px 32px rgba(0,0,0,0.28), 0 0 26px ${friendAccent}14`
+                          boxShadow: allowBloom
+                            ? `0 12px 32px rgba(0,0,0,0.28), 0 0 26px ${friendAccent}14`
+                            : '0 10px 26px rgba(0,0,0,0.35)'
                         }}
-                        className="group rounded-2xl mono-surface border hover:bg-white/[0.06] p-4 cursor-pointer flex flex-col gap-3 overflow-hidden"
+                        className="group relative rounded-2xl mono-surface border hover:bg-white/[0.06] p-4 cursor-pointer flex flex-col gap-3 overflow-visible"
                       >
-                        {/* Friend's Profile Color Bloom */}
-                        <div
-                          style={{
-                            background: `radial-gradient(circle at 90% 12%, ${friendAccent}34 0%, transparent 62%)`
-                          }}
-                          className="pointer-events-none absolute inset-0"
-                        />
+                        <ProfileCardFrameOverlay frameId={cardFrame} compact />
+                        {/* Friend's Profile Color Bloom (clipped cleanly to card radius) */}
+                        {allowBloom && (
+                          <div className="pointer-events-none absolute inset-0 rounded-[inherit] overflow-hidden">
+                            <div
+                              style={{
+                                background: `radial-gradient(circle at 90% 12%, ${friendAccent}34 0%, transparent 62%)`
+                              }}
+                              className="absolute inset-0"
+                            />
+                          </div>
+                        )}
                         <div className="relative z-10 flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="flex items-center gap-4 min-w-0">
                             <div className="relative w-12 h-12 shrink-0">
                               <div className="w-12 h-12 rounded-full overflow-hidden bg-white/10 border border-white/15 flex items-center justify-center">
                                 {fr.avatar_url ? (
@@ -885,13 +901,18 @@ export const FriendsView: React.FC = () => {
                               </div>
                               <AvatarFrameOverlay frameId={avatarFrame} />
                               <span
-                                className={`absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full border-2 border-[#0a0a0e] ${
+                                className={`absolute -bottom-0.5 -right-0.5 z-30 w-3.5 h-3.5 rounded-full border-2 border-[#0a0a0e] ${
                                   online ? 'bg-emerald-400' : 'bg-zinc-600'
                                 }`}
                               />
                             </div>
                             <div className="min-w-0">
-                              <div className="text-sm font-bold text-white truncate">{fr.display_name}</div>
+                              <div
+                                style={getNickGradientStyle(nickGradient)}
+                                className="text-sm font-bold text-white truncate"
+                              >
+                                {fr.display_name}
+                              </div>
                               <div className="text-[11px] text-zinc-400 truncate">
                                 @{fr.username} · {online ? (liveTrack ? 'Слушает сейчас' : 'В сети · На паузе') : 'Не в сети'}
                               </div>

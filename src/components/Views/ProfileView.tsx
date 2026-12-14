@@ -320,7 +320,14 @@ export const ProfileView: React.FC = () => {
   const bgBlur = Math.max(0, Math.min(32, settings.profileBgBlur ?? 6));
   const topArtist = stats.topArtists?.[0] || null;
   const uniqueArtistsCount = stats.topArtists?.length || 0;
-  const { avatarFrame, cardFrame, nickGradient } = decodeProfileFrames(user.badge);
+  const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(user.badge);
+  const customSurfaceBg =
+    panelTheme.mode === 'solid'
+      ? panelTheme.c1
+      : panelTheme.mode === 'gradient'
+        ? `linear-gradient(135deg, ${panelTheme.c1} 0%, ${panelTheme.c2} 100%)`
+        : 'rgba(16, 16, 20, 0.78)';
+  const showProfileBloom = panelTheme.bloom !== false;
 
   const copyId = () => {
     const tag = formatNorziTag(user.numericId);
@@ -336,12 +343,13 @@ export const ProfileView: React.FC = () => {
   return (
     <div
       data-theme="oled"
+      data-profile-bloom={showProfileBloom ? 'on' : 'off'}
       className="relative h-full overflow-y-auto text-white"
       style={
         {
           backgroundColor: '#000000',
           '--bg-base': '#000000',
-          '--surface-bg': 'rgba(16, 16, 20, 0.78)',
+          '--surface-bg': customSurfaceBg,
           '--surface-border': 'rgba(255, 255, 255, 0.10)',
           '--bloom-a': 'transparent',
           '--bloom-b': 'transparent'
@@ -375,17 +383,19 @@ export const ProfileView: React.FC = () => {
         </div>
       )}
 
-      {/* Ambient Profile Accent Glow (strictly user's profile color!) */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-        <div
-          style={{ backgroundColor: accentColor }}
-          className="absolute -top-28 left-1/4 w-[520px] h-[300px] rounded-full blur-[165px] opacity-[0.24] transition-colors duration-500"
-        />
-        <div
-          style={{ backgroundColor: accentColor }}
-          className="absolute bottom-[-80px] right-1/5 w-[400px] h-[260px] rounded-full blur-[165px] opacity-[0.16] transition-colors duration-500"
-        />
-      </div>
+      {/* Ambient Profile Accent Glow (strictly user's profile color, toggleable in cloud!) */}
+      {showProfileBloom && (
+        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+          <div
+            style={{ backgroundColor: accentColor }}
+            className="absolute -top-28 left-1/4 w-[520px] h-[300px] rounded-full blur-[165px] opacity-[0.24] transition-colors duration-500"
+          />
+          <div
+            style={{ backgroundColor: accentColor }}
+            className="absolute bottom-[-80px] right-1/5 w-[400px] h-[260px] rounded-full blur-[165px] opacity-[0.16] transition-colors duration-500"
+          />
+        </div>
+      )}
 
       {/* Main Content Container */}
       <div className="relative z-10 max-w-[1440px] mx-auto px-6 sm:px-8 py-6 pb-14 space-y-5">

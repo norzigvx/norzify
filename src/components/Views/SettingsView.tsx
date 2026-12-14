@@ -40,7 +40,10 @@ import {
   encodeProfileFrames,
   isCustomGradientFrame,
   parseCustomGradientFrame,
-  buildCustomGradientFrame
+  buildCustomGradientFrame,
+  ProfilePanelTheme,
+  DEFAULT_PROFILE_PANEL_THEME,
+  getProfilePanelStyle
 } from '../ProfileFrames';
 import {
   NICK_GRADIENTS,
@@ -316,6 +319,9 @@ export const SettingsView: React.FC = () => {
   const [customFrameC2, setCustomFrameC2] = useState('#818cf8');
   const [customFrameAnim, setCustomFrameAnim] = useState(true);
   const [customFrameBloom, setCustomFrameBloom] = useState<number>(2);
+  const [profPanelTheme, setProfPanelTheme] = useState<ProfilePanelTheme>({ ...DEFAULT_PROFILE_PANEL_THEME });
+  const [profAutoStatus, setProfAutoStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
+  const lastSavedSigRef = React.useRef<string>('');
   const [tasteShelf, setTasteShelf] = useState<TasteShelf>({ tracks: [], albums: [], artists: [] });
   const [shelfTab, setShelfTab] = useState<'tracks' | 'albums' | 'artists'>('tracks');
   const [shelfQuery, setShelfQuery] = useState('');
@@ -381,6 +387,7 @@ export const SettingsView: React.FC = () => {
       setProfAvatarFrame(frames.avatarFrame);
       setProfCardFrame(frames.cardFrame);
       setProfNickGradient(frames.nickGradient);
+      setProfPanelTheme(frames.panelTheme);
       const parsedCustom = parseCustomNickGradient(frames.nickGradient);
       if (parsedCustom) {
         setCustomGradC1(parsedCustom.c1);
@@ -388,9 +395,18 @@ export const SettingsView: React.FC = () => {
         setCustomGradAnim(parsedCustom.animated);
       }
       getCloudTasteShelf(user.id).then(setTasteShelf).catch(() => {});
-      setProfAccent(user.accentColor || '#FFFFFF');
+      const acc = user.accentColor || '#FFFFFF';
+      setProfAccent(acc);
+      lastSavedSigRef.current = JSON.stringify({
+        displayName: (user.displayName || '').trim(),
+        username: (user.username || '').trim().replace(/^@/, ''),
+        statusText: (user.statusText || '').trim(),
+        bio: (user.bio || '').trim(),
+        badge: encodeProfileFrames(frames.avatarFrame, frames.cardFrame, frames.nickGradient, frames.panelTheme),
+        accentColor: acc
+      });
     }
-  }, [user]);
+  }, [user?.id]);
 
   // Interactive keybind recorder
   useEffect(() => {
@@ -413,39 +429,71 @@ export const SettingsView: React.FC = () => {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [recordingAction]);
 
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!window.norzi || profSaving) return;
+  const saveProfilePatch = async (silent = false) => {
+    if (!window.norzi || !user) return;
+    const patch = {
+      displayName: profName.trim(),
+      username: profUsername.trim().replace(/^@/, ''),
+      statusText: profStatus.trim(),
+      bio: profBio.trim(),
+      badge: encodeProfileFrames(profAvatarFrame, profCardFrame, profNickGradient, profPanelTheme),
+      accentColor: profAccent
+    };
+    const sig = JSON.stringify(patch);
+    if (silent && sig === lastSavedSigRef.current) return;
+    lastSavedSigRef.current = sig;
     setProfSaving(true);
+    setProfAutoStatus('saving');
     try {
-      const patch = {
-        displayName: profName.trim(),
-        username: profUsername.trim().replace(/^@/, ''),
-        statusText: profStatus.trim(),
-        bio: profBio.trim(),
-        badge: encodeProfileFrames(profAvatarFrame, profCardFrame, profNickGradient),
-        accentColor: profAccent
-      };
       const inCloud = await hasCloudSession();
       if (inCloud) {
         const cloudUpdated = await updateCloudProfile(patch);
         await window.norzi.authUpdateProfile(patch).catch(() => null);
         if (cloudUpdated) setUser(cloudUpdated);
-        setToast('Профиль сохранён в облаке');
+        if (!silent) setToast('Профиль сохранён в облаке');
       } else {
         const updated = await window.norzi.authUpdateProfile(patch);
         setUser(updated);
-        setToast('Профиль обновлён');
+        if (!silent) setToast('Профиль обновлён');
       }
+      setProfAutoStatus('saved');
     } catch (err: any) {
-      const msg = String(err?.message || 'Ошибка сохранения профиля').replace(
-        /^Error invoking remote method '[^']+':\s*(Error:\s*)?/i,
-        ''
-      );
-      setToast(msg);
+      if (!silent) {
+        const msg = String(err?.message || 'Ошибка сохранения профиля').replace(
+          /^Error invoking remote method '[^']+':\s*(Error:\s*)?/i,
+          ''
+        );
+        setToast(msg);
+      }
+      setProfAutoStatus('idle');
     } finally {
       setProfSaving(false);
     }
+  };
+
+  // Instant Cloud Auto-Save whenever ANY profile setting changes (no need to click Save!)
+  useEffect(() => {
+    if (!user || !lastSavedSigRef.current) return;
+    const t = setTimeout(() => {
+      saveProfilePatch(true);
+    }, 360);
+    return () => clearTimeout(t);
+  }, [
+    user?.id,
+    profName,
+    profUsername,
+    profStatus,
+    profBio,
+    profAvatarFrame,
+    profCardFrame,
+    profNickGradient,
+    profAccent,
+    profPanelTheme
+  ]);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveProfilePatch(false);
   };
 
   const clearProfileImage = async (kind: 'avatar' | 'banner' | 'background') => {
@@ -2390,6 +2438,136 @@ export const SettingsView: React.FC = () => {
                       </div>
                     )}
 
+                    {/* All Profile Panels Color / Gradient & Cloud Bloom Toggle */}
+                    <div className="p-4 rounded-2xl bg-white/[0.025] border border-white/[0.08] space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-bold text-white">Цвет всех панелей профиля (облако)</div>
+                          <div className="text-[11px] text-zinc-400">
+                            Меняет фон всех карточек твоего профиля — видят и друзья
+                          </div>
+                        </div>
+                        {/* Mini Live Preview */}
+                        <div
+                          style={{
+                            ...getProfilePanelStyle(profPanelTheme),
+                            borderColor: `${profAccent}45`
+                          }}
+                          className="w-28 h-9 rounded-xl border bg-[#101014]/80 flex items-center justify-center text-[10px] font-semibold text-zinc-200 shadow-inner"
+                        >
+                          {profPanelTheme.mode === 'default'
+                            ? 'Стандарт'
+                            : profPanelTheme.mode === 'solid'
+                              ? 'Статичный'
+                              : 'Градиент'}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { id: 'default', label: 'Стандарт' },
+                            { id: 'solid', label: 'Статичный цвет' },
+                            { id: 'gradient', label: 'Градиент' }
+                          ] as const
+                        ).map((opt) => {
+                          const active = profPanelTheme.mode === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setProfPanelTheme((p) => ({ ...p, mode: opt.id }))}
+                              className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
+                                active
+                                  ? 'bg-white text-black border-white shadow'
+                                  : 'bg-white/[0.04] text-zinc-300 hover:text-white border-white/[0.08]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {profPanelTheme.mode !== 'default' && (
+                        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                          <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/40 border border-white/[0.12] cursor-pointer">
+                            <input
+                              type="color"
+                              value={profPanelTheme.c1}
+                              onChange={(e) => setProfPanelTheme((p) => ({ ...p, c1: e.target.value }))}
+                              className="w-5 h-5 rounded cursor-pointer bg-transparent border-0 p-0"
+                            />
+                            <span className="text-[11px] font-mono text-zinc-200">
+                              {profPanelTheme.mode === 'gradient' ? 'Цвет 1' : 'Цвет панелей'} · {profPanelTheme.c1.toUpperCase()}
+                            </span>
+                          </label>
+
+                          {profPanelTheme.mode === 'gradient' && (
+                            <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-black/40 border border-white/[0.12] cursor-pointer">
+                              <input
+                                type="color"
+                                value={profPanelTheme.c2}
+                                onChange={(e) => setProfPanelTheme((p) => ({ ...p, c2: e.target.value }))}
+                                className="w-5 h-5 rounded cursor-pointer bg-transparent border-0 p-0"
+                              />
+                              <span className="text-[11px] font-mono text-zinc-200">
+                                Цвет 2 · {profPanelTheme.c2.toUpperCase()}
+                              </span>
+                            </label>
+                          )}
+
+                          {/* Quick curated dark & tinted swatches */}
+                          <div className="flex items-center gap-1.5 ml-auto">
+                            {[
+                              { c1: '#0d0d12', c2: '#1a1026' },
+                              { c1: '#140c14', c2: '#2d1224' },
+                              { c1: '#09131c', c2: '#10283d' },
+                              { c1: '#0b1713', c2: '#112e23' },
+                              { c1: '#1a0c0e', c2: '#331118' }
+                            ].map((sw, idx) => (
+                              <button
+                                key={idx}
+                                type="button"
+                                onClick={() => setProfPanelTheme((p) => ({ ...p, c1: sw.c1, c2: sw.c2 }))}
+                                style={{
+                                  background:
+                                    profPanelTheme.mode === 'gradient'
+                                      ? `linear-gradient(135deg, ${sw.c1}, ${sw.c2})`
+                                      : sw.c1
+                                }}
+                                className="w-6 h-6 rounded-full border border-white/25 hover:scale-110 transition-transform"
+                                title="Быстрый пресет"
+                              />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Cloud Profile Bloom Toggle */}
+                      <div className="flex items-center justify-between pt-3 border-t border-white/[0.07]">
+                        <div>
+                          <div className="text-xs font-semibold text-white">Блум в моём профиле (облако)</div>
+                          <div className="text-[11px] text-zinc-400">
+                            Отключите, если хотите чистый профиль без цветного свечения
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setProfPanelTheme((p) => ({ ...p, bloom: !p.bloom }))}
+                          className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                            profPanelTheme.bloom ? 'bg-white' : 'bg-white/15'
+                          }`}
+                        >
+                          <div
+                            className={`w-5 h-5 rounded-full transition-transform ${
+                              profPanelTheme.bloom ? 'translate-x-5 bg-black' : 'translate-x-0 bg-zinc-400'
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+
                     {/* Profile Stats Cards Bloom Color Mode */}
                     <div className="p-4 rounded-2xl bg-white/[0.025] border border-white/[0.07] space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -3200,19 +3378,20 @@ export const SettingsView: React.FC = () => {
                     )}
                   </section>
 
-                  <div className="flex justify-end">
-                    <button
-                      type="submit"
-                      disabled={profSaving}
-                      style={{
-                        backgroundColor: profAccent,
-                        color:
-                          profAccent.toLowerCase() === '#000000' ? '#FFFFFF' : '#000000'
-                      }}
-                      className="px-6 py-2.5 rounded-xl font-bold text-xs shadow-lg hover:brightness-110 transition-all disabled:opacity-60"
-                    >
-                      {profSaving ? 'Сохранение...' : 'Сохранить профиль'}
-                    </button>
+                  <div className="flex items-center justify-end gap-2.5 text-xs">
+                    <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] text-zinc-300">
+                      {profAutoStatus === 'saving' ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-white" />
+                          <span>Сохранение в облаке...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Все изменения сохраняются автоматически</span>
+                        </>
+                      )}
+                    </span>
                   </div>
                 </form>
               )}

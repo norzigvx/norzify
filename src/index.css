@@ -32,6 +32,10 @@ html[data-game-mode="true"] *::after {
   }
 }
 
+[data-profile-bloom="off"] [style*="radial-gradient"] {
+  opacity: 0 !important;
+}
+
 @font-face {
   font-family: 'Druk Wide Bold';
   src:

@@ -328,7 +328,14 @@ export const FriendProfileView: React.FC = () => {
   const hoursValue = (details.totalSeconds / 3600).toFixed(1);
   const compatLabel = getCompatibilityStatus(compatibility.pct);
   const friendOnline = isOnline(profile.last_seen);
-  const { avatarFrame, cardFrame, nickGradient } = decodeProfileFrames(profile.badge);
+  const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(profile.badge);
+  const customSurfaceBg =
+    panelTheme.mode === 'solid'
+      ? panelTheme.c1
+      : panelTheme.mode === 'gradient'
+        ? `linear-gradient(135deg, ${panelTheme.c1} 0%, ${panelTheme.c2} 100%)`
+        : 'rgba(16, 16, 20, 0.78)';
+  const showProfileBloom = panelTheme.bloom !== false;
 
   const uniqueCoverItems = (
     items: Array<{ coverUrl?: string | null; title?: string; artist?: string } | null | undefined>,
@@ -365,12 +372,13 @@ export const FriendProfileView: React.FC = () => {
   return (
     <div
       data-theme="oled"
+      data-profile-bloom={showProfileBloom ? 'on' : 'off'}
       className="relative h-full overflow-y-auto text-white"
       style={
         {
           backgroundColor: '#000000',
           '--bg-base': '#000000',
-          '--surface-bg': 'rgba(16, 16, 20, 0.78)',
+          '--surface-bg': customSurfaceBg,
           '--surface-border': 'rgba(255, 255, 255, 0.10)',
           '--bloom-a': 'transparent',
           '--bloom-b': 'transparent'
@@ -394,17 +402,19 @@ export const FriendProfileView: React.FC = () => {
         </div>
       )}
 
-      {/* Ambient Friend Accent Bloom */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-        <div
-          style={{ backgroundColor: accentColor }}
-          className="absolute -top-24 left-1/4 w-[460px] h-[260px] rounded-full blur-[150px] opacity-[0.22]"
-        />
-        <div
-          style={{ backgroundColor: accentColor }}
-          className="absolute bottom-[-80px] right-1/5 w-[360px] h-[220px] rounded-full blur-[155px] opacity-[0.16]"
-        />
-      </div>
+      {/* Ambient Friend Accent Bloom (respects friend's cloud bloom setting!) */}
+      {showProfileBloom && (
+        <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
+          <div
+            style={{ backgroundColor: accentColor }}
+            className="absolute -top-24 left-1/4 w-[460px] h-[260px] rounded-full blur-[150px] opacity-[0.22]"
+          />
+          <div
+            style={{ backgroundColor: accentColor }}
+            className="absolute bottom-[-80px] right-1/5 w-[360px] h-[220px] rounded-full blur-[155px] opacity-[0.16]"
+          />
+        </div>
+      )}
 
       {/* Wide Full-Screen Page Container */}
       <div className="relative z-10 max-w-[1440px] mx-auto px-6 sm:px-8 py-5 pb-14 space-y-5">
@@ -960,30 +970,40 @@ export const FriendProfileView: React.FC = () => {
                     <span className="text-xs">Список друзей пуст</span>
                   </div>
                 ) : (
-                  <div className="relative z-10 space-y-1.5 max-h-[210px] overflow-y-auto pr-0.5">
+                  <div className="relative z-10 space-y-3 max-h-[240px] overflow-y-auto px-1.5 py-1.5">
                     {userFriends.map((mf) => {
                       const mfOnline = isOnline(mf.last_seen);
+                      const mfDec = decodeProfileFrames(mf.badge);
                       return (
                         <button
                           key={mf.id}
                           type="button"
                           onClick={() => openFriendProfile(mf.id)}
-                          className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.05] hover:border-white/[0.14] transition-all text-left cursor-pointer"
+                          className="relative w-full flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.06] hover:border-white/[0.16] transition-all text-left cursor-pointer overflow-visible"
                         >
-                          <div className="relative w-9 h-9 rounded-full overflow-hidden bg-zinc-900 border border-white/15 shrink-0 flex items-center justify-center">
-                            {mf.avatar_url ? (
-                              <img src={mf.avatar_url} alt={mf.display_name} className="w-full h-full object-cover" />
-                            ) : (
-                              <User className="w-4 h-4 text-zinc-500" />
-                            )}
+                          <ProfileCardFrameOverlay frameId={mfDec.cardFrame} compact />
+                          <div className="relative w-10 h-10 shrink-0">
+                            <div className="w-10 h-10 rounded-full overflow-hidden bg-zinc-900 border border-white/15 flex items-center justify-center">
+                              {mf.avatar_url ? (
+                                <img src={mf.avatar_url} alt={mf.display_name} className="w-full h-full object-cover" />
+                              ) : (
+                                <User className="w-4 h-4 text-zinc-500" />
+                              )}
+                            </div>
+                            <AvatarFrameOverlay frameId={mfDec.avatarFrame} />
                             <span
-                              className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-black ${
+                              className={`absolute -bottom-0.5 -right-0.5 z-30 w-2.5 h-2.5 rounded-full border-2 border-black ${
                                 mfOnline ? 'bg-emerald-400' : 'bg-zinc-600'
                               }`}
                             />
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-white truncate">{mf.display_name}</div>
+                          <div className="relative z-10 min-w-0 flex-1">
+                            <div
+                              style={getNickGradientStyle(mfDec.nickGradient)}
+                              className="text-xs font-semibold text-white truncate"
+                            >
+                              {mf.display_name}
+                            </div>
                             <div className="text-[10.5px] text-zinc-400 truncate">@{mf.username}</div>
                           </div>
                         </button>
