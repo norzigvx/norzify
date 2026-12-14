@@ -229,6 +229,46 @@ function registerMediaShortcuts(): void {
   }
 }
 
+function getAutoLaunchExePath(): string {
+  return (process.env.PORTABLE_EXECUTABLE_FILE || process.execPath).trim();
+}
+
+function readAutoLaunchPref(userDataDir: string): boolean {
+  try {
+    const p = path.join(userDataDir, 'norzify-autolaunch.json');
+    if (fs.existsSync(p)) {
+      const parsed = JSON.parse(fs.readFileSync(p, 'utf8'));
+      if (typeof parsed?.enabled === 'boolean') return parsed.enabled;
+    }
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
+function applyAutoLaunch(userDataDir: string, enabled: boolean): boolean {
+  try {
+    fs.writeFileSync(
+      path.join(userDataDir, 'norzify-autolaunch.json'),
+      JSON.stringify({ enabled }, null, 2),
+      'utf8'
+    );
+  } catch {
+    // ignore
+  }
+  if (app.isPackaged) {
+    try {
+      app.setLoginItemSettings({
+        openAtLogin: enabled,
+        path: getAutoLaunchExePath()
+      });
+    } catch {
+      // ignore
+    }
+  }
+  return enabled;
+}
+
 function registerIpcHandlers(): void {
   ipcMain.handle('window:control', (_, action: 'minimize' | 'maximize' | 'close') => {
     if (!mainWindow) return;
@@ -953,6 +993,11 @@ function registerIpcHandlers(): void {
       new Notification({ title, body: artist, silent: true }).show();
     }
   });
+
+  ipcMain.handle('system:getAutoLaunch', () => readAutoLaunchPref(app.getPath('userData')));
+  ipcMain.handle('system:setAutoLaunch', (_, enabled: boolean) =>
+    applyAutoLaunch(app.getPath('userData'), Boolean(enabled))
+  );
 }
 
 app.whenReady().then(async () => {
@@ -998,6 +1043,7 @@ app.whenReady().then(async () => {
   // Defer non-critical background services until after the window is created and painting
   setImmediate(() => {
     setupTray();
+    applyAutoLaunch(userDataDir, readAutoLaunchPref(userDataDir));
     soundcloud.warmup();
     discordRpc.connect().catch(() => {});
     library.initWatchers().catch(() => {});

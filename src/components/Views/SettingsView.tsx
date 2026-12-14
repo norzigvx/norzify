@@ -317,6 +317,7 @@ export const SettingsView: React.FC = () => {
   const [profAccent, setProfAccent] = useState('#FFFFFF');
   const [profSaving, setProfSaving] = useState(false);
   const [profUploading, setProfUploading] = useState<'avatar' | 'banner' | 'background' | null>(null);
+  const [autoLaunch, setAutoLaunch] = useState(true);
 
   // Auto-updater state
   const [appInfo, setAppInfo] = useState<{ version: string; buildNumber: number; isPackaged: boolean }>({
@@ -338,6 +339,9 @@ export const SettingsView: React.FC = () => {
   const [updateProg, setUpdateProg] = useState<{ percent: number; stage: string } | null>(null);
 
   useEffect(() => {
+    window.norzi?.getAutoLaunch?.().then((enabled) => {
+      if (typeof enabled === 'boolean') setAutoLaunch(enabled);
+    });
     window.norzi?.updaterGetInfo?.().then((info) => {
       if (info) setAppInfo(info);
     });
@@ -3067,6 +3071,18 @@ export const SettingsView: React.FC = () => {
                   subtitle="Показывать уведомление Windows, когда окно свёрнуто"
                   checked={settings.notifications}
                   onChange={() => updateSettings({ notifications: !settings.notifications })}
+                />
+
+                <ToggleRow
+                  title="Запускать Norzify при включении компьютера"
+                  subtitle="Автоматический запуск плеера при входе в Windows"
+                  checked={autoLaunch}
+                  onChange={async () => {
+                    const next = !autoLaunch;
+                    setAutoLaunch(next);
+                    await window.norzi?.setAutoLaunch?.(next);
+                    setToast(next ? 'Автозапуск с Windows включён' : 'Автозапуск с Windows отключён');
+                  }}
                 />
 
                 <div className="pt-3 mt-1 border-t border-white/[0.06] flex items-center justify-between text-xs text-zinc-400">

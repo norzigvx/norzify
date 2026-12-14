@@ -139,6 +139,8 @@ export interface NorziBridge {
   onUpdaterProgress: (cb: (ev: { percent: number; stage: string }) => void) => () => void;
 
   notifyTrackChange: (title: string, artist: string) => void;
+  getAutoLaunch: () => Promise<boolean>;
+  setAutoLaunch: (enabled: boolean) => Promise<boolean>;
 
   onDownloadProgress: (cb: (ev: any) => void) => () => void;
   onMediaKey: (cb: (key: 'play-pause' | 'next' | 'prev' | 'stop') => void) => () => void;
@@ -282,6 +284,8 @@ const api: NorziBridge = {
   },
 
   notifyTrackChange: (title, artist) => ipcRenderer.send('notify:track', title, artist),
+  getAutoLaunch: () => ipcRenderer.invoke('system:getAutoLaunch'),
+  setAutoLaunch: (enabled) => ipcRenderer.invoke('system:setAutoLaunch', enabled),
 
   onDownloadProgress: (cb) => {
     const listener = (_: Electron.IpcRendererEvent, data: any) => cb(data);

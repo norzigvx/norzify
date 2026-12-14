@@ -468,6 +468,8 @@ export interface NorziAPI {
   onUpdaterProgress: (cb: (ev: { percent: number; stage: string }) => void) => () => void;
 
   notifyTrackChange: (title: string, artist: string) => void;
+  getAutoLaunch: () => Promise<boolean>;
+  setAutoLaunch: (enabled: boolean) => Promise<boolean>;
 
   onDownloadProgress: (cb: (ev: DownloadProgress) => void) => () => void;
   onMediaKey: (cb: (key: 'play-pause' | 'next' | 'prev' | 'stop') => void) => () => void;
