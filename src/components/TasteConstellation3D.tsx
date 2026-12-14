@@ -1,6 +1,15 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { RotateCcw, Pause, Play, ZoomIn, ZoomOut, Sparkles, Compass } from 'lucide-react';
+import { Play, Pause, Check, Lock, X, Music2, ArrowUpRight } from 'lucide-react';
+import { ArtistProfile, Track } from '../types';
+import {
+  ArtistExplorationState,
+  getCloudArtistExploration,
+  normalizeExplorationArtistKey,
+  normalizeExplorationTrackKey,
+  saveCloudArtistExploration
+} from '../services/cloudService';
+import { usePlayerStore } from '../store/usePlayerStore';
 
 export interface ConstellationArtist {
   artist: string;
@@ -17,6 +26,7 @@ interface TasteConstellation3DProps {
 interface StarNode {
   index: number;
   artist: string;
+  artistKey: string;
   plays: number;
   sharePct: number;
   coverUrl: string | null;
@@ -37,6 +47,16 @@ interface BgStar {
   speed: number;
 }
 
+interface ArtistCatalogEntry {
+  loading: boolean;
+  tracks: Track[];
+  avatarUrl: string | null;
+  followers: number;
+}
+
+// Module-level cache so hovering/clicking artists feels instant across visits
+const artistCatalogCache = new Map<string, { tracks: Track[]; avatarUrl: string | null; followers: number }>();
+
 function hexOrRgbToRgba(color: string, alpha: number): string {
   const a = Math.max(0, Math.min(1, alpha));
   const c = (color || '#ffffff').trim();
@@ -52,38 +72,217 @@ function hexOrRgbToRgba(color: string, alpha: number): string {
   return `rgba(255, 255, 255, ${a})`;
 }
 
+function formatDuration(sec: number): string {
+  if (!sec || !isFinite(sec)) return '0:00';
+  const m = Math.floor(sec / 60);
+  const s = Math.floor(sec % 60);
+  return `${m}:${s < 10 ? '0' : ''}${s}`;
+}
+
+function loadLocalExploration(uid: string): ArtistExplorationState {
+  try {
+    const raw = localStorage.getItem(`norzify_artist_exploration_${uid}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return {
+        tracksByArtist: parsed?.tracksByArtist && typeof parsed.tracksByArtist === 'object' ? parsed.tracksByArtist : {},
+        completedArtists: Array.isArray(parsed?.completedArtists) ? parsed.completedArtists : [],
+        updatedAt: Number(parsed?.updatedAt) || 0
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { tracksByArtist: {}, completedArtists: [], updatedAt: 0 };
+}
+
+function saveLocalExploration(uid: string, state: ArtistExplorationState): void {
+  try {
+    localStorage.setItem(`norzify_artist_exploration_${uid}`, JSON.stringify(state));
+  } catch {
+    // ignore
+  }
+}
+
+function mergeExplorationStates(a: ArtistExplorationState, b: ArtistExplorationState): ArtistExplorationState {
+  const tracksByArtist: Record<string, string[]> = {};
+  for (const src of [a.tracksByArtist || {}, b.tracksByArtist || {}]) {
+    for (const [k, v] of Object.entries(src)) {
+      if (!Array.isArray(v)) continue;
+      const prev = tracksByArtist[k] || [];
+      tracksByArtist[k] = Array.from(new Set([...prev, ...v])).slice(0, 200);
+    }
+  }
+  const completedArtists = Array.from(new Set([...(a.completedArtists || []), ...(b.completedArtists || [])])).filter(
+    Boolean
+  );
+  return {
+    tracksByArtist,
+    completedArtists,
+    updatedAt: Math.max(a.updatedAt || 0, b.updatedAt || 0, Date.now())
+  };
+}
+
 export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   artists,
   accentColor,
   onSelectArtist
 }) => {
+  const { user, stats, recentTracks, currentTrack, isPlaying, playTrack, togglePlay, setToast } = usePlayerStore();
+  const uidKey = user?.id || 'guest';
+
+  const sectionRef = useRef<HTMLElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
-  const [autoRotate, setAutoRotate] = useState(true);
-  const [zoom, setZoom] = useState(1);
-  const [hovered, setHovered] = useState<{
-    node: StarNode;
-    screenX: number;
-    screenY: number;
-    avatarSrc: string | null;
-  } | null>(null);
+  const [hoveredIdx, setHoveredIdx] = useState<number>(-1);
+  const [selectedIdx, setSelectedIdx] = useState<number>(-1);
+  const [panelHovered, setPanelHovered] = useState(false);
 
   const [resolvedAvatars, setResolvedAvatars] = useState<Record<string, string | null>>({});
-  const imgCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const [catalogMap, setCatalogMap] = useState<Record<string, ArtistCatalogEntry>>({});
+  const [exploration, setExploration] = useState<ArtistExplorationState>(() => loadLocalExploration(uidKey));
+  const [knownListenedKeys, setKnownListenedKeys] = useState<Set<string>>(() => new Set());
+  const [knownTracksByArtist, setKnownTracksByArtist] = useState<Record<string, Track[]>>({});
 
-  const autoRotateRef = useRef(autoRotate);
-  const zoomRef = useRef(zoom);
+  const imgCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const accentRef = useRef(accentColor);
-  autoRotateRef.current = autoRotate;
-  zoomRef.current = zoom;
   accentRef.current = accentColor;
 
+  const activeIdx = selectedIdx >= 0 ? selectedIdx : hoveredIdx;
+  const activeIdxRef = useRef(activeIdx);
+  const selectedIdxRef = useRef(selectedIdx);
+  const panelHoveredRef = useRef(panelHovered);
+  activeIdxRef.current = activeIdx;
+  selectedIdxRef.current = selectedIdx;
+  panelHoveredRef.current = panelHovered;
+
   // Camera state (kept in refs for 60fps zero-rerender loop)
-  const rotRef = useRef({ rx: 0.24, ry: 0.4, vx: 0, vy: 0 });
+  const rotRef = useRef({ rx: 0.22, ry: 0.4, vx: 0, vy: 0 });
+  const userZoomRef = useRef(1);
+  const smoothZoomRef = useRef(1);
+  const centerShiftXRef = useRef(0);
   const dragRef = useRef({ active: false, moved: false, startX: 0, startY: 0, lastX: 0, lastY: 0 });
   const pointerRef = useRef<{ x: number; y: number; inside: boolean }>({ x: -999, y: -999, inside: false });
   const hoveredIdxRef = useRef<number>(-1);
+  const hoverLeaveTimerRef = useRef<number | null>(null);
+
+  // Load cloud + local artist exploration state and full listening history for accurate unlocked status
+  useEffect(() => {
+    let cancelled = false;
+    const localState = loadLocalExploration(uidKey);
+    setExploration(localState);
+
+    const hydrate = async () => {
+      // 1. Pull cloud exploration if logged in
+      if (user?.id) {
+        try {
+          const cloudState = await getCloudArtistExploration(user.id);
+          if (!cancelled) {
+            const merged = mergeExplorationStates(localState, cloudState);
+            setExploration(merged);
+            saveLocalExploration(uidKey, merged);
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      // 2. Collect all listened tracks from history + stats snapshot + recentTracks + topTracks
+      const keys = new Set<string>();
+      const byArtist: Record<string, Track[]> = {};
+      const ingestTrack = (tr: Track | null | undefined) => {
+        if (!tr || !tr.title) return;
+        const tKey = normalizeExplorationTrackKey(tr.title);
+        if (tr.id) keys.add(String(tr.id));
+        if (tKey) keys.add(tKey);
+        const aKey = normalizeExplorationArtistKey(tr.artist || '');
+        if (aKey) {
+          if (!byArtist[aKey]) byArtist[aKey] = [];
+          if (!byArtist[aKey].some((x) => normalizeExplorationTrackKey(x.title) === tKey)) {
+            byArtist[aKey].push(tr);
+          }
+        }
+      };
+
+      (stats.topTracks || []).forEach(ingestTrack);
+      (recentTracks || []).forEach(ingestTrack);
+      if (stats.favoriteTrack) ingestTrack(stats.favoriteTrack);
+
+      try {
+        if (window.norzi?.getHistoryWithTimestamps) {
+          const hist = await window.norzi.getHistoryWithTimestamps(300);
+          if (Array.isArray(hist)) {
+            hist.forEach((h) => ingestTrack(h?.track));
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      try {
+        if (window.norzi?.getStatsSnapshot) {
+          const snap = await window.norzi.getStatsSnapshot(user?.id);
+          if (Array.isArray(snap?.tracks)) {
+            snap.tracks.forEach((t: any) => {
+              if (!t || !t.title) return;
+              if (t.id) keys.add(String(t.id));
+              const tKey = normalizeExplorationTrackKey(t.title);
+              if (tKey) keys.add(tKey);
+              const aKey = normalizeExplorationArtistKey(t.artist || '');
+              if (aKey) {
+                if (!byArtist[aKey]) byArtist[aKey] = [];
+                if (!byArtist[aKey].some((x) => normalizeExplorationTrackKey(x.title) === tKey)) {
+                  byArtist[aKey].push({
+                    id: String(t.id),
+                    title: String(t.title),
+                    artist: String(t.artist || ''),
+                    album: String(t.album || ''),
+                    duration: Number(t.duration) || 0,
+                    source: t.source || 'soundcloud',
+                    sourceUrl: t.sourceUrl || null,
+                    localPath: null,
+                    coverUrl: t.coverUrl || null,
+                    isOfflineReady: false,
+                    isLiked: false,
+                    replayGainDb: 0,
+                    addedAt: Number(t.lastPlayedAt) || Date.now(),
+                    lastPlayedAt: Number(t.lastPlayedAt) || null,
+                    playCount: Number(t.playCount) || 1
+                  });
+                }
+              }
+            });
+          }
+        }
+      } catch {
+        // ignore
+      }
+
+      if (!cancelled) {
+        setKnownListenedKeys(keys);
+        setKnownTracksByArtist(byArtist);
+      }
+    };
+
+    hydrate();
+    return () => {
+      cancelled = true;
+    };
+  }, [uidKey, user?.id, stats.totalPlays, recentTracks.length]);
+
+  // Also mark currently playing track as known listened
+  useEffect(() => {
+    if (!currentTrack?.title) return;
+    const tKey = normalizeExplorationTrackKey(currentTrack.title);
+    setKnownListenedKeys((prev) => {
+      if (prev.has(currentTrack.id) && (!tKey || prev.has(tKey))) return prev;
+      const next = new Set(prev);
+      if (currentTrack.id) next.add(currentTrack.id);
+      if (tKey) next.add(tKey);
+      return next;
+    });
+  }, [currentTrack?.id, currentTrack?.title]);
 
   // Build 3D Fibonacci constellation nodes
   const { nodes, edges, bgStars } = useMemo(() => {
@@ -100,13 +299,11 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       let tier: StarNode['tier'] = 'outer';
 
       if (idx === 0) {
-        // #1 Artist glows at the luminous core of the galaxy
         x = 0;
         y = 0;
         z = 0;
         tier = 'core';
       } else {
-        // Golden spiral 3D sphere distribution (guaranteed even spacing!)
         const n = Math.max(1, top.length - 1);
         const k = idx - 1;
         const phi = Math.acos(1 - (2 * (k + 0.5)) / n);
@@ -121,6 +318,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       return {
         index: idx,
         artist: item.artist,
+        artistKey: normalizeExplorationArtistKey(item.artist),
         plays: item.plays,
         sharePct,
         coverUrl: item.coverUrl,
@@ -133,7 +331,6 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       };
     });
 
-    // Build meaningful 3D constellation edges (core spokes + nearest 3D neighbors)
     const edgeSet = new Set<string>();
     const builtEdges: Array<[number, number, number]> = [];
     const addEdge = (a: number, b: number) => {
@@ -144,12 +341,10 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       builtEdges.push([a, b, (a * 0.37 + b * 0.71) % 1]);
     };
 
-    // Connect core #1 artist to mid-tier stars
     for (let i = 1; i < Math.min(builtNodes.length, 7); i++) {
       addEdge(0, i);
     }
 
-    // Connect each star to its 2 nearest 3D neighbors
     for (let i = 1; i < builtNodes.length; i++) {
       const a = builtNodes[i];
       const dists: Array<{ j: number; d: number }> = [];
@@ -166,8 +361,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       if (dists[1]) addEdge(i, dists[1].j);
     }
 
-    // 115 deep 3D parallax background stars
-    const stars: BgStar[] = Array.from({ length: 115 }, (_, i) => {
+    const stars: BgStar[] = Array.from({ length: 110 }, (_, i) => {
       const s1 = Math.sin(i * 12.9898 + 1.1) * 43758.5453;
       const s2 = Math.sin(i * 78.233 + 3.7) * 24634.6345;
       const s3 = Math.sin(i * 39.425 + 6.3) * 18345.1234;
@@ -181,7 +375,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         x: rad * Math.sin(phi) * Math.cos(theta),
         y: rad * Math.cos(phi),
         z: rad * Math.sin(phi) * Math.sin(theta),
-        size: r3 > 0.85 ? 2.1 : r3 > 0.45 ? 1.4 : 0.9,
+        size: r3 > 0.85 ? 2.0 : r3 > 0.45 ? 1.35 : 0.85,
         phase: r1 * 6.28,
         speed: 0.6 + r2 * 1.4
       };
@@ -190,7 +384,12 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     return { nodes: builtNodes, edges: builtEdges, bgStars: stars };
   }, [artists]);
 
-  // Resolve real artist avatars (high-res) and preload HTMLImageElements for 60fps Canvas drawing
+  // Keep exploration status accessible inside 60fps canvas loop
+  const completedArtistsSet = useMemo(() => new Set(exploration.completedArtists || []), [exploration.completedArtists]);
+  const completedRef = useRef(completedArtistsSet);
+  completedRef.current = completedArtistsSet;
+
+  // Resolve artist avatars and preload HTMLImageElements
   useEffect(() => {
     let cancelled = false;
     const loadImg = (key: string, url: string) => {
@@ -230,14 +429,251 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     };
   }, [nodes]);
 
+  // Fetch artist catalog when an artist becomes active (hovered or clicked)
+  const activeNode = activeIdx >= 0 ? nodes[activeIdx] || null : null;
+
+  useEffect(() => {
+    if (!activeNode) return;
+    const artistName = activeNode.artist;
+    const artistKey = activeNode.artistKey;
+
+    if (artistCatalogCache.has(artistKey)) {
+      const cached = artistCatalogCache.get(artistKey)!;
+      setCatalogMap((prev) => ({
+        ...prev,
+        [artistKey]: { loading: false, ...cached }
+      }));
+      return;
+    }
+
+    if (catalogMap[artistKey]?.loading) return;
+
+    let cancelled = false;
+    setCatalogMap((prev) => ({
+      ...prev,
+      [artistKey]: {
+        loading: true,
+        tracks: knownTracksByArtist[artistKey] || [],
+        avatarUrl: resolvedAvatars[artistName] || activeNode.coverUrl,
+        followers: 0
+      }
+    }));
+
+    const fetchCatalog = async () => {
+      try {
+        let profile: ArtistProfile | null = null;
+        if (window.norzi?.getArtistProfile) {
+          profile = await window.norzi.getArtistProfile(artistName);
+        }
+        const remoteTracks: Track[] = Array.isArray(profile?.tracks) ? profile!.tracks : [];
+        const localArtistTracks: Track[] = knownTracksByArtist[artistKey] || [];
+
+        // Deduplicate by normalized title, prioritizing remote tracks with full metadata, capped at 18 tracks
+        const seen = new Set<string>();
+        const merged: Track[] = [];
+        const pushUnique = (tr: Track) => {
+          if (!tr || !tr.title) return;
+          const tk = normalizeExplorationTrackKey(tr.title);
+          if (!tk || seen.has(tk)) return;
+          seen.add(tk);
+          merged.push(tr);
+        };
+        remoteTracks.slice(0, 16).forEach(pushUnique);
+        localArtistTracks.forEach(pushUnique);
+
+        const finalTracks = merged.slice(0, 18);
+        const entry = {
+          tracks: finalTracks,
+          avatarUrl: profile?.avatarUrl || resolvedAvatars[artistName] || activeNode.coverUrl,
+          followers: Number(profile?.followers) || 0
+        };
+        artistCatalogCache.set(artistKey, entry);
+        if (!cancelled) {
+          setCatalogMap((prev) => ({
+            ...prev,
+            [artistKey]: { loading: false, ...entry }
+          }));
+        }
+      } catch {
+        const fallbackTracks = knownTracksByArtist[artistKey] || [];
+        if (!cancelled) {
+          setCatalogMap((prev) => ({
+            ...prev,
+            [artistKey]: {
+              loading: false,
+              tracks: fallbackTracks,
+              avatarUrl: resolvedAvatars[artistName] || activeNode.coverUrl,
+              followers: 0
+            }
+          }));
+        }
+      }
+    };
+
+    fetchCatalog();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeNode?.artistKey]);
+
+  // Helper: check if a track is listened/unlocked for a given artist
+  const isTrackUnlocked = useCallback(
+    (artistKey: string, track: Track): boolean => {
+      const tKey = normalizeExplorationTrackKey(track.title);
+      if (track.id && knownListenedKeys.has(track.id)) return true;
+      if (tKey && knownListenedKeys.has(tKey)) return true;
+      const saved = exploration.tracksByArtist[artistKey] || [];
+      if (track.id && saved.includes(track.id)) return true;
+      if (tKey && saved.includes(tKey)) return true;
+      return false;
+    },
+    [knownListenedKeys, exploration.tracksByArtist]
+  );
+
+  // Compute active artist exploration stats
+  const activeArtistData = useMemo(() => {
+    if (!activeNode) return null;
+    const artistKey = activeNode.artistKey;
+    const cat = catalogMap[artistKey];
+    const tracks = cat?.tracks?.length ? cat.tracks : knownTracksByArtist[artistKey] || [];
+    const total = tracks.length;
+    let unlocked = 0;
+    const items = tracks.map((track) => {
+      const listened = isTrackUnlocked(artistKey, track);
+      if (listened) unlocked += 1;
+      return { track, listened };
+    });
+    const pct = total > 0 ? Math.round((unlocked / total) * 100) : 0;
+    const isCompleted = (total > 0 && unlocked >= total) || completedArtistsSet.has(artistKey);
+    return {
+      node: activeNode,
+      avatar: cat?.avatarUrl || resolvedAvatars[activeNode.artist] || activeNode.coverUrl,
+      loading: Boolean(cat?.loading),
+      items,
+      unlocked,
+      total,
+      pct: isCompleted && total > 0 ? 100 : pct,
+      isCompleted
+    };
+  }, [activeNode, catalogMap, knownTracksByArtist, isTrackUnlocked, completedArtistsSet, resolvedAvatars]);
+
+  // Persist automatic 100% completion to cloud if user already listened to all tracks of active artist
+  useEffect(() => {
+    if (!activeArtistData || activeArtistData.loading || activeArtistData.total === 0) return;
+    const artistKey = activeArtistData.node.artistKey;
+    if (activeArtistData.unlocked >= activeArtistData.total && !exploration.completedArtists.includes(artistKey)) {
+      const allKeys = activeArtistData.items
+        .map((it) => normalizeExplorationTrackKey(it.track.title) || it.track.id)
+        .filter(Boolean);
+      const next: ArtistExplorationState = {
+        tracksByArtist: {
+          ...exploration.tracksByArtist,
+          [artistKey]: Array.from(new Set([...(exploration.tracksByArtist[artistKey] || []), ...allKeys]))
+        },
+        completedArtists: Array.from(new Set([...exploration.completedArtists, artistKey])),
+        updatedAt: Date.now()
+      };
+      setExploration(next);
+      saveLocalExploration(uidKey, next);
+      if (user?.id) {
+        saveCloudArtistExploration(next).catch(() => {});
+      }
+    }
+  }, [activeArtistData?.unlocked, activeArtistData?.total, activeArtistData?.node.artistKey, activeArtistData?.loading]);
+
+  // Play & unlock track directly from the Artist Exploration panel
+  const handlePlayAndUnlock = useCallback(
+    (track: Track, allTracks: Track[], artistName: string, artistKey: string) => {
+      // Lock the artist panel open when interacting with tracks
+      if (selectedIdx < 0 && activeIdx >= 0) {
+        setSelectedIdx(activeIdx);
+      }
+
+      if (currentTrack?.id === track.id) {
+        togglePlay();
+      } else {
+        playTrack(track, allTracks);
+      }
+
+      const tKey = normalizeExplorationTrackKey(track.title);
+      const prevKeys = exploration.tracksByArtist[artistKey] || [];
+      const nextArtistKeys = Array.from(new Set([...prevKeys, track.id, tKey].filter(Boolean)));
+
+      // Count how many tracks in the artist catalog are now unlocked
+      const updatedKnown = new Set(knownListenedKeys);
+      if (track.id) updatedKnown.add(track.id);
+      if (tKey) updatedKnown.add(tKey);
+      setKnownListenedKeys(updatedKnown);
+
+      let unlockedNow = 0;
+      for (const tr of allTracks) {
+        const k = normalizeExplorationTrackKey(tr.title);
+        if (
+          (tr.id && (updatedKnown.has(tr.id) || nextArtistKeys.includes(tr.id))) ||
+          (k && (updatedKnown.has(k) || nextArtistKeys.includes(k)))
+        ) {
+          unlockedNow += 1;
+        }
+      }
+
+      const justCompleted =
+        allTracks.length > 0 && unlockedNow >= allTracks.length && !exploration.completedArtists.includes(artistKey);
+
+      const nextState: ArtistExplorationState = {
+        tracksByArtist: {
+          ...exploration.tracksByArtist,
+          [artistKey]: nextArtistKeys
+        },
+        completedArtists:
+          allTracks.length > 0 && unlockedNow >= allTracks.length
+            ? Array.from(new Set([...exploration.completedArtists, artistKey]))
+            : exploration.completedArtists,
+        updatedAt: Date.now()
+      };
+
+      setExploration(nextState);
+      saveLocalExploration(uidKey, nextState);
+      if (user?.id) {
+        saveCloudArtistExploration(nextState).catch(() => {});
+      }
+      if (justCompleted) {
+        setToast(`${artistName} — изучен на 100%`);
+      }
+    },
+    [
+      selectedIdx,
+      activeIdx,
+      currentTrack?.id,
+      togglePlay,
+      playTrack,
+      exploration,
+      knownListenedKeys,
+      uidKey,
+      user?.id,
+      setToast
+    ]
+  );
+
+  // Mouse wheel zoom (non-passive listener so scrolling over the map zooms instead of scrolling page)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as HTMLElement)?.closest('[data-artist-panel="true"]')) return;
+      e.preventDefault();
+      const delta = -e.deltaY * 0.0011;
+      userZoomRef.current = Math.max(0.65, Math.min(1.85, userZoomRef.current + delta));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const bgStarsRef = useRef(bgStars);
-  const resolvedAvatarsRef = useRef(resolvedAvatars);
   nodesRef.current = nodes;
   edgesRef.current = edges;
   bgStarsRef.current = bgStars;
-  resolvedAvatarsRef.current = resolvedAvatars;
 
   // Main 60fps High-DPI 3D Canvas Loop
   useEffect(() => {
@@ -247,12 +683,12 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
 
     let rafId = 0;
     let width = container.clientWidth || 720;
-    let height = container.clientHeight || 420;
+    let height = container.clientHeight || 460;
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     const resize = () => {
       width = container.clientWidth || 720;
-      height = container.clientHeight || 420;
+      height = container.clientHeight || 460;
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
@@ -261,8 +697,15 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     const ro = new ResizeObserver(resize);
     ro.observe(container);
 
-    const project = (x: number, y: number, z: number, rx: number, ry: number, zm: number) => {
-      // Rotate Y then X
+    const project = (
+      x: number,
+      y: number,
+      z: number,
+      rx: number,
+      ry: number,
+      zm: number,
+      shiftX: number
+    ) => {
       const cosY = Math.cos(ry);
       const sinY = Math.sin(ry);
       const x1 = x * cosY - z * sinY;
@@ -277,7 +720,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       const camDist = 470;
       const scale = fov / Math.max(120, camDist + z2);
       return {
-        sx: width / 2 + x1 * scale,
+        sx: width / 2 + shiftX + x1 * scale,
         sy: height / 2 + y2 * scale,
         z: z2,
         scale
@@ -293,36 +736,60 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         ctx.scale(dpr, dpr);
         ctx.clearRect(0, 0, width, height);
 
-        // Camera physics: auto-orbit + drag inertia
+        const curNodes = nodesRef.current;
+        const curEdges = edgesRef.current;
+        const curBg = bgStarsRef.current;
         const rot = rotRef.current;
+        const focusedIdx = activeIdxRef.current;
+        const isWide = width >= 640;
+
+        // Smooth camera zoom + left-shift transition when an artist is hovered or clicked
+        const targetShiftX = focusedIdx >= 0 && isWide ? -width * 0.23 : 0;
+        centerShiftXRef.current += (targetShiftX - centerShiftXRef.current) * 0.09;
+
+        const targetZoom =
+          focusedIdx >= 0 ? Math.max(userZoomRef.current, 1.24) : userZoomRef.current;
+        smoothZoomRef.current += (targetZoom - smoothZoomRef.current) * 0.09;
+
         if (!dragRef.current.active) {
-          rot.ry += rot.vy;
-          rot.rx += rot.vx;
-          rot.vx *= 0.92;
-          rot.vy *= 0.92;
-          if (autoRotateRef.current && hoveredIdxRef.current === -1) {
-            rot.ry += 0.0024;
+          if (focusedIdx >= 0 && curNodes[focusedIdx]) {
+            const targetNode = curNodes[focusedIdx];
+            // Rotate camera smoothly so the focused artist comes front-and-center in the left stage
+            if (targetNode.index > 0) {
+              const targetRy = Math.atan2(-targetNode.x, -targetNode.z);
+              const horiz = Math.hypot(targetNode.x, targetNode.z) || 1;
+              const targetRx = Math.max(-0.95, Math.min(0.95, Math.atan2(-targetNode.y, horiz)));
+              let diffY = ((targetRy - rot.ry + Math.PI * 3) % (Math.PI * 2)) - Math.PI;
+              rot.ry += diffY * 0.08;
+              rot.rx += (targetRx - rot.rx) * 0.08;
+            }
+            rot.vx *= 0.82;
+            rot.vy *= 0.82;
+          } else {
+            rot.ry += rot.vy;
+            rot.rx += rot.vx;
+            rot.vx *= 0.92;
+            rot.vy *= 0.92;
+            rot.ry += 0.002;
+            rot.rx = Math.max(-1.15, Math.min(1.15, rot.rx));
           }
-          rot.rx = Math.max(-1.15, Math.min(1.15, rot.rx));
         }
 
         const rx = rot.rx;
         const ry = rot.ry;
-        const zm = zoomRef.current;
+        const zm = smoothZoomRef.current;
+        const shiftX = centerShiftXRef.current;
         const accent = accentRef.current;
-        const curNodes = nodesRef.current;
-        const curEdges = edgesRef.current;
-        const curBg = bgStarsRef.current;
 
         // 1. Subtle 3D Deep Space Parallax Stars
         for (const s of curBg) {
-          const p = project(s.x, s.y, s.z, rx * 0.55, ry * 0.55, zm);
+          const p = project(s.x, s.y, s.z, rx * 0.55, ry * 0.55, zm, shiftX * 0.35);
           if (p.sx < -10 || p.sx > width + 10 || p.sy < -10 || p.sy > height + 10) continue;
           const twinkle = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.speed + s.phase));
-          const depthA = Math.max(0.1, Math.min(0.85, (p.scale - 0.5) * 1.1));
+          const depthA = Math.max(0.1, Math.min(0.8, (p.scale - 0.5) * 1.05));
           ctx.beginPath();
-          ctx.arc(p.sx, p.sy, s.size * Math.max(0.6, p.scale * 0.8), 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(255, 255, 255, ${(twinkle * depthA * 0.72).toFixed(3)})`;
+          ctx.arc(p.sx, p.sy, s.size * Math.max(0.6, p.scale * 0.78), 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 255, 255, ${(twinkle * depthA * 0.65).toFixed(3)})`;
           ctx.fill();
         }
 
@@ -336,19 +803,20 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             const px = Math.cos(ang) * ringR;
             const pz = Math.sin(ang) * ringR;
             const py = ringIdx === 0 ? 0 : Math.sin(ang * 2) * 24;
-            const p = project(px, py, pz, rx, ry, zm);
+            const p = project(px, py, pz, rx, ry, zm, shiftX);
             if (i === 0) ctx.moveTo(p.sx, p.sy);
             else ctx.lineTo(p.sx, p.sy);
           }
-          ctx.strokeStyle = ringIdx === 0 ? hexOrRgbToRgba(accent, 0.14) : 'rgba(255, 255, 255, 0.05)';
+          ctx.strokeStyle =
+            ringIdx === 0 ? hexOrRgbToRgba(accent, focusedIdx >= 0 ? 0.08 : 0.14) : 'rgba(255, 255, 255, 0.045)';
           ctx.lineWidth = 1;
           ctx.stroke();
         }
 
         // 3. Project all artist nodes
         const projected = curNodes.map((node) => {
-          const floatY = Math.sin(t * 0.9 + node.phase) * 3.5;
-          const p = project(node.x, node.y + floatY, node.z, rx, ry, zm);
+          const floatY = Math.sin(t * 0.85 + node.phase) * 3.0;
+          const p = project(node.x, node.y + floatY, node.z, rx, ry, zm, shiftX);
           return {
             node,
             sx: p.sx,
@@ -359,16 +827,16 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
           };
         });
 
-        // Hit-test pointer (front-most star wins!)
+        // Hit-test pointer (front-most star wins)
         let hitIdx = -1;
-        if (pointerRef.current.inside && !dragRef.current.active) {
+        if (pointerRef.current.inside && !dragRef.current.active && !panelHoveredRef.current) {
           const mx = pointerRef.current.x;
           const my = pointerRef.current.y;
           const frontSorted = [...projected].sort((a, b) => a.z - b.z);
           for (const item of frontSorted) {
             const dx = mx - item.sx;
             const dy = my - item.sy;
-            const hitR = item.radius + 9;
+            const hitR = item.radius + 10;
             if (dx * dx + dy * dy <= hitR * hitR) {
               hitIdx = item.node.index;
               break;
@@ -379,55 +847,46 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         if (hitIdx !== hoveredIdxRef.current) {
           hoveredIdxRef.current = hitIdx;
           if (hitIdx >= 0) {
-            const target = projected[hitIdx];
-            const av = resolvedAvatarsRef.current[target.node.artist] || target.node.coverUrl;
-            setHovered({
-              node: target.node,
-              screenX: target.sx,
-              screenY: target.sy,
-              avatarSrc: av
-            });
-          } else {
-            setHovered(null);
-          }
-        } else if (hitIdx >= 0) {
-          const target = projected[hitIdx];
-          // Keep tooltip smoothly tracking the moving star without spamming setState unnecessarily
-          if (Math.floor(t * 60) % 2 === 0) {
-            const av = resolvedAvatarsRef.current[target.node.artist] || target.node.coverUrl;
-            setHovered({
-              node: target.node,
-              screenX: target.sx,
-              screenY: target.sy,
-              avatarSrc: av
-            });
+            if (hoverLeaveTimerRef.current) {
+              window.clearTimeout(hoverLeaveTimerRef.current);
+              hoverLeaveTimerRef.current = null;
+            }
+            setHoveredIdx(hitIdx);
+          } else if (selectedIdxRef.current < 0) {
+            // Brief grace period so the user can move cursor from the star over to the right panel smoothly
+            if (hoverLeaveTimerRef.current) window.clearTimeout(hoverLeaveTimerRef.current);
+            hoverLeaveTimerRef.current = window.setTimeout(() => {
+              if (!panelHoveredRef.current && hoveredIdxRef.current === -1 && selectedIdxRef.current < 0) {
+                setHoveredIdx(-1);
+              }
+            }, 340);
           }
         }
 
-        // Track connected set when hovering
-        const connectedToHovered = new Set<number>();
-        if (hitIdx >= 0) {
-          connectedToHovered.add(hitIdx);
+        const highlightIdx = focusedIdx;
+        const connectedToActive = new Set<number>();
+        if (highlightIdx >= 0) {
+          connectedToActive.add(highlightIdx);
           for (const [a, b] of curEdges) {
-            if (a === hitIdx) connectedToHovered.add(b);
-            if (b === hitIdx) connectedToHovered.add(a);
+            if (a === highlightIdx) connectedToActive.add(b);
+            if (b === highlightIdx) connectedToActive.add(a);
           }
         }
 
-        // 4. Draw Constellation Filaments + Traveling Energy Sparks
+        // 4. Draw Constellation Filaments
         for (const [aIdx, bIdx, seedOffset] of curEdges) {
           const pa = projected[aIdx];
           const pb = projected[bIdx];
           if (!pa || !pb) continue;
 
-          const isHighlighted = hitIdx >= 0 && (aIdx === hitIdx || bIdx === hitIdx);
-          const isDimmed = hitIdx >= 0 && !isHighlighted;
+          const isHighlighted = highlightIdx >= 0 && (aIdx === highlightIdx || bIdx === highlightIdx);
+          const isDimmed = highlightIdx >= 0 && !isHighlighted;
           const avgScale = (pa.scale + pb.scale) * 0.5;
           const baseAlpha = isHighlighted
-            ? 0.72
+            ? 0.62
             : isDimmed
-              ? 0.05
-              : Math.max(0.08, Math.min(0.28, avgScale * 0.22));
+              ? 0.04
+              : Math.max(0.08, Math.min(0.25, avgScale * 0.2));
 
           ctx.beginPath();
           ctx.moveTo(pa.sx, pa.sy);
@@ -435,43 +894,52 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
           ctx.strokeStyle = isHighlighted
             ? hexOrRgbToRgba(accent, baseAlpha)
             : `rgba(255, 255, 255, ${baseAlpha.toFixed(3)})`;
-          ctx.lineWidth = isHighlighted ? 1.7 : 0.9;
+          ctx.lineWidth = isHighlighted ? 1.5 : 0.85;
           ctx.stroke();
 
-          // Traveling spark along active or core filaments
-          if (isHighlighted || (hitIdx === -1 && (aIdx === 0 || bIdx === 0))) {
-            const prog = (t * (isHighlighted ? 0.55 : 0.25) + seedOffset) % 1;
+          if (isHighlighted || (highlightIdx === -1 && (aIdx === 0 || bIdx === 0))) {
+            const prog = (t * (isHighlighted ? 0.5 : 0.22) + seedOffset) % 1;
             const spX = pa.sx + (pb.sx - pa.sx) * prog;
             const spY = pa.sy + (pb.sy - pa.sy) * prog;
             ctx.beginPath();
-            ctx.arc(spX, spY, isHighlighted ? 2.4 : 1.5, 0, Math.PI * 2);
-            ctx.fillStyle = isHighlighted ? '#ffffff' : hexOrRgbToRgba(accent, 0.75);
+            ctx.arc(spX, spY, isHighlighted ? 2.1 : 1.4, 0, Math.PI * 2);
+            ctx.fillStyle = isHighlighted ? '#ffffff' : hexOrRgbToRgba(accent, 0.7);
             ctx.fill();
           }
         }
 
-        // 5. Draw Artist Stars Back-to-Front (Painter's Algorithm)
+        // 5. Draw Artist Stars Back-to-Front
         const backToFront = [...projected].sort((a, b) => b.z - a.z);
         for (const item of backToFront) {
           const { node, sx, sy, scale } = item;
-          const isHov = node.index === hitIdx;
-          const isConn = connectedToHovered.has(node.index);
-          const dimFactor = hitIdx >= 0 && !isConn ? 0.26 : 1;
-          const r = isHov ? item.radius * 1.24 : item.radius;
+          const isFocused = node.index === highlightIdx;
+          const isConn = connectedToActive.has(node.index);
+          const isCompleted = completedRef.current.has(node.artistKey);
+          const dimFactor = highlightIdx >= 0 ? (isFocused ? 1 : isConn ? 0.45 : 0.16) : 1;
+          const r = isFocused ? item.radius * 1.32 : item.radius;
 
           ctx.save();
-          ctx.globalAlpha = Math.max(0.2, Math.min(1, (0.42 + scale * 0.58) * dimFactor));
+          ctx.globalAlpha = Math.max(0.14, Math.min(1, (0.45 + scale * 0.55) * dimFactor));
 
-          // Outer Star Aura Bloom
-          const auraR = r * (node.index === 0 ? 2.8 : isHov ? 2.6 : 1.95);
+          // Subtle Outer Aura Bloom
+          const auraR = r * (isFocused ? 2.8 : node.index === 0 ? 2.5 : 1.85);
           const grad = ctx.createRadialGradient(sx, sy, r * 0.2, sx, sy, auraR);
-          grad.addColorStop(0, hexOrRgbToRgba(accent, isHov || node.index === 0 ? 0.52 : 0.28));
-          grad.addColorStop(0.55, hexOrRgbToRgba(accent, isHov ? 0.16 : 0.07));
+          grad.addColorStop(0, hexOrRgbToRgba(accent, isFocused ? 0.55 : isCompleted ? 0.42 : 0.24));
+          grad.addColorStop(0.55, hexOrRgbToRgba(accent, isFocused ? 0.18 : 0.06));
           grad.addColorStop(1, 'rgba(0,0,0,0)');
           ctx.fillStyle = grad;
           ctx.beginPath();
           ctx.arc(sx, sy, auraR, 0, Math.PI * 2);
           ctx.fill();
+
+          // Completed 100% Outer Halo Ring
+          if (isCompleted) {
+            ctx.beginPath();
+            ctx.arc(sx, sy, r + 5, 0, Math.PI * 2);
+            ctx.strokeStyle = hexOrRgbToRgba(accent, isFocused ? 0.95 : 0.72);
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
 
           // Circular Clipped Artist Avatar
           const img = imgCacheRef.current.get(node.artist);
@@ -492,28 +960,30 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
           }
           ctx.restore();
 
-          // Crisp Luminous Ring Border
+          // Crisp Ring Border
           ctx.beginPath();
           ctx.arc(sx, sy, r, 0, Math.PI * 2);
-          ctx.strokeStyle = isHov
+          ctx.strokeStyle = isFocused
             ? '#ffffff'
-            : node.index === 0
-              ? hexOrRgbToRgba(accent, 0.95)
-              : 'rgba(255, 255, 255, 0.45)';
-          ctx.lineWidth = isHov ? 2.4 : node.index === 0 ? 2 : 1.2;
+            : isCompleted
+              ? '#ffffff'
+              : node.index === 0
+                ? hexOrRgbToRgba(accent, 0.9)
+                : 'rgba(255, 255, 255, 0.42)';
+          ctx.lineWidth = isFocused ? 2.5 : node.index === 0 ? 1.9 : 1.15;
           ctx.stroke();
 
-          // Artist Name Label below foreground & prominent stars
-          if (scale > 0.84 || isHov || node.index <= 4) {
-            const labelAlpha = isHov ? 1 : Math.max(0.35, Math.min(0.92, (scale - 0.6) * 1.4));
-            ctx.font = `${isHov || node.index === 0 ? '700' : '600'} ${isHov ? 12 : 10.5}px Montserrat, sans-serif`;
+          // Artist Name Label
+          if (scale > 0.84 || isFocused || node.index <= 4) {
+            const labelAlpha = isFocused ? 1 : Math.max(0.35, Math.min(0.9, (scale - 0.6) * 1.35));
+            ctx.font = `${isFocused || node.index === 0 ? '700' : '600'} ${isFocused ? 13 : 10.5}px Montserrat, sans-serif`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'top';
             ctx.fillStyle = `rgba(255, 255, 255, ${(labelAlpha * dimFactor).toFixed(3)})`;
-            ctx.shadowColor = 'rgba(0,0,0,0.9)';
+            ctx.shadowColor = 'rgba(0,0,0,0.92)';
             ctx.shadowBlur = 8;
             const shortName = node.artist.length > 18 ? `${node.artist.slice(0, 17)}…` : node.artist;
-            ctx.fillText(shortName, sx, sy + r + 6);
+            ctx.fillText(shortName, sx, sy + r + 8);
             ctx.shadowBlur = 0;
           }
 
@@ -529,6 +999,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
+      if (hoverLeaveTimerRef.current) window.clearTimeout(hoverLeaveTimerRef.current);
     };
   }, []);
 
@@ -538,74 +1009,38 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
 
   return (
     <section
+      ref={sectionRef}
+      onMouseLeave={() => {
+        if (selectedIdx < 0) {
+          setPanelHovered(false);
+          setHoveredIdx(-1);
+        }
+      }}
       style={{
-        borderColor: hexOrRgbToRgba(accentColor, 0.25),
-        boxShadow: `0 22px 60px rgba(0,0,0,0.45), 0 0 40px ${hexOrRgbToRgba(accentColor, 0.12)}`
+        borderColor: hexOrRgbToRgba(accentColor, 0.24),
+        boxShadow: `0 22px 60px rgba(0,0,0,0.45), 0 0 36px ${hexOrRgbToRgba(accentColor, 0.14)}`
       }}
       className="relative rounded-[28px] bg-[#050508]/95 border overflow-hidden"
     >
-      {/* Cosmic Nebula Backdrop */}
+      {/* Subtle Track-Colored Bloom Backdrop */}
       <div
         style={{
-          background: `radial-gradient(circle at 22% 20%, ${hexOrRgbToRgba(accentColor, 0.22)} 0%, transparent 52%), radial-gradient(circle at 80% 78%, ${hexOrRgbToRgba(accentColor, 0.16)} 0%, transparent 55%)`
+          background: `radial-gradient(circle at 24% 22%, ${hexOrRgbToRgba(accentColor, 0.22)} 0%, transparent 52%), radial-gradient(circle at 78% 78%, ${hexOrRgbToRgba(accentColor, 0.14)} 0%, transparent 55%)`
         }}
         className="pointer-events-none absolute inset-0"
       />
 
-      {/* Top HUD Overlay */}
-      <div className="relative z-20 flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-2">
-        <div>
-          <div className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.2em] text-zinc-400">
-            <Sparkles className="w-3 h-3" style={{ color: accentColor }} />
-            <span>3D-Созвездие артистов</span>
-          </div>
-          <h2 className="text-lg font-druk text-white mt-0.5">Карта вкуса</h2>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => setAutoRotate((v) => !v)}
-            className="h-8 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-[11px] font-medium text-zinc-200 flex items-center gap-1.5 transition-colors"
-            title={autoRotate ? 'Пауза вращения' : 'Авто-вращение'}
-          >
-            {autoRotate ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
-            <span className="hidden sm:inline">{autoRotate ? 'Вращается' : 'На паузе'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(1.45, +(z + 0.15).toFixed(2)))}
-            className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-zinc-200 flex items-center justify-center transition-colors"
-            title="Приблизить"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(0.7, +(z - 0.15).toFixed(2)))}
-            className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-zinc-200 flex items-center justify-center transition-colors"
-            title="Отдалить"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              rotRef.current = { rx: 0.24, ry: 0.4, vx: 0, vy: 0 };
-              setZoom(1);
-            }}
-            className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-zinc-200 flex items-center justify-center transition-colors"
-            title="Сбросить камеру"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-        </div>
+      {/* Centered Clean Header (No buttons, no AI icons) */}
+      <div className="relative z-20 flex items-center justify-center px-6 pt-5 pb-1 pointer-events-none">
+        <h2 className="text-xl font-druk tracking-wide text-white text-center">Карта вкуса</h2>
       </div>
 
-      {/* Interactive 3D Canvas Stage */}
+      {/* Interactive 3D Canvas Stage + Right-Side Artist Exploration Panel */}
       <div
         ref={containerRef}
         onPointerDown={(e) => {
+          // Ignore pointer events originating inside the right-side panel
+          if ((e.target as HTMLElement).closest('[data-artist-panel="true"]')) return;
           dragRef.current = {
             active: true,
             moved: false,
@@ -641,68 +1076,271 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
           }
         }}
         onPointerUp={(e) => {
+          if ((e.target as HTMLElement).closest('[data-artist-panel="true"]')) return;
           const wasClick = dragRef.current.active && !dragRef.current.moved;
           dragRef.current.active = false;
           try {
             (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
           } catch {}
-          if (wasClick && hoveredIdxRef.current >= 0) {
-            const clicked = nodesRef.current[hoveredIdxRef.current];
-            if (clicked) onSelectArtist(clicked.artist);
+          if (wasClick) {
+            if (hoveredIdxRef.current >= 0) {
+              setSelectedIdx((prev) => (prev === hoveredIdxRef.current ? -1 : hoveredIdxRef.current));
+            } else if (selectedIdxRef.current >= 0) {
+              setSelectedIdx(-1);
+              setHoveredIdx(-1);
+            }
           }
         }}
         onPointerLeave={() => {
           pointerRef.current.inside = false;
           hoveredIdxRef.current = -1;
-          setHovered(null);
+          if (selectedIdxRef.current < 0 && !panelHoveredRef.current) {
+            if (hoverLeaveTimerRef.current) window.clearTimeout(hoverLeaveTimerRef.current);
+            hoverLeaveTimerRef.current = window.setTimeout(() => {
+              if (!panelHoveredRef.current && hoveredIdxRef.current === -1 && selectedIdxRef.current < 0) {
+                setHoveredIdx(-1);
+              }
+            }, 260);
+          }
         }}
-        className={`relative z-10 w-full h-[380px] sm:h-[430px] select-none ${
-          hovered ? 'cursor-pointer' : dragRef.current.active ? 'cursor-grabbing' : 'cursor-grab'
+        className={`relative z-10 w-full h-[430px] sm:h-[470px] select-none ${
+          hoveredIdx >= 0 ? 'cursor-pointer' : dragRef.current.active ? 'cursor-grabbing' : 'cursor-grab'
         }`}
       >
         <canvas ref={canvasRef} className="w-full h-full block" />
 
-        {/* Floating Glass Artist HUD Tooltip on Hover */}
-        <AnimatePresence>
-          {hovered && (
+        {/* Right-Side Animated Artist Statistics & Track Exploration Drawer */}
+        <AnimatePresence mode="wait">
+          {activeArtistData && (
             <motion.div
-              key={hovered.node.artist}
-              initial={{ opacity: 0, scale: 0.92 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.94 }}
-              transition={{ duration: 0.14 }}
-              style={{
-                left: Math.min(
-                  (containerRef.current?.clientWidth || 600) - 220,
-                  Math.max(14, hovered.screenX + 20)
-                ),
-                top: Math.max(14, hovered.screenY - 38),
-                borderColor: hexOrRgbToRgba(accentColor, 0.45),
-                boxShadow: `0 16px 40px rgba(0,0,0,0.75), 0 0 26px ${hexOrRgbToRgba(accentColor, 0.25)}`
+              key={activeArtistData.node.artistKey}
+              data-artist-panel="true"
+              onMouseEnter={() => {
+                if (hoverLeaveTimerRef.current) {
+                  window.clearTimeout(hoverLeaveTimerRef.current);
+                  hoverLeaveTimerRef.current = null;
+                }
+                setPanelHovered(true);
               }}
-              className="pointer-events-none absolute z-30 w-52 p-3 rounded-2xl bg-[#0a0a10]/92 backdrop-blur-xl border flex items-center gap-3"
+              onMouseLeave={() => {
+                setPanelHovered(false);
+                if (selectedIdx < 0) {
+                  setHoveredIdx(-1);
+                }
+              }}
+              initial={{ opacity: 0, x: 34, scale: 0.97 }}
+              animate={{ opacity: 1, x: 0, scale: 1 }}
+              exit={{ opacity: 0, x: 26, scale: 0.98 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              style={{
+                borderColor: hexOrRgbToRgba(accentColor, activeArtistData.isCompleted ? 0.45 : 0.24),
+                boxShadow: `0 24px 60px rgba(0,0,0,0.65), 0 0 36px ${hexOrRgbToRgba(accentColor, 0.16)}`
+              }}
+              className="absolute top-3 right-3 bottom-3 z-30 w-[calc(100%-24px)] sm:w-[48%] max-w-[450px] rounded-[22px] bg-[#0a0a0f]/88 backdrop-blur-2xl border overflow-hidden flex flex-col cursor-default"
             >
-              <div className="w-10 h-10 rounded-full overflow-hidden bg-zinc-900 border border-white/20 shrink-0">
-                {hovered.avatarSrc && (
-                  <img src={hovered.avatarSrc} alt="" className="w-full h-full object-cover" />
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-bold text-white truncate">{hovered.node.artist}</div>
-                <div className="text-[10.5px] text-zinc-300 mt-0.5">
-                  {hovered.node.plays} просл. · {hovered.node.sharePct}%
+              {/* Soft inner bloom inside the artist panel */}
+              <div
+                style={{
+                  background: `radial-gradient(circle at 88% 8%, ${hexOrRgbToRgba(accentColor, 0.24)} 0%, transparent 58%)`
+                }}
+                className="pointer-events-none absolute inset-0"
+              />
+
+              {/* Artist Header & Progress */}
+              <div className="relative z-10 px-5 pt-4 pb-3.5 border-b border-white/[0.08]">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div
+                      style={{
+                        borderColor: activeArtistData.isCompleted
+                          ? accentColor
+                          : 'rgba(255,255,255,0.18)',
+                        boxShadow: activeArtistData.isCompleted
+                          ? `0 0 20px ${hexOrRgbToRgba(accentColor, 0.45)}`
+                          : undefined
+                      }}
+                      className="w-13 h-13 rounded-full overflow-hidden bg-zinc-900 border-2 shrink-0"
+                    >
+                      {activeArtistData.avatar ? (
+                        <img
+                          src={activeArtistData.avatar}
+                          alt={activeArtistData.node.artist}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-zinc-500">
+                          <Music2 className="w-5 h-5" />
+                        </div>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-base font-druk text-white truncate leading-tight">
+                        {activeArtistData.node.artist}
+                      </h3>
+                      <div className="flex items-center gap-2 text-[11px] text-zinc-400 mt-1">
+                        <span>{activeArtistData.node.plays} просл.</span>
+                        <span className="text-zinc-600">·</span>
+                        <span>{activeArtistData.node.sharePct}% вкуса</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onSelectArtist(activeArtistData.node.artist)}
+                      title="Открыть страницу артиста"
+                      className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <ArrowUpRight className="w-3.5 h-3.5" />
+                    </button>
+                    {selectedIdx >= 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedIdx(-1);
+                          setHoveredIdx(-1);
+                          setPanelHovered(false);
+                        }}
+                        title="Закрыть"
+                        className="w-8 h-8 rounded-full bg-white/[0.06] hover:bg-white/[0.14] border border-white/[0.10] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-                <div className="text-[9.5px] text-zinc-500 mt-0.5">Клик — открыть артиста</div>
+
+                {/* Exploration Progress Bar */}
+                <div className="mt-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span
+                      style={activeArtistData.isCompleted ? { color: accentColor } : undefined}
+                      className={activeArtistData.isCompleted ? 'font-semibold' : 'text-zinc-300 font-medium'}
+                    >
+                      {activeArtistData.isCompleted
+                        ? 'Изучен на 100%'
+                        : `Изучено ${activeArtistData.pct}%`}
+                    </span>
+                    <span className="font-mono text-zinc-400">
+                      {activeArtistData.unlocked} / {activeArtistData.total} треков
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                    <motion.div
+                      initial={{ width: 0 }}
+                      animate={{ width: `${activeArtistData.pct}%` }}
+                      transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                      style={{
+                        background: activeArtistData.isCompleted
+                          ? `linear-gradient(90deg, ${accentColor}, #ffffff)`
+                          : accentColor,
+                        boxShadow: `0 0 12px ${hexOrRgbToRgba(accentColor, 0.55)}`
+                      }}
+                      className="h-full rounded-full"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Artist Tracks List (Unlocked / Locked) */}
+              <div className="relative z-10 flex-1 overflow-y-auto px-3 py-2.5 space-y-1">
+                {activeArtistData.loading && activeArtistData.items.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-xs text-zinc-400">
+                    Загружаем треки исполнителя...
+                  </div>
+                ) : activeArtistData.items.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-xs text-zinc-500 text-center px-4">
+                    Не удалось загрузить треки этого исполнителя
+                  </div>
+                ) : (
+                  activeArtistData.items.map(({ track, listened }, idx) => {
+                    const isCurrent = currentTrack?.id === track.id;
+                    const allTracks = activeArtistData.items.map((x) => x.track);
+                    return (
+                      <button
+                        key={`${track.id}_${idx}`}
+                        type="button"
+                        onClick={() =>
+                          handlePlayAndUnlock(
+                            track,
+                            allTracks,
+                            activeArtistData.node.artist,
+                            activeArtistData.node.artistKey
+                          )
+                        }
+                        style={
+                          isCurrent
+                            ? {
+                                backgroundColor: hexOrRgbToRgba(accentColor, 0.16),
+                                borderColor: hexOrRgbToRgba(accentColor, 0.35)
+                              }
+                            : undefined
+                        }
+                        className={`w-full group flex items-center gap-3 p-2 rounded-xl border transition-all text-left cursor-pointer ${
+                          isCurrent
+                            ? ''
+                            : listened
+                              ? 'bg-white/[0.03] hover:bg-white/[0.08] border-white/[0.05] hover:border-white/[0.14]'
+                              : 'bg-white/[0.015] hover:bg-white/[0.07] border-transparent hover:border-white/[0.12] opacity-75 hover:opacity-100'
+                        }`}
+                      >
+                        <div className="relative w-10 h-10 rounded-lg overflow-hidden bg-zinc-900 border border-white/10 shrink-0 flex items-center justify-center">
+                          {track.coverUrl ? (
+                            <img
+                              src={track.coverUrl}
+                              alt={track.title}
+                              className={`w-full h-full object-cover transition-all duration-300 ${
+                                listened ? '' : 'grayscale-[55%] group-hover:grayscale-0'
+                              }`}
+                            />
+                          ) : (
+                            <Music2 className="w-4 h-4 text-zinc-600" />
+                          )}
+                          <div
+                            className={`absolute inset-0 bg-black/55 flex items-center justify-center transition-opacity ${
+                              isCurrent ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                            }`}
+                          >
+                            {isCurrent && isPlaying ? (
+                              <Pause className="w-3.5 h-3.5 fill-white text-white" />
+                            ) : (
+                              <Play className="w-3.5 h-3.5 fill-white text-white ml-0.5" />
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <div className="text-xs font-semibold text-white truncate">{track.title}</div>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            {listened ? (
+                              <span
+                                style={{ color: accentColor }}
+                                className="inline-flex items-center gap-1 text-[10px] font-medium"
+                              >
+                                <Check className="w-3 h-3" />
+                                <span>Прослушан</span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[10px] text-zinc-500 group-hover:text-zinc-300 transition-colors">
+                                <Lock className="w-2.5 h-2.5" />
+                                <span>Не прослушан</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <span className="text-[10.5px] font-mono text-zinc-500 shrink-0 pr-1">
+                          {formatDuration(track.duration)}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </motion.div>
           )}
         </AnimatePresence>
-
-        {/* Bottom-Left Subtle Control Hint */}
-        <div className="pointer-events-none absolute bottom-3 left-5 z-20 flex items-center gap-1.5 text-[10px] text-zinc-500">
-          <Compass className="w-3 h-3" />
-          <span>Тяните мышкой, чтобы вращать созвездие · Клик по звезде открывает артиста</span>
-        </div>
       </div>
     </section>
   );

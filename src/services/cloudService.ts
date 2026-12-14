@@ -93,6 +93,31 @@ export interface TasteShelf {
   artists: TasteShelfArtist[];
 }
 
+export interface ArtistExplorationState {
+  tracksByArtist: Record<string, string[]>;
+  completedArtists: string[];
+  updatedAt: number;
+}
+
+export function normalizeExplorationArtistKey(name: string): string {
+  return String(name || '')
+    .toLowerCase()
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .replace(/[^a-z0-9а-яё\s]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeExplorationTrackKey(title: string): string {
+  return String(title || '')
+    .toLowerCase()
+    .replace(/\([^)]*(feat|ft\.?|prod|official|video|audio|lyric|remix)[^)]*\)/gi, ' ')
+    .replace(/\[[^\]]*(feat|ft\.?|prod|official|video|audio|lyric|remix)[^\]]*\]/gi, ' ')
+    .replace(/[^a-z0-9а-яё\s]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export interface FriendDetails {
   profile: CloudProfile;
   totalSeconds: number;
@@ -861,6 +886,98 @@ export async function addCloudRoomTimeTogether(friendIds: string[], deltaSec: nu
   }
 }
 
+export async function getCloudArtistExploration(targetUserId?: string): Promise<ArtistExplorationState> {
+  const empty: ArtistExplorationState = { tracksByArtist: {}, completedArtists: [], updatedAt: 0 };
+  try {
+    let uid = targetUserId;
+    if (!uid) {
+      const { data } = await supabase.auth.getSession();
+      uid = data.session?.user?.id;
+    }
+    if (!uid) return empty;
+    const { data: row } = await supabase
+      .from('user_stats')
+      .select('tracks_json')
+      .eq('user_id', uid)
+      .maybeSingle();
+    const arr: any[] = Array.isArray(row?.tracks_json) ? row.tracks_json : [];
+    const entry = arr.find((x: any) => x && x.__artistExploration && x.exploration);
+    if (!entry?.exploration) return empty;
+    const exp = entry.exploration;
+    const tracksByArtist: Record<string, string[]> = {};
+    if (exp.tracksByArtist && typeof exp.tracksByArtist === 'object') {
+      for (const [k, v] of Object.entries(exp.tracksByArtist)) {
+        if (Array.isArray(v)) {
+          tracksByArtist[k] = Array.from(new Set(v.map((s) => String(s)).filter(Boolean))).slice(0, 200);
+        }
+      }
+    }
+    return {
+      tracksByArtist,
+      completedArtists: Array.isArray(exp.completedArtists)
+        ? Array.from(new Set(exp.completedArtists.map((s: any) => String(s)).filter(Boolean)))
+        : [],
+      updatedAt: Number(exp.updatedAt) || Date.now()
+    };
+  } catch {
+    return empty;
+  }
+}
+
+export async function saveCloudArtistExploration(state: ArtistExplorationState): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return false;
+
+    const { data: existing } = await supabase
+      .from('user_stats')
+      .select('listening_seconds, tracks_json')
+      .eq('user_id', uid)
+      .maybeSingle();
+
+    const arr: any[] = Array.isArray(existing?.tracks_json) ? existing.tracks_json : [];
+    const oldEntry = arr.find((x: any) => x && x.__artistExploration && x.exploration);
+
+    // Union merge with existing cloud exploration so nothing is ever lost across devices
+    const mergedTracks: Record<string, string[]> = {};
+    const oldTracks = oldEntry?.exploration?.tracksByArtist || {};
+    for (const [k, v] of Object.entries(oldTracks)) {
+      if (Array.isArray(v)) mergedTracks[k] = Array.from(new Set(v.map((s) => String(s)).filter(Boolean)));
+    }
+    for (const [k, v] of Object.entries(state.tracksByArtist || {})) {
+      const prev = mergedTracks[k] || [];
+      mergedTracks[k] = Array.from(new Set([...prev, ...(v || []).map((s) => String(s)).filter(Boolean)])).slice(
+        0,
+        200
+      );
+    }
+    const mergedCompleted = Array.from(
+      new Set([
+        ...(Array.isArray(oldEntry?.exploration?.completedArtists) ? oldEntry.exploration.completedArtists : []),
+        ...(state.completedArtists || [])
+      ])
+    ).filter(Boolean);
+
+    const cleanPayload: ArtistExplorationState = {
+      tracksByArtist: mergedTracks,
+      completedArtists: mergedCompleted,
+      updatedAt: Date.now()
+    };
+
+    const rest = arr.filter((x: any) => x && !x.__artistExploration);
+    const { error } = await supabase.from('user_stats').upsert({
+      user_id: uid,
+      listening_seconds: Number(existing?.listening_seconds) || 0,
+      tracks_json: [{ __artistExploration: true, exploration: cleanPayload }, ...rest.slice(0, 298)],
+      updated_at: new Date().toISOString()
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function syncCloudStatsWithLocal(): Promise<boolean> {
   try {
     const { data } = await supabase.auth.getSession();
@@ -871,13 +988,15 @@ export async function syncCloudStatsWithLocal(): Promise<boolean> {
     let pinnedEntry: any = null;
     let shelfEntry: any = null;
     let roomTimeEntry: any = null;
+    let explorationEntry: any = null;
     if (remoteRow) {
       const rawRemoteTracks: any[] = Array.isArray(remoteRow.tracks_json) ? remoteRow.tracks_json : [];
       pinnedEntry = rawRemoteTracks.find((x: any) => x && x.__pinnedFavorite && x.track) || null;
       shelfEntry = rawRemoteTracks.find((x: any) => x && x.__tasteShelf && x.shelf) || null;
       roomTimeEntry = rawRemoteTracks.find((x: any) => x && x.__roomTimeTogether && x.byFriend) || null;
+      explorationEntry = rawRemoteTracks.find((x: any) => x && x.__artistExploration && x.exploration) || null;
       const cleanRemoteTracks = rawRemoteTracks.filter(
-        (x: any) => x && !x.__pinnedFavorite && !x.__tasteShelf && !x.__roomTimeTogether
+        (x: any) => x && !x.__pinnedFavorite && !x.__tasteShelf && !x.__roomTimeTogether && !x.__artistExploration
       );
       const remoteSnap: CloudStatsSnapshot = {
         listeningSeconds: Number(remoteRow.listening_seconds) || 0,
@@ -904,11 +1023,12 @@ export async function syncCloudStatsWithLocal(): Promise<boolean> {
 
     const mergedLocal = await window.norzi.getStatsSnapshot(uid);
     if (mergedLocal) {
-      const mergedTracks = mergedLocal.tracks.slice(0, 297);
+      const mergedTracks = mergedLocal.tracks.slice(0, 296);
       const metaEntries: any[] = [];
       if (pinnedEntry) metaEntries.push(pinnedEntry);
       if (shelfEntry) metaEntries.push(shelfEntry);
       if (roomTimeEntry) metaEntries.push(roomTimeEntry);
+      if (explorationEntry) metaEntries.push(explorationEntry);
       const finalTracks = [...metaEntries, ...mergedTracks];
       const payload: Record<string, any> = {
         user_id: uid,
@@ -948,7 +1068,7 @@ export async function fetchFriendDetails(userId: string): Promise<FriendDetails 
     const secFromMe = Number(myRoomTimeEntry?.byFriend?.[userId]) || 0;
     const roomSecondsTogether = Math.max(secFromFriend, secFromMe);
     const rawTracks: any[] = rawTracksAll.filter(
-      (x: any) => x && !x.__pinnedFavorite && !x.__tasteShelf && !x.__roomTimeTogether
+      (x: any) => x && !x.__pinnedFavorite && !x.__tasteShelf && !x.__roomTimeTogether && !x.__artistExploration
     );
     const totalPlays = rawTracks.reduce((acc, t) => acc + (Number(t.playCount) || 0), 0);
 

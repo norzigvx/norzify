@@ -65,6 +65,21 @@ function getChronotypeLabel(hour: number): string {
   return 'Вечерний вайб';
 }
 
+function toRgba(color: string, alpha: number): string {
+  const a = Math.max(0, Math.min(1, alpha));
+  const c = (color || '#8B5CF6').trim();
+  const rgb = c.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgb) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${a})`;
+  const hex = c.replace('#', '');
+  if (/^[0-9a-f]{6}$/i.test(hex)) {
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
+  }
+  return `rgba(139, 92, 246, ${a})`;
+}
+
 export const StatsView: React.FC = () => {
   const {
     stats,
@@ -153,9 +168,13 @@ export const StatsView: React.FC = () => {
   };
 
   const accent =
-    (user?.accentColor && user.accentColor !== '#FFFFFF' ? user.accentColor : null) ||
-    coverBloomColor ||
+    (coverBloomColor && coverBloomColor.toLowerCase() !== '#ffffff' ? coverBloomColor : null) ||
+    (user?.accentColor && user.accentColor.toLowerCase() !== '#ffffff' ? user.accentColor : null) ||
     '#8B5CF6';
+  const panelBloomStyle = {
+    borderColor: toRgba(accent, 0.2),
+    boxShadow: `0 16px 42px rgba(0,0,0,0.22), 0 0 26px ${toRgba(accent, 0.12)}`
+  };
   const timeFormatted = formatListeningTime(stats.totalSeconds);
   const topTracks = stats.topTracks && stats.topTracks.length > 0
     ? stats.topTracks
@@ -198,11 +217,11 @@ export const StatsView: React.FC = () => {
       {/* Ambient Bloom Orbs */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
         <div
-          style={{ background: `radial-gradient(circle, ${accent}55 0%, transparent 70%)` }}
+          style={{ background: `radial-gradient(circle, ${toRgba(accent, 0.34)} 0%, transparent 70%)` }}
           className="absolute -top-28 left-1/4 w-[520px] h-[320px] rounded-full blur-[130px] opacity-40"
         />
         <div
-          style={{ background: `radial-gradient(circle, #38bdf844 0%, transparent 70%)` }}
+          style={{ background: `radial-gradient(circle, ${toRgba(accent, 0.24)} 0%, transparent 70%)` }}
           className="absolute bottom-[-80px] right-1/6 w-[440px] h-[280px] rounded-full blur-[140px] opacity-35"
         />
       </div>
@@ -255,15 +274,12 @@ export const StatsView: React.FC = () => {
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            style={{
-              borderColor: `${accent}35`,
-              boxShadow: `0 20px 50px rgba(0,0,0,0.22), 0 0 32px ${accent}14`
-            }}
+            style={panelBloomStyle}
             className="relative rounded-[28px] mono-surface border p-6 overflow-hidden flex flex-col justify-between gap-5"
           >
             <div
               style={{
-                background: `linear-gradient(135deg, ${accent}28 0%, transparent 58%), radial-gradient(circle at 92% 10%, ${accent}45 0%, transparent 55%)`
+                background: `linear-gradient(135deg, ${toRgba(accent, 0.14)} 0%, transparent 58%), radial-gradient(circle at 92% 10%, ${toRgba(accent, 0.24)} 0%, transparent 55%)`
               }}
               className="absolute inset-0 pointer-events-none"
             />
@@ -287,9 +303,9 @@ export const StatsView: React.FC = () => {
                         borderColor: 'rgba(255,255,255,0.24)'
                       }
                     : {
-                        backgroundColor: `${accent}22`,
+                        backgroundColor: toRgba(accent, 0.14),
                         color: accent,
-                        borderColor: `${accent}42`
+                        borderColor: toRgba(accent, 0.28)
                       }
                 }
                 className="w-9 h-9 rounded-xl border flex items-center justify-center hover:brightness-125 transition-all cursor-pointer shadow-md"
@@ -300,7 +316,7 @@ export const StatsView: React.FC = () => {
             <div className="relative z-10">
               <div className="flex items-baseline gap-2">
                 <span
-                  style={{ textShadow: `0 0 30px ${accent}44` }}
+                  style={{ textShadow: `0 0 28px ${toRgba(accent, 0.28)}` }}
                   className="text-4xl sm:text-5xl font-druk text-white leading-none"
                 >
                   {timeFormatted.value}
@@ -318,15 +334,12 @@ export const StatsView: React.FC = () => {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.05 }}
-            style={{
-              borderColor: `${accent}35`,
-              boxShadow: `0 20px 50px rgba(0,0,0,0.22), 0 0 32px ${accent}14`
-            }}
+            style={panelBloomStyle}
             className="relative rounded-[28px] mono-surface border p-6 overflow-hidden flex flex-col justify-between gap-4"
           >
             <div
               style={{
-                background: `linear-gradient(135deg, #38bdf822 0%, transparent 58%), radial-gradient(circle at 90% 15%, ${accent}38 0%, transparent 58%)`
+                background: `linear-gradient(135deg, ${toRgba(accent, 0.12)} 0%, transparent 58%), radial-gradient(circle at 90% 15%, ${toRgba(accent, 0.22)} 0%, transparent 58%)`
               }}
               className="absolute inset-0 pointer-events-none"
             />
@@ -338,7 +351,7 @@ export const StatsView: React.FC = () => {
                 Прослушиваний
               </span>
               <div
-                style={{ backgroundColor: `${accent}22`, color: accent, borderColor: `${accent}42` }}
+                style={{ backgroundColor: toRgba(accent, 0.14), color: accent, borderColor: toRgba(accent, 0.28) }}
                 className="w-9 h-9 rounded-xl border flex items-center justify-center"
               >
                 <Headphones className="w-4 h-4" />
@@ -347,7 +360,7 @@ export const StatsView: React.FC = () => {
             <div className="relative z-10 flex items-end justify-between gap-3">
               <div>
                 <div
-                  style={{ textShadow: `0 0 30px ${accent}44` }}
+                  style={{ textShadow: `0 0 28px ${toRgba(accent, 0.28)}` }}
                   className="text-4xl sm:text-5xl font-druk text-white leading-none"
                 >
                   {stats.totalPlays}
@@ -374,10 +387,7 @@ export const StatsView: React.FC = () => {
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1 }}
-            style={{
-              borderColor: `${accent}35`,
-              boxShadow: `0 20px 50px rgba(0,0,0,0.22), 0 0 32px ${accent}14`
-            }}
+            style={panelBloomStyle}
             className="relative rounded-[28px] mono-surface border p-6 overflow-hidden flex flex-col justify-between gap-4"
           >
             {mostPlayedTrack?.coverUrl && (
@@ -388,7 +398,7 @@ export const StatsView: React.FC = () => {
               />
             )}
             <div
-              style={{ background: `radial-gradient(circle at 85% 15%, ${accent}38 0%, transparent 62%)` }}
+              style={{ background: `radial-gradient(circle at 85% 15%, ${toRgba(accent, 0.24)} 0%, transparent 62%)` }}
               className="absolute inset-0 pointer-events-none"
             />
             <div className="relative z-10 flex items-center justify-between">
@@ -436,50 +446,78 @@ export const StatsView: React.FC = () => {
 
         {/* ==================== 4 EXTRA ANALYTICS MINI-CARDS ==================== */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
-          <div className="rounded-2xl mono-surface border border-white/[0.08] p-4 flex items-center justify-between gap-3">
-            <div>
+          <div
+            style={panelBloomStyle}
+            className="relative rounded-2xl mono-surface border p-4 overflow-hidden flex items-center justify-between gap-3"
+          >
+            <div
+              style={{ background: `radial-gradient(circle at 90% 15%, ${toRgba(accent, 0.2)} 0%, transparent 65%)` }}
+              className="pointer-events-none absolute inset-0"
+            />
+            <div className="relative z-10">
               <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Серия дней</div>
               <div className="text-2xl font-druk text-white mt-1">{stats.streakDays ?? 0}</div>
               <div className="text-[11px] text-zinc-500 mt-0.5">дней подряд</div>
             </div>
             <div
-              style={{ backgroundColor: `${accent}1E`, color: accent }}
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: toRgba(accent, 0.14), color: accent }}
+              className="relative z-10 w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
             >
               <Flame className="w-4 h-4" />
             </div>
           </div>
 
-          <div className="rounded-2xl mono-surface border border-white/[0.08] p-4 flex items-center justify-between gap-3">
-            <div>
+          <div
+            style={panelBloomStyle}
+            className="relative rounded-2xl mono-surface border p-4 overflow-hidden flex items-center justify-between gap-3"
+          >
+            <div
+              style={{ background: `radial-gradient(circle at 90% 15%, ${toRgba(accent, 0.2)} 0%, transparent 65%)` }}
+              className="pointer-events-none absolute inset-0"
+            />
+            <div className="relative z-10">
               <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">За сегодня</div>
               <div className="text-2xl font-druk text-white mt-1">{stats.playsToday ?? 0}</div>
               <div className="text-[11px] text-zinc-500 mt-0.5">за 7 дн: {stats.playsThisWeek ?? 0}</div>
             </div>
             <div
-              style={{ backgroundColor: `${accent}1E`, color: accent }}
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: toRgba(accent, 0.14), color: accent }}
+              className="relative z-10 w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
             >
               <CalendarDays className="w-4 h-4" />
             </div>
           </div>
 
-          <div className="rounded-2xl mono-surface border border-white/[0.08] p-4 flex items-center justify-between gap-3">
-            <div>
+          <div
+            style={panelBloomStyle}
+            className="relative rounded-2xl mono-surface border p-4 overflow-hidden flex items-center justify-between gap-3"
+          >
+            <div
+              style={{ background: `radial-gradient(circle at 90% 15%, ${toRgba(accent, 0.2)} 0%, transparent 65%)` }}
+              className="pointer-events-none absolute inset-0"
+            />
+            <div className="relative z-10">
               <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Уникальных</div>
               <div className="text-2xl font-druk text-white mt-1">{stats.uniqueTracks ?? topTracks.length}</div>
               <div className="text-[11px] text-zinc-500 mt-0.5">{stats.uniqueArtists ?? stats.topArtists.length} артистов</div>
             </div>
             <div
-              style={{ backgroundColor: `${accent}1E`, color: accent }}
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: toRgba(accent, 0.14), color: accent }}
+              className="relative z-10 w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
             >
               <Layers className="w-4 h-4" />
             </div>
           </div>
 
-          <div className="rounded-2xl mono-surface border border-white/[0.08] p-4 flex items-center justify-between gap-3">
-            <div className="min-w-0">
+          <div
+            style={panelBloomStyle}
+            className="relative rounded-2xl mono-surface border p-4 overflow-hidden flex items-center justify-between gap-3"
+          >
+            <div
+              style={{ background: `radial-gradient(circle at 90% 15%, ${toRgba(accent, 0.2)} 0%, transparent 65%)` }}
+              className="pointer-events-none absolute inset-0"
+            />
+            <div className="relative z-10 min-w-0">
               <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Пик активности</div>
               <div className="text-2xl font-druk text-white mt-1">
                 {String(peakHour).padStart(2, '0')}:00
@@ -487,8 +525,8 @@ export const StatsView: React.FC = () => {
               <div className="text-[11px] text-zinc-400 mt-0.5 truncate">{getChronotypeLabel(peakHour)}</div>
             </div>
             <div
-              style={{ backgroundColor: `${accent}1E`, color: accent }}
-              className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+              style={{ backgroundColor: toRgba(accent, 0.14), color: accent }}
+              className="relative z-10 w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
             >
               <Activity className="w-4 h-4" />
             </div>
@@ -498,8 +536,15 @@ export const StatsView: React.FC = () => {
         {/* ==================== 24H ACTIVITY + 7-DAY RHYTHM CHARTS ==================== */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
           {/* 24-Hour Listening Activity */}
-          <section className="lg:col-span-7 rounded-[26px] mono-surface border border-white/[0.08] p-5 space-y-4">
-            <div className="flex items-center justify-between">
+          <section
+            style={panelBloomStyle}
+            className="relative lg:col-span-7 rounded-[26px] mono-surface border p-5 overflow-hidden space-y-4"
+          >
+            <div
+              style={{ background: `radial-gradient(circle at 88% 10%, ${toRgba(accent, 0.16)} 0%, transparent 62%)` }}
+              className="pointer-events-none absolute inset-0"
+            />
+            <div className="relative z-10 flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold font-display text-white">Активность по часам суток</h2>
                 <p className="text-[11px] text-zinc-400 mt-0.5">
@@ -508,7 +553,7 @@ export const StatsView: React.FC = () => {
               </div>
               <span className="text-[10px] font-mono text-zinc-500">00:00 — 23:00</span>
             </div>
-            <div className="h-28 flex items-end gap-1 pt-2">
+            <div className="relative z-10 h-28 flex items-end gap-1 pt-2">
               {hourly.map((val, h) => {
                 const pct = Math.max(6, Math.round((val / maxHourly) * 100));
                 const isPeak = h === peakHour && val > 0;
@@ -526,9 +571,9 @@ export const StatsView: React.FC = () => {
                         background: isPeak
                           ? `linear-gradient(to top, ${accent}, #ffffff)`
                           : val > 0
-                            ? `linear-gradient(to top, ${accent}66, ${accent}CC)`
+                            ? `linear-gradient(to top, ${toRgba(accent, 0.42)}, ${toRgba(accent, 0.85)})`
                             : 'rgba(255,255,255,0.08)',
-                        boxShadow: isPeak ? `0 0 14px ${accent}88` : undefined
+                        boxShadow: isPeak ? `0 0 14px ${toRgba(accent, 0.55)}` : undefined
                       }}
                       className="w-full rounded-t-md transition-opacity group-hover:opacity-100"
                     />
@@ -536,7 +581,7 @@ export const StatsView: React.FC = () => {
                 );
               })}
             </div>
-            <div className="flex justify-between text-[10px] font-mono text-zinc-500">
+            <div className="relative z-10 flex justify-between text-[10px] font-mono text-zinc-500">
               <span>00:00</span>
               <span>06:00</span>
               <span>12:00</span>
@@ -546,15 +591,22 @@ export const StatsView: React.FC = () => {
           </section>
 
           {/* 7-Day Rhythm */}
-          <section className="lg:col-span-5 rounded-[26px] mono-surface border border-white/[0.08] p-5 space-y-4">
-            <div className="flex items-center justify-between">
+          <section
+            style={panelBloomStyle}
+            className="relative lg:col-span-5 rounded-[26px] mono-surface border p-5 overflow-hidden space-y-4"
+          >
+            <div
+              style={{ background: `radial-gradient(circle at 88% 10%, ${toRgba(accent, 0.16)} 0%, transparent 62%)` }}
+              className="pointer-events-none absolute inset-0"
+            />
+            <div className="relative z-10 flex items-center justify-between">
               <div>
                 <h2 className="text-sm font-bold font-display text-white">Ритм недели</h2>
                 <p className="text-[11px] text-zinc-400 mt-0.5">Последние 7 дней</p>
               </div>
               <span className="text-xs font-mono text-zinc-300">{stats.playsThisWeek ?? 0} трек.</span>
             </div>
-            <div className="h-28 flex items-end gap-2.5 pt-2">
+            <div className="relative z-10 h-28 flex items-end gap-2.5 pt-2">
               {daily.map((d, idx) => {
                 const pct = Math.max(8, Math.round((d.count / maxDaily) * 100));
                 const isToday = idx === daily.length - 1;
@@ -569,7 +621,7 @@ export const StatsView: React.FC = () => {
                         background: isToday
                           ? `linear-gradient(to top, ${accent}, #ffffff)`
                           : d.count > 0
-                            ? `linear-gradient(to top, ${accent}55, ${accent}BB)`
+                            ? `linear-gradient(to top, ${toRgba(accent, 0.36)}, ${toRgba(accent, 0.78)})`
                             : 'rgba(255,255,255,0.08)'
                       }}
                       className="w-full rounded-t-lg"
@@ -578,7 +630,7 @@ export const StatsView: React.FC = () => {
                 );
               })}
             </div>
-            <div className="flex justify-between gap-2.5 text-[10px] font-medium text-zinc-400">
+            <div className="relative z-10 flex justify-between gap-2.5 text-[10px] font-medium text-zinc-400">
               {daily.map((d, idx) => (
                 <span key={`lbl_${idx}`} className="flex-1 text-center">
                   {d.label}
@@ -596,8 +648,15 @@ export const StatsView: React.FC = () => {
         />
 
         {/* ==================== MOST PLAYED TRACKS (REPLACES TOP ARTISTS!) ==================== */}
-        <section className="rounded-[28px] mono-surface border border-white/[0.08] p-6 space-y-4">
-          <div className="flex items-center justify-between gap-3">
+        <section
+          style={panelBloomStyle}
+          className="relative rounded-[28px] mono-surface border p-6 overflow-hidden space-y-4"
+        >
+          <div
+            style={{ background: `radial-gradient(circle at 92% 6%, ${toRgba(accent, 0.16)} 0%, transparent 55%)` }}
+            className="pointer-events-none absolute inset-0"
+          />
+          <div className="relative z-10 flex items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-druk text-white">Самые прослушиваемые треки</h2>
               <p className="text-xs text-zinc-400 mt-0.5">
@@ -617,11 +676,11 @@ export const StatsView: React.FC = () => {
           </div>
 
           {topTracks.length === 0 ? (
-            <div className="py-12 text-center text-xs text-zinc-500">
+            <div className="relative z-10 py-12 text-center text-xs text-zinc-500">
               Послушайте несколько треков дольше 15 секунд — здесь появится ваш топ самых прослушиваемых треков.
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="relative z-10 space-y-2">
               {topTracks.map((track, idx) => {
                 const rank = idx + 1;
                 const pct = Math.max(8, Math.round(((track.playCount || 1) / maxTrackPlays) * 100));
@@ -699,15 +758,15 @@ export const StatsView: React.FC = () => {
               transition={{ type: 'spring', stiffness: 320, damping: 28 }}
               onClick={(e) => e.stopPropagation()}
               style={{
-                borderColor: settings.theme === 'oled' ? 'rgba(255,255,255,0.16)' : `${accent}38`,
-                boxShadow: `0 28px 90px rgba(0,0,0,0.65), 0 0 50px ${accent}1A`
+                borderColor: settings.theme === 'oled' ? 'rgba(255,255,255,0.16)' : toRgba(accent, 0.24),
+                boxShadow: `0 28px 90px rgba(0,0,0,0.65), 0 0 50px ${toRgba(accent, 0.14)}`
               }}
               className="relative w-full max-w-2xl max-h-[82vh] rounded-[28px] mono-surface border overflow-hidden flex flex-col"
             >
               <div
                 style={{
                   background: `radial-gradient(ellipse 80% 60% at 50% 0%, ${
-                    settings.theme === 'oled' ? 'rgba(255,255,255,0.12)' : `${accent}32`
+                    settings.theme === 'oled' ? 'rgba(255,255,255,0.12)' : toRgba(accent, 0.2)
                   } 0%, transparent 72%)`
                 }}
                 className="pointer-events-none absolute inset-x-0 top-0 h-44"
@@ -719,7 +778,7 @@ export const StatsView: React.FC = () => {
                     style={
                       settings.theme === 'oled'
                         ? { backgroundColor: 'rgba(255,255,255,0.10)', color: '#FFFFFF', borderColor: 'rgba(255,255,255,0.22)' }
-                        : { backgroundColor: `${accent}22`, color: accent, borderColor: `${accent}42` }
+                        : { backgroundColor: toRgba(accent, 0.14), color: accent, borderColor: toRgba(accent, 0.28) }
                     }
                     className="w-10 h-10 rounded-2xl border flex items-center justify-center shrink-0"
                   >
