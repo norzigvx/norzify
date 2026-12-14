@@ -19,3 +19,6 @@ Thumbs.db
 .env
 .env.local
 .env.*.local
+
+# Local OAuth credentials (never push to GitHub)
+build/google-oauth.json

@@ -49,7 +49,7 @@ export const AnimatedBackground: React.FC = () => {
                 : 0.55) * intensity
       );
 
-  const bgPattern = settings.bgPattern || 'grid';
+  const bgPattern = settings.bgPattern || 'stars';
   const isGta6 = settings.theme === 'gta6';
 
   const coverBloomStrength = settings.coverBloomStrength ?? 0.3;
@@ -121,10 +121,35 @@ export const AnimatedBackground: React.FC = () => {
       )}
 
       {settings.animatedBg && bgPattern === 'stars' && (
-        <div
-          style={{ transform: `translate3d(${-offset.x * 0.5}px, ${-offset.y * 0.5}px, 0) scale(1.06)` }}
-          className="absolute -inset-12 bg-pattern-stars transition-transform duration-300 ease-out opacity-95"
-        />
+        <>
+          <div
+            style={{ transform: `translate3d(${-offset.x * 0.5}px, ${-offset.y * 0.5}px, 0) scale(1.06)` }}
+            className="absolute -inset-12 bg-pattern-stars transition-transform duration-300 ease-out opacity-95"
+          />
+          {/* Periodic Smooth Shooting Stars */}
+          <div className="absolute inset-0 overflow-hidden pointer-events-none">
+            <span
+              className="cosmos-shooting-star"
+              style={{ top: '8%', left: '78%', animationDuration: '9.5s', animationDelay: '1.2s' }}
+            />
+            <span
+              className="cosmos-shooting-star"
+              style={{ top: '18%', left: '46%', animationDuration: '13s', animationDelay: '5.4s', width: '115px' }}
+            />
+            <span
+              className="cosmos-shooting-star"
+              style={{ top: '4%', left: '92%', animationDuration: '16.5s', animationDelay: '9.8s', width: '165px' }}
+            />
+            <span
+              className="cosmos-shooting-star"
+              style={{ top: '34%', left: '84%', animationDuration: '19s', animationDelay: '14.2s', width: '125px' }}
+            />
+            <span
+              className="cosmos-shooting-star"
+              style={{ top: '12%', left: '62%', animationDuration: '23s', animationDelay: '19.5s', width: '135px' }}
+            />
+          </div>
+        </>
       )}
 
       {settings.animatedBg && bgPattern === 'crosshair' && (

@@ -26,7 +26,17 @@ export type ThemeId =
   | 'white-violet'
   | 'white-mint'
   | 'white-amber'
-  | 'white-sunset';
+  | 'white-sunset'
+  | 'obsidian'
+  | 'espresso'
+  | 'matcha'
+  | 'bordeaux'
+  | 'slate'
+  | 'tokyo'
+  | 'copper'
+  | 'white-sandstone'
+  | 'white-arctic'
+  | 'white-paper';
 export type TabStyle = 'pill' | 'minimal' | 'glass';
 export type SearchPosition = 'sidebar' | 'topbar';
 export type SidebarPosition = 'left' | 'right' | 'top';

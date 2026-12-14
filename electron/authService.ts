@@ -41,8 +41,32 @@ interface PendingCode {
   expiresAt: number;
 }
 
-const DEFAULT_GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
-const DEFAULT_GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
+function loadBundledGoogleOAuth(): { clientId: string; clientSecret: string } {
+  const candidates = [
+    path.join(__dirname, '../build/google-oauth.json'),
+    path.join(process.resourcesPath || '', 'google-oauth.json')
+  ];
+  for (const p of candidates) {
+    try {
+      if (p && fs.existsSync(p)) {
+        const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+        const cid = String(raw?.clientId || '').trim();
+        const sec = String(raw?.clientSecret || '').trim();
+        if (cid && sec) return { clientId: cid, clientSecret: sec };
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return {
+    clientId: process.env.GOOGLE_CLIENT_ID || '',
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET || ''
+  };
+}
+
+const BUNDLED_GOOGLE = loadBundledGoogleOAuth();
+const DEFAULT_GOOGLE_CLIENT_ID = BUNDLED_GOOGLE.clientId;
+const DEFAULT_GOOGLE_CLIENT_SECRET = BUNDLED_GOOGLE.clientSecret;
 
 function hashPassword(password: string, salt?: string): { hash: string; salt: string } {
   const s = salt || crypto.randomBytes(16).toString('hex');

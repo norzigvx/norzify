@@ -75,6 +75,72 @@ function bloomRgba(color: string | null | undefined, alpha: number): string {
   return `rgba(255, 255, 255, ${alpha})`;
 }
 
+const POPULAR_HINTS: string[] = [
+  'The Weeknd',
+  'Travis Scott',
+  'Playboi Carti',
+  'Kendrick Lamar',
+  'Drake',
+  'Kanye West',
+  'Frank Ocean',
+  'Billie Eilish',
+  'Lana Del Rey',
+  'Arctic Monkeys',
+  'Radiohead',
+  'Deftones',
+  'Tame Impala',
+  'Daft Punk',
+  'Gorillaz',
+  'Linkin Park',
+  'Nirvana',
+  'SZA',
+  'A$AP Rocky',
+  'Future',
+  'Metro Boomin',
+  '21 Savage',
+  'Don Toliver',
+  'Yeat',
+  'Ken Carson',
+  'Destroy Lonely',
+  'Lil Uzi Vert',
+  'Juice WRLD',
+  'XXXTENTACION',
+  'Lil Peep',
+  'Crystal Castles',
+  'Molchat Doma',
+  'ICEGERGERT',
+  'Kai Angel',
+  '9mice',
+  'Friendly Thug 52 NGG',
+  'ALBLAK 52',
+  'OG Buda',
+  'Mayot',
+  'Big Baby Tape',
+  'Kizaru',
+  'Pharaoh',
+  'Saluki',
+  'Boulevard Depo',
+  'Miyagi & Эндшпиль',
+  'Скриптонит',
+  'Оксимирон',
+  'Макс Корж',
+  'Баста',
+  'Три дня дождя',
+  'Король и Шут',
+  'Кино',
+  'Земфира',
+  'Платина',
+  'Молчат Дома',
+  'тёмный принц',
+  'madkid',
+  'королевский XVII',
+  'ivycraft',
+  'MACAN',
+  'Morgenshtern',
+  'DVRST',
+  'Kordhell'
+];
+
 export const SearchView: React.FC = () => {
   const {
     searchQuery,
@@ -84,6 +150,8 @@ export const SearchView: React.FC = () => {
     searchAlbums,
     searchPlaylists,
     playlists,
+    stats,
+    recentTracks,
     user,
     currentTrack,
     coverBloomColor,
@@ -114,6 +182,30 @@ export const SearchView: React.FC = () => {
       return [];
     }
   });
+
+  // Inline 30% opacity ghost autocomplete hint inside the search bar
+  const inlineHint = useMemo(() => {
+    const raw = searchQuery;
+    if (!raw || raw.trim().length < 1 || raw.endsWith('  ')) return '';
+    const qLow = raw.toLowerCase();
+    const pool: string[] = [
+      ...searchHistory,
+      ...(stats?.topArtists || []).map((a) => a.artist),
+      ...(searchArtists || []).map((a) => a.name),
+      ...(recentTracks || []).slice(0, 40).flatMap((t) => [t.artist, t.title]),
+      ...(searchResults || []).slice(0, 20).flatMap((t) => [t.artist, t.title]),
+      ...POPULAR_HINTS
+    ];
+    for (const item of pool) {
+      const clean = (item || '').trim();
+      if (clean.length > raw.length && clean.toLowerCase().startsWith(qLow)) {
+        return clean;
+      }
+    }
+    return '';
+  }, [searchQuery, searchHistory, stats?.topArtists, searchArtists, recentTracks, searchResults]);
+
+  const ghostSuffix = inlineHint ? inlineHint.slice(searchQuery.length) : '';
 
   useEffect(() => {
     const onUpdated = () => {
@@ -563,12 +655,37 @@ export const SearchView: React.FC = () => {
                   hasQuery ? 'w-4 h-4 left-4' : 'w-5 h-5 left-5'
                 }`}
               />
+              {/* Inline 30% opacity ghost autocomplete overlay */}
+              {ghostSuffix && (
+                <div
+                  aria-hidden="true"
+                  style={{ paddingLeft: hasQuery ? '2.75rem' : '3.25rem' }}
+                  className={`pointer-events-none absolute inset-0 z-[5] pr-10 flex items-center whitespace-pre overflow-hidden ${
+                    hasQuery ? 'h-11 text-sm' : 'h-14 text-sm sm:text-base'
+                  }`}
+                >
+                  <span className="invisible">{searchQuery}</span>
+                  <span className="text-white/30 truncate">{ghostSuffix}</span>
+                </div>
+              )}
               <input
                 type="text"
                 autoFocus
                 value={searchQuery}
                 onChange={(e) => setSearch(e.target.value)}
                 onKeyDown={(e) => {
+                  if (
+                    inlineHint &&
+                    (e.key === 'Tab' ||
+                      (e.key === 'ArrowRight' &&
+                        e.currentTarget.selectionStart === searchQuery.length &&
+                        e.currentTarget.selectionEnd === searchQuery.length))
+                  ) {
+                    e.preventDefault();
+                    setSearch(inlineHint);
+                    saveToHistory(inlineHint);
+                    return;
+                  }
                   if (e.key === 'Enter' && searchQuery.trim()) {
                     saveToHistory(searchQuery);
                   }

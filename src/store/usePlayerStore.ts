@@ -291,7 +291,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   customAccent: null,
   borderRadius: 'normal',
   glassBlur: 'medium',
-  bgPattern: 'grid',
+  bgPattern: 'stars',
   bloomIntensity: 2.0,
   trackDensity: 'comfortable',
   animSpeed: 'normal',
@@ -1843,6 +1843,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (!q) {
         set({ searchResults: [], searchArtists: [], searchAlbums: [], searchPlaylists: [], isSearching: false });
         return;
+      }
+
+      const qLow = q.toLowerCase();
+      if (qLow === 'luffy' || qLow === 'луффи' || qLow.startsWith('luffy ') || qLow.startsWith('луффи ')) {
+        const now = Date.now();
+        const last = (window as any).__norziLastLuffyAt || 0;
+        if (now - last > 4300) {
+          (window as any).__norziLastLuffyAt = now;
+          window.dispatchEvent(new CustomEvent('norzify:easter-luffy'));
+        }
       }
       if (!get().isOnline && activeTab !== 'local') {
         const localOnly = get().library.filter(

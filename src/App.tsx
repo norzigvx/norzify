@@ -29,6 +29,7 @@ import { CommandPaletteModal } from './components/Modals/CommandPaletteModal';
 import { UpdateBanner } from './components/UpdateBanner';
 import { ImmersiveMode } from './components/ImmersiveMode';
 import { AmbientScreensaver } from './components/AmbientScreensaver';
+import { LuffyEasterEgg } from './components/LuffyEasterEgg';
 import { MiniWidgetView } from './components/MiniWidgetView';
 import { addCloudRoomTimeTogether } from './services/cloudService';
 import { keyboardEventToCombo } from './utils/hotkeys';
@@ -211,14 +212,28 @@ export const App: React.FC = () => {
       '[data-tilt-panel="true"]:not([data-no-3d="true"]), .mono-surface:not([data-no-3d="true"]):not([data-tilt-card="true"]):not(button):not(input):not(textarea)';
     const ITEM_SELECTOR = 'button:not([data-no-3d="true"]), [data-track-row="true"]';
 
+    const leaveTimers = new WeakMap<HTMLElement, number>();
+
     const clearEl = (el: HTMLElement | null) => {
       if (!el) return;
+      const prevTimer = leaveTimers.get(el);
+      if (prevTimer) window.clearTimeout(prevTimer);
       el.removeAttribute('data-t3d-active');
-      el.removeAttribute('data-t3d-static');
-      el.style.removeProperty('--t3d-x');
-      el.style.removeProperty('--t3d-y');
-      el.style.removeProperty('--t3d-rx');
-      el.style.removeProperty('--t3d-ry');
+      el.setAttribute('data-t3d-leaving', 'true');
+      el.style.setProperty('--t3d-rx', '0deg');
+      el.style.setProperty('--t3d-ry', '0deg');
+      const t = window.setTimeout(() => {
+        if (!el.hasAttribute('data-t3d-active')) {
+          el.removeAttribute('data-t3d-leaving');
+          el.removeAttribute('data-t3d-static');
+          el.style.removeProperty('--t3d-x');
+          el.style.removeProperty('--t3d-y');
+          el.style.removeProperty('--t3d-rx');
+          el.style.removeProperty('--t3d-ry');
+        }
+        leaveTimers.delete(el);
+      }, 560);
+      leaveTimers.set(el, t);
     };
 
     const clearPanel = () => {
@@ -266,6 +281,12 @@ export const App: React.FC = () => {
       const rx = ((0.5 - py) * maxX).toFixed(2);
       const ry = ((px - 0.5) * maxY).toFixed(2);
 
+      const prevTimer = leaveTimers.get(el);
+      if (prevTimer) {
+        window.clearTimeout(prevTimer);
+        leaveTimers.delete(el);
+      }
+      el.removeAttribute('data-t3d-leaving');
       el.setAttribute('data-t3d-active', 'true');
       el.style.setProperty('--t3d-x', `${(px * 100).toFixed(1)}%`);
       el.style.setProperty('--t3d-y', `${(py * 100).toFixed(1)}%`);
@@ -586,6 +607,7 @@ export const App: React.FC = () => {
       <UpdateBanner />
       <ImmersiveMode />
       <AmbientScreensaver />
+      <LuffyEasterEgg />
 
       {/* Toast Notification */}
       <AnimatePresence>

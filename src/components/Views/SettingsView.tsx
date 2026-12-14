@@ -174,6 +174,34 @@ const THEMES: Array<{ id: ThemeId; name: string; desc: string; bg: string; bloom
     desc: 'Белая с закатным bloom',
     bg: 'linear-gradient(135deg,#ffffff,#ffedd5)',
     bloom: '#F97316'
+  },
+  { id: 'obsidian', name: 'Obsidian', desc: 'Графит и холодный титан', bg: '#090A0C', bloom: 'rgba(186,198,216,0.6)' },
+  { id: 'espresso', name: 'Espresso', desc: 'Тёмный эспрессо и карамель', bg: '#0E0A08', bloom: '#C28554' },
+  { id: 'matcha', name: 'Matcha', desc: 'Японский матча и мох', bg: '#080D0A', bloom: '#84B07A' },
+  { id: 'bordeaux', name: 'Bordeaux', desc: 'Винный бордо и бархат', bg: '#100609', bloom: '#A83854' },
+  { id: 'slate', name: 'Slate Studio', desc: 'Скандинавский сине-серый', bg: '#0A0E14', bloom: '#6E96C2' },
+  { id: 'tokyo', name: 'Tokyo Midnight', desc: 'Глубокий индиго и луна', bg: '#070812', bloom: '#727CE0' },
+  { id: 'copper', name: 'Copper', desc: 'Матовая медь и бронза', bg: '#0F0907', bloom: '#C4724A' },
+  {
+    id: 'white-sandstone',
+    name: 'Sandstone',
+    desc: 'Тёплый песок и камень',
+    bg: 'linear-gradient(135deg,#f8f5ef,#e8dfd0)',
+    bloom: '#C4986A'
+  },
+  {
+    id: 'white-arctic',
+    name: 'Arctic',
+    desc: 'Ледяной светлый минимализм',
+    bg: 'linear-gradient(135deg,#f5f9fd,#dce8f5)',
+    bloom: '#78A8DA'
+  },
+  {
+    id: 'white-paper',
+    name: 'Paper',
+    desc: 'Архивная бумага и тушь',
+    bg: 'linear-gradient(135deg,#faf8f4,#ebe6dc)',
+    bloom: '#8C8880'
   }
 ];
 
