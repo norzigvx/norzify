@@ -1319,11 +1319,14 @@ button:disabled,
 }
 
 /* ==================== GLOBAL 3D TILT + 1PX CURSOR-LIT BORDER ENGINE ==================== */
+html[data-3d-tilt='true'] [data-t3d-static='true'] {
+  position: relative;
+}
+
 html[data-3d-tilt='true'] button[data-t3d-active='true'],
 html[data-3d-tilt='true'] [data-track-row='true'][data-t3d-active='true'],
 html[data-3d-tilt='true'] [data-tilt-panel='true'][data-t3d-active='true'],
 html[data-3d-tilt='true'] .mono-surface[data-t3d-active='true'] {
-  position: relative;
   transform: perspective(900px) rotateX(var(--t3d-rx, 0deg)) rotateY(var(--t3d-ry, 0deg));
   transition: transform 0.1s ease-out !important;
   will-change: transform;

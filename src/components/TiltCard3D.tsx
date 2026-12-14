@@ -34,15 +34,22 @@ export const TiltCard3D: React.FC<TiltCard3DProps> = ({
   const enable3dTilt = usePlayerStore((s) => s.settings.enable3dTilt ?? true);
   const active = alwaysEnabled || enable3dTilt;
   const ref = useRef<HTMLDivElement>(null);
+  const baseRectRef = useRef<DOMRect | null>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, hovered: false });
+
+  const handleEnter = () => {
+    if (!active) return;
+    const el = ref.current;
+    if (el) baseRectRef.current = el.getBoundingClientRect();
+  };
 
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!active) return;
     const el = ref.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const px = (e.clientX - rect.left) / rect.width;
-    const py = (e.clientY - rect.top) / rect.height;
+    const rect = baseRectRef.current || el.getBoundingClientRect();
+    const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
     setTilt({
       rx: (0.5 - py) * maxTilt,
       ry: (px - 0.5) * maxTilt * 1.15,
@@ -53,6 +60,7 @@ export const TiltCard3D: React.FC<TiltCard3DProps> = ({
   };
 
   const handleLeave = () => {
+    baseRectRef.current = null;
     if (tilt.hovered) {
       setTilt({ rx: 0, ry: 0, gx: 50, gy: 50, hovered: false });
     }
@@ -64,6 +72,7 @@ export const TiltCard3D: React.FC<TiltCard3DProps> = ({
     <div
       ref={ref}
       data-tilt-card="true"
+      onMouseEnter={active ? handleEnter : undefined}
       onMouseMove={active ? handleMove : undefined}
       onMouseLeave={active ? handleLeave : undefined}
       onClick={onClick}

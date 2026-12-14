@@ -9,6 +9,7 @@ import {
   normalizeExplorationTrackKey,
   saveCloudArtistExploration
 } from '../services/cloudService';
+import { TiltCard3D } from './TiltCard3D';
 import { usePlayerStore } from '../store/usePlayerStore';
 
 export interface ConstellationArtist {
@@ -1083,7 +1084,6 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         borderColor: hexOrRgbToRgba(accentColor, 0.24),
         boxShadow: `0 22px 60px rgba(0,0,0,0.45), 0 0 36px ${hexOrRgbToRgba(accentColor, 0.14)}`
       }}
-      data-tilt-panel="true"
       className="relative rounded-[28px] bg-[#050508]/95 border overflow-hidden"
     >
       {/* Subtle Track-Colored Bloom Backdrop */}
@@ -1173,7 +1173,6 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             <motion.div
               key={activeArtistData.node.artistKey}
               data-artist-panel="true"
-              data-tilt-panel="true"
               onMouseEnter={() => {
                 panelHoveredRef.current = true;
               }}
@@ -1184,12 +1183,19 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: 26, scale: 0.98 }}
               transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-              style={{
-                borderColor: hexOrRgbToRgba(accentColor, activeArtistData.isCompleted ? 0.45 : 0.24),
-                boxShadow: `0 24px 60px rgba(0,0,0,0.65), 0 0 36px ${hexOrRgbToRgba(accentColor, 0.16)}`
-              }}
-              className="absolute top-3 right-3 bottom-3 z-30 w-[calc(100%-24px)] sm:w-[48%] max-w-[450px] rounded-[22px] bg-[#0a0a0f]/88 backdrop-blur-2xl border overflow-hidden flex flex-col cursor-default"
+              className="absolute top-3 right-3 bottom-3 z-30 w-[calc(100%-24px)] sm:w-[48%] max-w-[450px] cursor-default"
             >
+              <TiltCard3D
+                maxTilt={4.5}
+                lift={0}
+                glowColor={hexOrRgbToRgba(accentColor, 0.18)}
+                borderGlowColor={hexOrRgbToRgba(accentColor, 0.78)}
+                style={{
+                  borderColor: hexOrRgbToRgba(accentColor, activeArtistData.isCompleted ? 0.45 : 0.24),
+                  boxShadow: `0 24px 60px rgba(0,0,0,0.65), 0 0 36px ${hexOrRgbToRgba(accentColor, 0.16)}`
+                }}
+                className="w-full h-full rounded-[22px] bg-[#0a0a0f]/88 backdrop-blur-2xl border overflow-hidden flex flex-col"
+              >
               {/* Soft inner bloom inside the artist panel */}
               <div
                 style={{
@@ -1393,6 +1399,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
                   })
                 )}
               </div>
+              </TiltCard3D>
             </motion.div>
           )}
         </AnimatePresence>
