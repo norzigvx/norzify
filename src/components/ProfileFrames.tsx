@@ -36,6 +36,62 @@ import avBoneWreath from '../assets/frames/av_bone-wreath.png';
 import avSepiaLaurel from '../assets/frames/av_sepia-laurel.png';
 import avMercuryDrip from '../assets/frames/av_mercury-drip.png';
 
+// ==================== 20 ULTRA-DETAILED REALISTIC JEWELRY / COQUETTE / GOTHIC / FLAME FRAMES ====================
+import avPastelBows from '../assets/frames/av_pastel-bows.png';
+import avBunnyPastel from '../assets/frames/av_bunny-pastel.png';
+import avAngelPink from '../assets/frames/av_angel-pink.png';
+import avKittenLace from '../assets/frames/av_kitten-lace.png';
+import avNoirButterfliesChain from '../assets/frames/av_noir-butterflies-chain.png';
+import avArchiveSilverWing from '../assets/frames/av_archive-silver-wing.png';
+import avNoirRibbonChrome from '../assets/frames/av_noir-ribbon-chrome.png';
+import avMangaChainSpiral from '../assets/frames/av_manga-chain-spiral.png';
+import avObsidianThornRose from '../assets/frames/av_obsidian-thorn-rose.png';
+import avSmokeSilverFiligree from '../assets/frames/av_smoke-silver-filigree.png';
+import avGraphiteChromeShards from '../assets/frames/av_graphite-chrome-shards.png';
+import avCrimsonVelvetBows from '../assets/frames/av_crimson-velvet-bows.png';
+import avScarletThornCrown from '../assets/frames/av_scarlet-thorn-crown.png';
+import avRubyGothicWings from '../assets/frames/av_ruby-gothic-wings.png';
+import avEmeraldVineCrystal from '../assets/frames/av_emerald-vine-crystal.png';
+import avJadeCyberSigil from '../assets/frames/av_jade-cyber-sigil.png';
+import avSapphireCelestial from '../assets/frames/av_sapphire-celestial.png';
+import avCyberAmethystShard from '../assets/frames/av_cyber-amethyst-shard.png';
+import avInfernoFlameRing from '../assets/frames/av_inferno-flame-ring.png';
+import avBlueHellfireRing from '../assets/frames/av_blue-hellfire-ring.png';
+
+export type CustomFrameId = `custom:${string}`;
+
+export function isCustomGradientFrame(id?: string | null): id is CustomFrameId {
+  if (!id || !id.startsWith('custom:')) return false;
+  const parts = id.slice('custom:'.length).split(',');
+  return parts.length >= 2 && /^#[0-9a-f]{6}$/i.test(parts[0]) && /^#[0-9a-f]{6}$/i.test(parts[1]);
+}
+
+export function parseCustomGradientFrame(id: string): {
+  c1: string;
+  c2: string;
+  animated: boolean;
+  bloom: number;
+} {
+  const parts = id.slice('custom:'.length).split(',');
+  const c1 = /^#[0-9a-f]{6}$/i.test(parts[0] || '') ? parts[0] : '#f472b6';
+  const c2 = /^#[0-9a-f]{6}$/i.test(parts[1] || '') ? parts[1] : '#818cf8';
+  const animated = parts[2] === '1';
+  const bloom = parts[3] === '0' ? 0 : parts[3] === '2' ? 2 : 1;
+  return { c1, c2, animated, bloom };
+}
+
+export function buildCustomGradientFrame(
+  c1: string,
+  c2: string,
+  animated: boolean,
+  bloom: number
+): CustomFrameId {
+  const clean1 = /^#[0-9a-f]{6}$/i.test(c1) ? c1 : '#f472b6';
+  const clean2 = /^#[0-9a-f]{6}$/i.test(c2) ? c2 : '#818cf8';
+  const b = bloom === 0 ? 0 : bloom === 2 ? 2 : 1;
+  return `custom:${clean1},${clean2},${animated ? 1 : 0},${b}`;
+}
+
 export type AvatarFrameId =
   | 'none'
   // Original 11
@@ -71,7 +127,29 @@ export type AvatarFrameId =
   | 'oxblood-thorns'
   | 'bone-wreath'
   | 'sepia-laurel'
-  | 'mercury-drip';
+  | 'mercury-drip'
+  // 20 Ultra-Detailed Realistic Collection
+  | 'pastel-bows'
+  | 'bunny-pastel'
+  | 'angel-pink'
+  | 'kitten-lace'
+  | 'noir-butterflies-chain'
+  | 'archive-silver-wing'
+  | 'noir-ribbon-chrome'
+  | 'manga-chain-spiral'
+  | 'obsidian-thorn-rose'
+  | 'smoke-silver-filigree'
+  | 'graphite-chrome-shards'
+  | 'crimson-velvet-bows'
+  | 'scarlet-thorn-crown'
+  | 'ruby-gothic-wings'
+  | 'emerald-vine-crystal'
+  | 'jade-cyber-sigil'
+  | 'sapphire-celestial'
+  | 'cyber-amethyst-shard'
+  | 'inferno-flame-ring'
+  | 'blue-hellfire-ring'
+  | CustomFrameId;
 
 export type CardFrameId =
   | 'none'
@@ -105,7 +183,8 @@ export type CardFrameId =
   | 'silver-chains-card'
   | 'frost-halo-white'
   | 'ink-calligraphy'
-  | 'obsidian-crown';
+  | 'obsidian-crown'
+  | CustomFrameId;
 
 export interface FrameCatalogItem<T extends string> {
   id: T;
@@ -117,6 +196,28 @@ export interface FrameCatalogItem<T extends string> {
 
 export const AVATAR_FRAMES: FrameCatalogItem<AvatarFrameId>[] = [
   { id: 'none', name: 'Без рамки', tag: 'Классика', previewAccent: '#71717a' },
+
+  // --- 20 NEW ULTRA-DETAILED REALISTIC COLLECTION ---
+  { id: 'pastel-bows', name: 'Розовые Бантики и Жемчуг', tag: 'NEW · Бесплатно', previewAccent: '#f9a8d4' },
+  { id: 'bunny-pastel', name: 'Розовые Ушки и Кружево', tag: 'NEW · Бесплатно', previewAccent: '#fbcfe8' },
+  { id: 'angel-pink', name: 'Розовые Крылья Ангела', tag: 'NEW · Бесплатно', previewAccent: '#f472b6', animated: true },
+  { id: 'kitten-lace', name: 'Кошачьи Ушки и Бант', tag: 'NEW · Бесплатно', previewAccent: '#fda4af' },
+  { id: 'noir-butterflies-chain', name: 'Чёрные Бабочки и Цепи', tag: 'NEW · Бесплатно', previewAccent: '#d4d4d8', animated: true },
+  { id: 'archive-silver-wing', name: 'Архивные Перья (Ч/Б)', tag: 'NEW · Бесплатно', previewAccent: '#f4f4f5', animated: true },
+  { id: 'noir-ribbon-chrome', name: 'Чёрно-Белые Ленты', tag: 'NEW · Бесплатно', previewAccent: '#e4e4e7' },
+  { id: 'manga-chain-spiral', name: 'Манга Цепи (Архив)', tag: 'NEW · Бесплатно', previewAccent: '#d4d4d8' },
+  { id: 'obsidian-thorn-rose', name: 'Чёрная Готика и Розы', tag: 'NEW · Бесплатно', previewAccent: '#a1a1aa' },
+  { id: 'smoke-silver-filigree', name: 'Дымчатое Серебро', tag: 'NEW · Бесплатно', previewAccent: '#cbd5e1' },
+  { id: 'graphite-chrome-shards', name: 'Графитовый Хром', tag: 'NEW · Бесплатно', previewAccent: '#94a3b8' },
+  { id: 'crimson-velvet-bows', name: 'Алые Банты и Рубины', tag: 'NEW · Бесплатно', previewAccent: '#f43f5e' },
+  { id: 'scarlet-thorn-crown', name: 'Кровавые Тернии', tag: 'NEW · Бесплатно', previewAccent: '#e11d48', animated: true },
+  { id: 'ruby-gothic-wings', name: 'Рубиновые Крылья', tag: 'NEW · Бесплатно', previewAccent: '#fb7185', animated: true },
+  { id: 'emerald-vine-crystal', name: 'Изумрудные Кристаллы', tag: 'NEW · Бесплатно', previewAccent: '#34d399' },
+  { id: 'jade-cyber-sigil', name: 'Нефритовый Неон', tag: 'NEW · Бесплатно', previewAccent: '#10b981', animated: true },
+  { id: 'sapphire-celestial', name: 'Сапфировый Космос', tag: 'NEW · Бесплатно', previewAccent: '#60a5fa', animated: true },
+  { id: 'cyber-amethyst-shard', name: 'Кибер-Аметист', tag: 'NEW · Бесплатно', previewAccent: '#a855f7', animated: true },
+  { id: 'inferno-flame-ring', name: 'Пламенное Кольцо', tag: 'NEW · Бесплатно', previewAccent: '#fb923c', animated: true },
+  { id: 'blue-hellfire-ring', name: 'Синее Пламя', tag: 'NEW · Бесплатно', previewAccent: '#38bdf8', animated: true },
 
   // --- 10 Animated Archive / Angelic / Monochrome ---
   { id: 'seraph-wings', name: 'Крылья Серафима', tag: 'Бесплатно', previewAccent: '#ffffff', animated: true },
@@ -233,7 +334,29 @@ const AVATAR_PNG_MAP: Partial<
   'oxblood-thorns': { src: avOxbloodThorns, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
   'bone-wreath': { src: avBoneWreath, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
   'sepia-laurel': { src: avSepiaLaurel, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'mercury-drip': { src: avMercuryDrip, scaleClass: '-inset-[21%] w-[142%] h-[142%]' }
+  'mercury-drip': { src: avMercuryDrip, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
+
+  // 20 Ultra-Detailed Realistic Collection (normalized 512x512 RGBA with generous margins)
+  'pastel-bows': { src: avPastelBows, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
+  'bunny-pastel': { src: avBunnyPastel, scaleClass: '-inset-[24%] w-[148%] h-[148%] -top-[30%]' },
+  'angel-pink': { src: avAngelPink, scaleClass: '-inset-[23%] w-[146%] h-[146%]', animClass: 'nf-anim-breathe', particles: 'petal' },
+  'kitten-lace': { src: avKittenLace, scaleClass: '-inset-[23%] w-[146%] h-[146%] -top-[27%]' },
+  'noir-butterflies-chain': { src: avNoirButterfliesChain, scaleClass: '-inset-[22%] w-[144%] h-[144%]', animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'archive-silver-wing': { src: avArchiveSilverWing, scaleClass: '-inset-[23%] w-[146%] h-[146%]', animClass: 'nf-anim-breathe', particles: 'angel' },
+  'noir-ribbon-chrome': { src: avNoirRibbonChrome, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
+  'manga-chain-spiral': { src: avMangaChainSpiral, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
+  'obsidian-thorn-rose': { src: avObsidianThornRose, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
+  'smoke-silver-filigree': { src: avSmokeSilverFiligree, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
+  'graphite-chrome-shards': { src: avGraphiteChromeShards, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
+  'crimson-velvet-bows': { src: avCrimsonVelvetBows, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
+  'scarlet-thorn-crown': { src: avScarletThornCrown, scaleClass: '-inset-[21%] w-[142%] h-[142%]', animClass: 'nf-anim-shimmer', particles: 'ember' },
+  'ruby-gothic-wings': { src: avRubyGothicWings, scaleClass: '-inset-[23%] w-[146%] h-[146%]', animClass: 'nf-anim-breathe', particles: 'ember' },
+  'emerald-vine-crystal': { src: avEmeraldVineCrystal, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
+  'jade-cyber-sigil': { src: avJadeCyberSigil, scaleClass: '-inset-[21%] w-[142%] h-[142%]', animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'sapphire-celestial': { src: avSapphireCelestial, scaleClass: '-inset-[21%] w-[142%] h-[142%]', animClass: 'nf-anim-halo', particles: 'stars' },
+  'cyber-amethyst-shard': { src: avCyberAmethystShard, scaleClass: '-inset-[21%] w-[142%] h-[142%]', animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'inferno-flame-ring': { src: avInfernoFlameRing, scaleClass: '-inset-[24%] w-[148%] h-[148%]', animClass: 'nf-anim-eclipse', particles: 'ember' },
+  'blue-hellfire-ring': { src: avBlueHellfireRing, scaleClass: '-inset-[24%] w-[148%] h-[148%]', animClass: 'nf-anim-eclipse', particles: 'stars' }
 };
 
 export function encodeProfileFrames(
@@ -257,8 +380,14 @@ export function decodeProfileFrames(badge?: string | null): {
   }
   const raw = badge.slice('frames:'.length);
   const [af, cf, ng] = raw.split('|');
-  const validAf = AVATAR_FRAMES.some((f) => f.id === af) ? (af as AvatarFrameId) : 'none';
-  const validCf = CARD_FRAMES.some((f) => f.id === cf) ? (cf as CardFrameId) : 'none';
+  const validAf =
+    isCustomGradientFrame(af) || AVATAR_FRAMES.some((f) => f.id === af)
+      ? (af as AvatarFrameId)
+      : 'none';
+  const validCf =
+    isCustomGradientFrame(cf) || CARD_FRAMES.some((f) => f.id === cf)
+      ? (cf as CardFrameId)
+      : 'none';
   const validNg = isValidNickGradient(ng) ? (ng as NickGradientId) : 'none';
   return { avatarFrame: validAf, cardFrame: validCf, nickGradient: validNg };
 }
@@ -364,6 +493,43 @@ export function getAvatarFramePng(frameId?: AvatarFrameId | null): string | null
  */
 export const AvatarFrameOverlay: React.FC<{ frameId?: AvatarFrameId | null }> = ({ frameId }) => {
   if (!frameId || frameId === 'none') return null;
+
+  if (isCustomGradientFrame(frameId)) {
+    const { c1, c2, animated, bloom } = parseCustomGradientFrame(frameId);
+    const bloomPx = bloom === 2 ? 22 : bloom === 1 ? 12 : 0;
+    const bloomOpacity = bloom === 2 ? 0.72 : bloom === 1 ? 0.45 : 0;
+    return (
+      <div
+        className="pointer-events-none select-none absolute -inset-[4px] rounded-full z-20"
+        aria-hidden="true"
+      >
+        {/* Outer Gradient Bloom */}
+        {bloom > 0 && (
+          <div
+            style={{
+              background: `conic-gradient(from 0deg, ${c1}, ${c2}, ${c1})`,
+              filter: `blur(${bloomPx}px)`,
+              opacity: bloomOpacity,
+              animation: animated ? 'norzi-grad-spin 4.5s linear infinite' : undefined
+            }}
+            className="absolute inset-0 rounded-full"
+          />
+        )}
+        {/* Crisp Hollow Gradient Ring */}
+        <div
+          style={{
+            padding: '3.5px',
+            background: `conic-gradient(from 0deg, ${c1}, ${c2}, ${c1})`,
+            WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+            WebkitMaskComposite: 'xor',
+            maskComposite: 'exclude',
+            animation: animated ? 'norzi-grad-spin 4.5s linear infinite' : undefined
+          }}
+          className="absolute inset-0 rounded-full"
+        />
+      </div>
+    );
+  }
 
   const png = AVATAR_PNG_MAP[frameId];
   if (png) {
@@ -482,6 +648,36 @@ export const ProfileCardFrameOverlay: React.FC<{ frameId?: CardFrameId | null }>
   if (!frameId || frameId === 'none') return null;
 
   // 20 Native-Resolution Zero-Stretch Profile Card Frames (10 with true live loop animations + 10 static)
+  if (isCustomGradientFrame(frameId)) {
+    const { c1, c2, animated, bloom } = parseCustomGradientFrame(frameId);
+    const bloomShadow =
+      bloom === 2
+        ? `0 0 38px ${c1}55, 0 0 54px ${c2}44, inset 0 0 30px ${c1}26`
+        : bloom === 1
+          ? `0 0 22px ${c1}38, 0 0 32px ${c2}2a, inset 0 0 18px ${c1}18`
+          : 'none';
+    return (
+      <div
+        className="pointer-events-none select-none absolute inset-0 rounded-[inherit] z-20"
+        style={{ boxShadow: bloomShadow }}
+        aria-hidden="true"
+      >
+        <div
+          style={{
+            padding: '2.5px',
+            background: `linear-gradient(125deg, ${c1}, ${c2}, ${c1})`,
+            backgroundSize: animated ? '260% 260%' : '100% 100%',
+            WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+            WebkitMaskComposite: 'xor',
+            maskComposite: 'exclude',
+            animation: animated ? 'norzi-grad-flow 4.8s ease infinite' : undefined
+          }}
+          className="absolute inset-0 rounded-[inherit]"
+        />
+      </div>
+    );
+  }
+
   if (CANVAS_CARD_FRAME_IDS.has(frameId)) {
     return <CardFrameCanvas frameId={frameId} />;
   }

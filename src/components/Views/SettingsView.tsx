@@ -37,7 +37,10 @@ import {
   AvatarFrameOverlay,
   ProfileCardFrameOverlay,
   decodeProfileFrames,
-  encodeProfileFrames
+  encodeProfileFrames,
+  isCustomGradientFrame,
+  parseCustomGradientFrame,
+  buildCustomGradientFrame
 } from '../ProfileFrames';
 import {
   NICK_GRADIENTS,
@@ -309,6 +312,10 @@ export const SettingsView: React.FC = () => {
   const [customGradAnim, setCustomGradAnim] = useState(true);
   const [profFrameTab, setProfFrameTab] = useState<'avatar' | 'card' | 'nick'>('avatar');
   const [profFrameFilter, setProfFrameFilter] = useState<'all' | 'animated' | 'static'>('all');
+  const [customFrameC1, setCustomFrameC1] = useState('#f472b6');
+  const [customFrameC2, setCustomFrameC2] = useState('#818cf8');
+  const [customFrameAnim, setCustomFrameAnim] = useState(true);
+  const [customFrameBloom, setCustomFrameBloom] = useState<number>(2);
   const [tasteShelf, setTasteShelf] = useState<TasteShelf>({ tracks: [], albums: [], artists: [] });
   const [shelfTab, setShelfTab] = useState<'tracks' | 'albums' | 'artists'>('tracks');
   const [shelfQuery, setShelfQuery] = useState('');
@@ -2641,7 +2648,96 @@ export const SettingsView: React.FC = () => {
                         </div>
                       </div>
                     ) : profFrameTab === 'avatar' ? (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
+                      <div className="space-y-4">
+                        {/* Custom Gradient Avatar Frame Builder */}
+                        <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.10] space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-bold text-white">Свой градиент рамки аватара</div>
+                              <div className="text-[11px] text-zinc-400">
+                                Обводка с градиентом, мягким блумом и анимацией
+                              </div>
+                            </div>
+                            <div className="relative w-12 h-12 shrink-0">
+                              <div className="w-12 h-12 rounded-full overflow-hidden bg-zinc-900 border border-white/10 flex items-center justify-center">
+                                {user.avatarUrl ? (
+                                  <img src={user.avatarUrl} alt="" className="w-full h-full object-cover" />
+                                ) : (
+                                  <User className="w-5 h-5 text-zinc-500" />
+                                )}
+                              </div>
+                              <AvatarFrameOverlay
+                                frameId={buildCustomGradientFrame(
+                                  customFrameC1,
+                                  customFrameC2,
+                                  customFrameAnim,
+                                  customFrameBloom
+                                )}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 cursor-pointer text-[11px] text-zinc-300">
+                              <input
+                                type="color"
+                                value={customFrameC1}
+                                onChange={(e) => setCustomFrameC1(e.target.value)}
+                                className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+                              />
+                              Цвет 1
+                            </label>
+                            <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 cursor-pointer text-[11px] text-zinc-300">
+                              <input
+                                type="color"
+                                value={customFrameC2}
+                                onChange={(e) => setCustomFrameC2(e.target.value)}
+                                className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+                              />
+                              Цвет 2
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setCustomFrameAnim((v) => !v)}
+                              className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-colors ${
+                                customFrameAnim
+                                  ? 'bg-white text-black border-white'
+                                  : 'bg-white/[0.06] text-zinc-300 border-white/10 hover:bg-white/[0.12]'
+                              }`}
+                            >
+                              {customFrameAnim ? 'Анимация: ВКЛ' : 'Статичный'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCustomFrameBloom((b) => (b + 1) % 3)}
+                              className="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 transition-colors"
+                            >
+                              Блум: {customFrameBloom === 2 ? 'Сильный' : customFrameBloom === 1 ? 'Мягкий' : 'Выкл'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setProfAvatarFrame(
+                                  buildCustomGradientFrame(
+                                    customFrameC1,
+                                    customFrameC2,
+                                    customFrameAnim,
+                                    customFrameBloom
+                                  )
+                                )
+                              }
+                              className={`ml-auto px-4 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                                isCustomGradientFrame(profAvatarFrame)
+                                  ? 'bg-emerald-400 text-black'
+                                  : 'bg-white text-black hover:bg-zinc-200'
+                              }`}
+                            >
+                              {isCustomGradientFrame(profAvatarFrame) ? 'Применено' : 'Применить'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
                         {AVATAR_FRAMES.filter((f) =>
                           profFrameFilter === 'all'
                             ? true
@@ -2712,9 +2808,92 @@ export const SettingsView: React.FC = () => {
                             </button>
                           );
                         })}
+                        </div>
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
+                      <div className="space-y-4">
+                        {/* Custom Gradient Profile Card Frame Builder */}
+                        <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.10] space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <div className="text-xs font-bold text-white">Свой градиент рамки панели</div>
+                              <div className="text-[11px] text-zinc-400">
+                                Градиентная обводка профиля с блумом и плавной анимацией
+                              </div>
+                            </div>
+                            <div className="relative w-32 h-12 rounded-xl bg-zinc-950/90 border border-white/[0.06] shrink-0">
+                              <ProfileCardFrameOverlay
+                                frameId={buildCustomGradientFrame(
+                                  customFrameC1,
+                                  customFrameC2,
+                                  customFrameAnim,
+                                  customFrameBloom
+                                )}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 cursor-pointer text-[11px] text-zinc-300">
+                              <input
+                                type="color"
+                                value={customFrameC1}
+                                onChange={(e) => setCustomFrameC1(e.target.value)}
+                                className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+                              />
+                              Цвет 1
+                            </label>
+                            <label className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/40 border border-white/10 cursor-pointer text-[11px] text-zinc-300">
+                              <input
+                                type="color"
+                                value={customFrameC2}
+                                onChange={(e) => setCustomFrameC2(e.target.value)}
+                                className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+                              />
+                              Цвет 2
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => setCustomFrameAnim((v) => !v)}
+                              className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition-colors ${
+                                customFrameAnim
+                                  ? 'bg-white text-black border-white'
+                                  : 'bg-white/[0.06] text-zinc-300 border-white/10 hover:bg-white/[0.12]'
+                              }`}
+                            >
+                              {customFrameAnim ? 'Анимация: ВКЛ' : 'Статичный'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setCustomFrameBloom((b) => (b + 1) % 3)}
+                              className="px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-zinc-200 transition-colors"
+                            >
+                              Блум: {customFrameBloom === 2 ? 'Сильный' : customFrameBloom === 1 ? 'Мягкий' : 'Выкл'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setProfCardFrame(
+                                  buildCustomGradientFrame(
+                                    customFrameC1,
+                                    customFrameC2,
+                                    customFrameAnim,
+                                    customFrameBloom
+                                  )
+                                )
+                              }
+                              className={`ml-auto px-4 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                                isCustomGradientFrame(profCardFrame)
+                                  ? 'bg-emerald-400 text-black'
+                                  : 'bg-white text-black hover:bg-zinc-200'
+                              }`}
+                            >
+                              {isCustomGradientFrame(profCardFrame) ? 'Применено' : 'Применить'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3.5">
                         {CARD_FRAMES.filter((f) =>
                           profFrameFilter === 'all'
                             ? true
@@ -2783,6 +2962,7 @@ export const SettingsView: React.FC = () => {
                             </button>
                           );
                         })}
+                        </div>
                       </div>
                     )}
                   </section>

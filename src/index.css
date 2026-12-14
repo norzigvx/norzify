@@ -11,6 +11,27 @@ html[data-game-mode="true"] *::after {
   transition-duration: 0.01ms !important;
 }
 
+@keyframes norzi-grad-spin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes norzi-grad-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
 @font-face {
   font-family: 'Druk Wide Bold';
   src:
