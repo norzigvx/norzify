@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import type { CardFrameId } from './ProfileFrames';
+import { DELUXE_CARD_FRAME_IDS, renderDeluxeCardFrame } from './CardFrameDeluxe';
 
 const ANIMATED_CARD_IDS = new Set<string>([
   'angel-wings-white',
@@ -11,7 +12,8 @@ const ANIMATED_CARD_IDS = new Set<string>([
   'archive-eyes',
   'silver-serpent',
   'chrome-tribal',
-  'ember-veil'
+  'ember-veil',
+  ...DELUXE_CARD_FRAME_IDS
 ]);
 
 export const CANVAS_CARD_FRAME_IDS = new Set<string>([
@@ -36,7 +38,9 @@ export const CANVAS_CARD_FRAME_IDS = new Set<string>([
   'silver-chains-card',
   'frost-halo-white',
   'ink-calligraphy',
-  'obsidian-crown'
+  'obsidian-crown',
+  // 20 New Volumetric Discord-Style Deluxe Card Frames
+  ...DELUXE_CARD_FRAME_IDS
 ]);
 
 function hash(n: number): number {
@@ -641,6 +645,9 @@ function renderCardFrameToCanvas(
   tSec: number
 ) {
   ctx.clearRect(0, 0, W, H);
+  if (renderDeluxeCardFrame(ctx, frameId, L, T, cardW, cardH, tSec)) {
+    return;
+  }
   const R = L + cardW;
   const B = T + cardH;
   const cx = L + cardW / 2;
@@ -1657,9 +1664,9 @@ export const CardFrameCanvas: React.FC<{ frameId: CardFrameId }> = ({ frameId })
       if (w < 10 || h < 10) return false;
       cardW = w;
       cardH = h;
-      padTop = Math.max(28, Math.min(78, Math.round(cardH * 0.3)));
+      padTop = Math.max(38, Math.min(84, Math.round(cardH * 0.34)));
       padBot = Math.max(16, Math.min(38, Math.round(cardH * 0.16)));
-      padX = Math.max(16, Math.min(38, Math.round(cardW * 0.045)));
+      padX = Math.max(20, Math.min(44, Math.round(cardW * 0.055)));
       totalW = cardW + padX * 2;
       totalH = cardH + padTop + padBot;
 
