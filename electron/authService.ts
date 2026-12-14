@@ -49,7 +49,7 @@ function loadBundledGoogleOAuth(): { clientId: string; clientSecret: string } {
   for (const p of candidates) {
     try {
       if (p && fs.existsSync(p)) {
-        const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+        const raw = JSON.parse(fs.readFileSync(p, 'utf8').replace(/^\uFEFF/, ''));
         const cid = String(raw?.clientId || '').trim();
         const sec = String(raw?.clientSecret || '').trim();
         if (cid && sec) return { clientId: cid, clientSecret: sec };
