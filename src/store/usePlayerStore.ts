@@ -34,10 +34,13 @@ import {
   ListeningRoom,
   logoutCloud,
   markCloudOfflineBeacon,
+  normalizeExplorationArtistKey,
+  normalizeExplorationTrackKey,
   pullFullCloudAccountState,
   pushCloudDislikes,
   pushCloudHistory,
   pushCloudLikes,
+  saveCloudArtistExploration,
   sendRoomJoinRequest,
   setMyActiveRoom,
   subscribeToListeningRoom,
@@ -282,6 +285,7 @@ let lastSmtcPosUpdate = 0;
 let listenTicker: ReturnType<typeof setInterval> | null = null;
 let activeTrackListenSec = 0;
 let activeTrackRecordedPlay = false;
+let activeTrackUnlockedTasteMap = false;
 let liveStatsTickCounter = 0;
 let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
 let roomUnsub: (() => void) | null = null;
@@ -468,6 +472,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (repeat === 'one' && currentTrack) {
         activeTrackListenSec = 0;
         activeTrackRecordedPlay = false;
+        activeTrackUnlockedTasteMap = false;
         audioEngine.seek(0);
         audioEngine.togglePlay();
       } else {
@@ -745,6 +750,41 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             activeTrackListenSec += 5;
             liveStatsTickCounter += 1;
 
+            // Taste Map exploration unlock: requires >= 30s of real listening (or >= 80% for tracks < 30s)
+            const tasteThreshold =
+              st.duration > 0 && st.duration < 30 ? Math.max(10, Math.floor(st.duration * 0.8)) : 30;
+            if (!activeTrackUnlockedTasteMap && activeTrackListenSec >= tasteThreshold) {
+              activeTrackUnlockedTasteMap = true;
+              const tr = st.currentTrack;
+              const uid = st.user?.id || 'guest';
+              const aKey = normalizeExplorationArtistKey(tr.artist || '');
+              const tKey = normalizeExplorationTrackKey(tr.title || '');
+              if (aKey && (tr.id || tKey)) {
+                try {
+                  const raw = localStorage.getItem(`norzify_artist_exploration_${uid}`);
+                  const prev = raw ? JSON.parse(raw) : {};
+                  const prevByArtist =
+                    prev?.tracksByArtist && typeof prev.tracksByArtist === 'object' ? prev.tracksByArtist : {};
+                  const prevCompleted = Array.isArray(prev?.completedArtists) ? prev.completedArtists : [];
+                  const nextArtistKeys = Array.from(
+                    new Set([...(prevByArtist[aKey] || []), tr.id, tKey].filter(Boolean))
+                  );
+                  const nextState = {
+                    tracksByArtist: { ...prevByArtist, [aKey]: nextArtistKeys },
+                    completedArtists: prevCompleted,
+                    updatedAt: Date.now()
+                  };
+                  localStorage.setItem(`norzify_artist_exploration_${uid}`, JSON.stringify(nextState));
+                  if (st.user?.id) {
+                    saveCloudArtistExploration(nextState).catch(() => {});
+                  }
+                } catch {
+                  // ignore storage errors
+                }
+              }
+              window.dispatchEvent(new CustomEvent('norzify:taste-map-track-unlocked', { detail: { track: tr } }));
+            }
+
             const threshold = Math.min(15, Math.max(5, Math.floor((st.duration || 45) * 0.35)));
             if (!activeTrackRecordedPlay && activeTrackListenSec >= threshold) {
               activeTrackRecordedPlay = true;
@@ -987,6 +1027,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // Reset smart play-counting session (play is recorded only after >= 15s real listening!)
         activeTrackListenSec = 0;
         activeTrackRecordedPlay = false;
+        activeTrackUnlockedTasteMap = false;
         const curUser = get().user;
         if (window.norzi) {
           if (get().settings.notifications) {

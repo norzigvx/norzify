@@ -375,18 +375,41 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     };
   }, [uidKey, user?.id, isViewingOther, targetUser?.id, stats.totalPlays, recentTracks.length, targetPlayedTracks?.length, targetLikedTracks?.length]);
 
-  // Also mark currently playing track as known listened
+  // Unlock track in Taste Map ONLY after 30 seconds of real listening (dispatched by usePlayerStore)
   useEffect(() => {
-    if (!currentTrack?.title) return;
-    const tKey = normalizeExplorationTrackKey(currentTrack.title);
-    setKnownListenedKeys((prev) => {
-      if (prev.has(currentTrack.id) && (!tKey || prev.has(tKey))) return prev;
-      const next = new Set(prev);
-      if (currentTrack.id) next.add(currentTrack.id);
-      if (tKey) next.add(tKey);
-      return next;
-    });
-  }, [currentTrack?.id, currentTrack?.title]);
+    if (isViewingOther) return;
+    const onUnlocked = (e: Event) => {
+      const tr = (e as CustomEvent<{ track?: Track }>).detail?.track;
+      if (!tr || !tr.title) return;
+      const tKey = normalizeExplorationTrackKey(tr.title);
+      const aKey = normalizeExplorationArtistKey(tr.artist || '');
+
+      setKnownListenedKeys((prev) => {
+        if (prev.has(tr.id) && (!tKey || prev.has(tKey))) return prev;
+        const next = new Set(prev);
+        if (tr.id) next.add(tr.id);
+        if (tKey) next.add(tKey);
+        return next;
+      });
+
+      if (aKey) {
+        setExploration((prev) => {
+          const prevKeys = prev.tracksByArtist[aKey] || [];
+          const nextArtistKeys = Array.from(new Set([...prevKeys, tr.id, tKey].filter(Boolean)));
+          return {
+            ...prev,
+            tracksByArtist: {
+              ...prev.tracksByArtist,
+              [aKey]: nextArtistKeys
+            },
+            updatedAt: Date.now()
+          };
+        });
+      }
+    };
+    window.addEventListener('norzify:taste-map-track-unlocked', onUnlocked);
+    return () => window.removeEventListener('norzify:taste-map-track-unlocked', onUnlocked);
+  }, [isViewingOther]);
 
   // Build infinite multi-shell 3D Fibonacci constellation with User Profile at center (>5 plays only, excluding comma/feat artists)
   const { nodes, edges, bgStars } = useMemo(() => {
@@ -786,9 +809,9 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     activeArtistData?.loading
   ]);
 
-  // Play & unlock track directly from the Artist Exploration panel
+  // Play track from the Artist Exploration panel (unlocks only after 30s of listening)
   const handlePlayAndUnlock = useCallback(
-    (track: Track, allTracks: Track[], artistName: string, artistKey: string) => {
+    (track: Track, allTracks: Track[], _artistName: string, _artistKey: string) => {
       // Lock the artist panel open when interacting with tracks
       if (selectedIdx < 0 && activeIdx >= 0) {
         setSelectedIdx(activeIdx);
@@ -799,67 +822,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       } else {
         playTrack(track, allTracks);
       }
-
-      // Do not overwrite another user's exploration state when viewing their Taste Map
-      if (isViewingOther) return;
-
-      const tKey = normalizeExplorationTrackKey(track.title);
-      const prevKeys = exploration.tracksByArtist[artistKey] || [];
-      const nextArtistKeys = Array.from(new Set([...prevKeys, track.id, tKey].filter(Boolean)));
-
-      // Count how many tracks in the artist catalog are now unlocked
-      const updatedKnown = new Set(knownListenedKeys);
-      if (track.id) updatedKnown.add(track.id);
-      if (tKey) updatedKnown.add(tKey);
-      setKnownListenedKeys(updatedKnown);
-
-      let unlockedNow = 0;
-      for (const tr of allTracks) {
-        const k = normalizeExplorationTrackKey(tr.title);
-        if (
-          (tr.id && (updatedKnown.has(tr.id) || nextArtistKeys.includes(tr.id))) ||
-          (k && (updatedKnown.has(k) || nextArtistKeys.includes(k)))
-        ) {
-          unlockedNow += 1;
-        }
-      }
-
-      const justCompleted =
-        allTracks.length > 0 && unlockedNow >= allTracks.length && !exploration.completedArtists.includes(artistKey);
-
-      const nextState: ArtistExplorationState = {
-        tracksByArtist: {
-          ...exploration.tracksByArtist,
-          [artistKey]: nextArtistKeys
-        },
-        completedArtists:
-          allTracks.length > 0 && unlockedNow >= allTracks.length
-            ? Array.from(new Set([...exploration.completedArtists, artistKey]))
-            : exploration.completedArtists,
-        updatedAt: Date.now()
-      };
-
-      setExploration(nextState);
-      saveLocalExploration(uidKey, nextState);
-      if (user?.id) {
-        saveCloudArtistExploration(nextState).catch(() => {});
-      }
-      if (justCompleted) {
-        setToast(`${artistName} — изучен на 100%`);
-      }
     },
-    [
-      selectedIdx,
-      activeIdx,
-      currentTrack?.id,
-      togglePlay,
-      playTrack,
-      exploration,
-      knownListenedKeys,
-      uidKey,
-      user?.id,
-      setToast
-    ]
+    [selectedIdx, activeIdx, currentTrack?.id, togglePlay, playTrack]
   );
 
   // Mouse wheel zoom (non-passive listener so scrolling over the map zooms instead of scrolling page)
