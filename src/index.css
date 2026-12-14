@@ -1320,15 +1320,19 @@ button:disabled,
 
 /* ==================== GLOBAL 3D TILT + 1PX CURSOR-LIT BORDER ENGINE ==================== */
 html[data-3d-tilt='true'] button[data-t3d-active='true'],
-html[data-3d-tilt='true'] [data-track-row='true'][data-t3d-active='true'] {
+html[data-3d-tilt='true'] [data-track-row='true'][data-t3d-active='true'],
+html[data-3d-tilt='true'] [data-tilt-panel='true'][data-t3d-active='true'],
+html[data-3d-tilt='true'] .mono-surface[data-t3d-active='true'] {
   position: relative;
-  transform: perspective(760px) rotateX(var(--t3d-rx, 0deg)) rotateY(var(--t3d-ry, 0deg));
+  transform: perspective(900px) rotateX(var(--t3d-rx, 0deg)) rotateY(var(--t3d-ry, 0deg));
   transition: transform 0.1s ease-out !important;
   will-change: transform;
 }
 
 html[data-3d-tilt='true'] button[data-t3d-active='true']::after,
-html[data-3d-tilt='true'] [data-track-row='true'][data-t3d-active='true']::after {
+html[data-3d-tilt='true'] [data-track-row='true'][data-t3d-active='true']::after,
+html[data-3d-tilt='true'] [data-tilt-panel='true'][data-t3d-active='true']::after,
+html[data-3d-tilt='true'] .mono-surface[data-t3d-active='true']::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -1337,7 +1341,7 @@ html[data-3d-tilt='true'] [data-track-row='true'][data-t3d-active='true']::after
   pointer-events: none;
   z-index: 30;
   background: radial-gradient(
-    circle 150px at var(--t3d-x, 50%) var(--t3d-y, 50%),
+    circle 180px at var(--t3d-x, 50%) var(--t3d-y, 50%),
     rgba(255, 255, 255, 0.72),
     transparent 72%
   );
@@ -1350,9 +1354,13 @@ html[data-3d-tilt='true'] [data-track-row='true'][data-t3d-active='true']::after
 html[data-3d-tilt='true'][data-theme='pure-white'] button[data-t3d-active='true']::after,
 html[data-3d-tilt='true'][data-theme^='white-'] button[data-t3d-active='true']::after,
 html[data-3d-tilt='true'][data-theme='pure-white'] [data-track-row='true'][data-t3d-active='true']::after,
-html[data-3d-tilt='true'][data-theme^='white-'] [data-track-row='true'][data-t3d-active='true']::after {
+html[data-3d-tilt='true'][data-theme^='white-'] [data-track-row='true'][data-t3d-active='true']::after,
+html[data-3d-tilt='true'][data-theme='pure-white'] [data-tilt-panel='true'][data-t3d-active='true']::after,
+html[data-3d-tilt='true'][data-theme^='white-'] [data-tilt-panel='true'][data-t3d-active='true']::after,
+html[data-3d-tilt='true'][data-theme='pure-white'] .mono-surface[data-t3d-active='true']::after,
+html[data-3d-tilt='true'][data-theme^='white-'] .mono-surface[data-t3d-active='true']::after {
   background: radial-gradient(
-    circle 150px at var(--t3d-x, 50%) var(--t3d-y, 50%),
+    circle 180px at var(--t3d-x, 50%) var(--t3d-y, 50%),
     rgba(15, 15, 24, 0.45),
     transparent 72%
   );

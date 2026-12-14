@@ -388,7 +388,7 @@ export const ProfileView: React.FC = () => {
       </div>
 
       {/* Main Content Container */}
-      <div className="relative z-10 max-w-5xl mx-auto px-6 sm:px-7 py-6 pb-14 space-y-5">
+      <div className="relative z-10 max-w-[1440px] mx-auto px-6 sm:px-8 py-6 pb-14 space-y-5">
         {/* ==================== HERO PROFILE CARD (3D TILT + 1PX BORDER RIM) ==================== */}
         <motion.div
           initial={{ opacity: 0, y: 24, scale: 0.975 }}

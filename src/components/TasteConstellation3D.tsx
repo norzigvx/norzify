@@ -49,13 +49,17 @@ interface BgStar {
 
 interface ArtistCatalogEntry {
   loading: boolean;
+  hasRemoteCatalog: boolean;
   tracks: Track[];
   avatarUrl: string | null;
   followers: number;
 }
 
 // Module-level cache so hovering/clicking artists feels instant across visits
-const artistCatalogCache = new Map<string, { tracks: Track[]; avatarUrl: string | null; followers: number }>();
+const artistCatalogCache = new Map<
+  string,
+  { hasRemoteCatalog: boolean; tracks: Track[]; avatarUrl: string | null; followers: number }
+>();
 
 function hexOrRgbToRgba(color: string, alpha: number): string {
   const a = Math.max(0, Math.min(1, alpha));
@@ -452,7 +456,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       ...prev,
       [artistKey]: {
         loading: true,
-        tracks: knownTracksByArtist[artistKey] || [],
+        hasRemoteCatalog: false,
+        tracks: [],
         avatarUrl: resolvedAvatars[artistName] || activeNode.coverUrl,
         followers: 0
       }
@@ -464,10 +469,31 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         if (window.norzi?.getArtistProfile) {
           profile = await window.norzi.getArtistProfile(artistName);
         }
-        const remoteTracks: Track[] = Array.isArray(profile?.tracks) ? profile!.tracks : [];
-        const localArtistTracks: Track[] = knownTracksByArtist[artistKey] || [];
+        let remoteTracks: Track[] = Array.isArray(profile?.tracks) ? profile!.tracks : [];
 
-        // Deduplicate by normalized title, prioritizing remote tracks with full metadata, capped at 18 tracks
+        // If artist profile returned few/no tracks, supplement with real SoundCloud/YT search for this artist
+        if (remoteTracks.length < 8 && window.norzi?.searchTracks) {
+          try {
+            const searched = await window.norzi.searchTracks(artistName, 'soundcloud');
+            const normTarget = normalizeExplorationArtistKey(artistName);
+            const matched = (searched || []).filter((t) => {
+              const a = normalizeExplorationArtistKey(t.artist || '');
+              const ti = normalizeExplorationTrackKey(t.title || '');
+              return (
+                (a && normTarget && (a.includes(normTarget) || normTarget.includes(a))) ||
+                (ti && normTarget && ti.includes(normTarget))
+              );
+            });
+            remoteTracks = [...remoteTracks, ...(matched.length > 0 ? matched : (searched || []).slice(0, 12))];
+          } catch {
+            // ignore search fallback error
+          }
+        }
+
+        const localArtistTracks: Track[] = knownTracksByArtist[artistKey] || [];
+        const hasRemoteCatalog = remoteTracks.length >= 3;
+
+        // Deduplicate by normalized title, prioritizing remote catalog tracks, capped at 18 tracks
         const seen = new Set<string>();
         const merged: Track[] = [];
         const pushUnique = (tr: Track) => {
@@ -482,6 +508,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
 
         const finalTracks = merged.slice(0, 18);
         const entry = {
+          hasRemoteCatalog,
           tracks: finalTracks,
           avatarUrl: profile?.avatarUrl || resolvedAvatars[artistName] || activeNode.coverUrl,
           followers: Number(profile?.followers) || 0
@@ -500,6 +527,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             ...prev,
             [artistKey]: {
               loading: false,
+              hasRemoteCatalog: false,
               tracks: fallbackTracks,
               avatarUrl: resolvedAvatars[artistName] || activeNode.coverUrl,
               followers: 0
@@ -529,12 +557,14 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
     [knownListenedKeys, exploration.tracksByArtist]
   );
 
-  // Compute active artist exploration stats
+  // Compute active artist exploration stats (strictly real unlocked/total, never false 100%)
   const activeArtistData = useMemo(() => {
     if (!activeNode) return null;
     const artistKey = activeNode.artistKey;
     const cat = catalogMap[artistKey];
-    const tracks = cat?.tracks?.length ? cat.tracks : knownTracksByArtist[artistKey] || [];
+    const loading = !cat || Boolean(cat.loading);
+    const hasRemoteCatalog = Boolean(cat?.hasRemoteCatalog);
+    const tracks = cat?.tracks || [];
     const total = tracks.length;
     let unlocked = 0;
     const items = tracks.map((track) => {
@@ -543,24 +573,28 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       return { track, listened };
     });
     const pct = total > 0 ? Math.round((unlocked / total) * 100) : 0;
-    const isCompleted = (total > 0 && unlocked >= total) || completedArtistsSet.has(artistKey);
+    const isCompleted = !loading && hasRemoteCatalog && total >= 3 && unlocked >= total;
     return {
       node: activeNode,
       avatar: cat?.avatarUrl || resolvedAvatars[activeNode.artist] || activeNode.coverUrl,
-      loading: Boolean(cat?.loading),
+      loading,
+      hasRemoteCatalog,
       items,
       unlocked,
       total,
-      pct: isCompleted && total > 0 ? 100 : pct,
+      pct,
       isCompleted
     };
-  }, [activeNode, catalogMap, knownTracksByArtist, isTrackUnlocked, completedArtistsSet, resolvedAvatars]);
+  }, [activeNode, catalogMap, isTrackUnlocked, resolvedAvatars]);
 
-  // Persist automatic 100% completion to cloud if user already listened to all tracks of active artist
+  // Persist real 100% completion (or clean up false completion) to cloud
   useEffect(() => {
-    if (!activeArtistData || activeArtistData.loading || activeArtistData.total === 0) return;
+    if (!activeArtistData || activeArtistData.loading || !activeArtistData.hasRemoteCatalog || activeArtistData.total < 3) {
+      return;
+    }
     const artistKey = activeArtistData.node.artistKey;
-    if (activeArtistData.unlocked >= activeArtistData.total && !exploration.completedArtists.includes(artistKey)) {
+    const alreadyCompleted = exploration.completedArtists.includes(artistKey);
+    if (activeArtistData.isCompleted && !alreadyCompleted) {
       const allKeys = activeArtistData.items
         .map((it) => normalizeExplorationTrackKey(it.track.title) || it.track.id)
         .filter(Boolean);
@@ -577,8 +611,22 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
       if (user?.id) {
         saveCloudArtistExploration(next).catch(() => {});
       }
+    } else if (!activeArtistData.isCompleted && alreadyCompleted) {
+      const next: ArtistExplorationState = {
+        ...exploration,
+        completedArtists: exploration.completedArtists.filter((k) => k !== artistKey),
+        updatedAt: Date.now()
+      };
+      setExploration(next);
+      saveLocalExploration(uidKey, next);
     }
-  }, [activeArtistData?.unlocked, activeArtistData?.total, activeArtistData?.node.artistKey, activeArtistData?.loading]);
+  }, [
+    activeArtistData?.isCompleted,
+    activeArtistData?.hasRemoteCatalog,
+    activeArtistData?.total,
+    activeArtistData?.node.artistKey,
+    activeArtistData?.loading
+  ]);
 
   // Play & unlock track directly from the Artist Exploration panel
   const handlePlayAndUnlock = useCallback(
@@ -854,8 +902,8 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
           }
         }
 
-        // 3-second hold timer on an artist star before opening (only when no artist is already open)
-        const HOLD_DURATION_MS = 3000;
+        // 1.5-second hold timer on an artist star before opening (only when no artist is already open)
+        const HOLD_DURATION_MS = 1500;
         let holdProgress = 0;
         let holdTargetIdx = -1;
         if (selectedIdxRef.current < 0 && hitIdx >= 0 && !dragRef.current.active) {
@@ -1035,6 +1083,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         borderColor: hexOrRgbToRgba(accentColor, 0.24),
         boxShadow: `0 22px 60px rgba(0,0,0,0.45), 0 0 36px ${hexOrRgbToRgba(accentColor, 0.14)}`
       }}
+      data-tilt-panel="true"
       className="relative rounded-[28px] bg-[#050508]/95 border overflow-hidden"
     >
       {/* Subtle Track-Colored Bloom Backdrop */}
@@ -1124,6 +1173,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             <motion.div
               key={activeArtistData.node.artistKey}
               data-artist-panel="true"
+              data-tilt-panel="true"
               onMouseEnter={() => {
                 panelHoveredRef.current = true;
               }}
@@ -1221,12 +1271,14 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
                       style={activeArtistData.isCompleted ? { color: accentColor } : undefined}
                       className={activeArtistData.isCompleted ? 'font-semibold' : 'text-zinc-300 font-medium'}
                     >
-                      {activeArtistData.isCompleted
-                        ? 'Изучен на 100%'
-                        : `Изучено ${activeArtistData.pct}%`}
+                      {activeArtistData.loading
+                        ? 'Загружаем треки...'
+                        : activeArtistData.isCompleted
+                          ? 'Изучен на 100%'
+                          : `Изучено ${activeArtistData.pct}%`}
                     </span>
                     <span className="font-mono text-zinc-400">
-                      {activeArtistData.unlocked} / {activeArtistData.total} треков
+                      {activeArtistData.loading ? '—' : `${activeArtistData.unlocked} / ${activeArtistData.total} треков`}
                     </span>
                   </div>
                   <div className="w-full h-1.5 rounded-full bg-white/[0.08] overflow-hidden">

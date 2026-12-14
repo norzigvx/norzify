@@ -221,10 +221,19 @@ export const App: React.FC = () => {
         return;
       }
       const el = target.closest(
-        'button:not([data-no-3d="true"]), [data-track-row="true"]'
+        'button:not([data-no-3d="true"]), [data-track-row="true"], [data-tilt-panel="true"]:not([data-no-3d="true"]), .mono-surface:not([data-no-3d="true"]):not([data-tilt-card="true"]):not(input):not(textarea)'
       ) as HTMLElement | null;
 
       if (!el || el.closest('[data-no-3d="true"]')) {
+        clearActive();
+        return;
+      }
+
+      // Skip panels that live inside an explicit TiltCard3D so we never double-tilt
+      if (
+        (el.classList.contains('mono-surface') || el.hasAttribute('data-tilt-panel')) &&
+        el.closest('[data-tilt-card="true"]')
+      ) {
         clearActive();
         return;
       }
@@ -243,9 +252,25 @@ export const App: React.FC = () => {
       const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
       const isRow = el.hasAttribute('data-track-row');
-      // Subtle micro-tilt on long track rows (so scrolling never feels dizzy), crisp tilt on buttons
-      const maxX = isRow ? 1.8 : 7;
-      const maxY = isRow ? 1.4 : 8;
+      const isPanel = el.classList.contains('mono-surface') || el.hasAttribute('data-tilt-panel');
+      // Subtle micro-tilt on long track rows & large panels, crisp tilt on buttons & compact cards
+      let maxX = 7;
+      let maxY = 8;
+      if (isRow) {
+        maxX = 1.8;
+        maxY = 1.4;
+      } else if (isPanel) {
+        if (rect.width > 580 || rect.height > 360) {
+          maxX = 2.2;
+          maxY = 2.2;
+        } else if (rect.width > 280) {
+          maxX = 4.2;
+          maxY = 4.6;
+        } else {
+          maxX = 6.2;
+          maxY = 6.8;
+        }
+      }
       const rx = ((0.5 - py) * maxX).toFixed(2);
       const ry = ((px - 0.5) * maxY).toFixed(2);
 

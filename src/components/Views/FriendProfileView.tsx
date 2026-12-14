@@ -16,14 +16,17 @@ import {
   Music2,
   Heart,
   Clock,
-  Disc3
+  Disc3,
+  Users
 } from 'lucide-react';
 import {
+  CloudProfile,
   fetchFriendDetails,
   formatNorziTag,
   FriendDetails,
   FriendshipItem,
   getCloudFriendships,
+  getCloudMutualFriends,
   removeFriendship,
   sendFriendRequest,
   sendRoomInvite
@@ -78,6 +81,7 @@ export const FriendProfileView: React.FC = () => {
     playTrack,
     joinListeningRoom,
     openArtistProfile,
+    openFriendProfile,
     setActiveView,
     setToast
   } = usePlayerStore();
@@ -90,6 +94,7 @@ export const FriendProfileView: React.FC = () => {
   const [details, setDetails] = useState<FriendDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [friendship, setFriendship] = useState<FriendshipItem | null>(null);
+  const [mutualFriends, setMutualFriends] = useState<CloudProfile[]>([]);
   const [friendBusy, setFriendBusy] = useState(false);
 
   // My local likes & play history for real compatibility calculation
@@ -117,16 +122,19 @@ export const FriendProfileView: React.FC = () => {
     let cancelled = false;
     setLoading(true);
     setArtistAvatars({});
+    setMutualFriends([]);
     loadFriendship(activeFriendId);
 
     Promise.all([
       fetchFriendDetails(activeFriendId),
       window.norzi?.getPlaylistTracks('my-likes').catch(() => []) ?? Promise.resolve([]),
-      window.norzi?.getStatsSnapshot(user?.id).catch(() => null) ?? Promise.resolve(null)
+      window.norzi?.getStatsSnapshot(user?.id).catch(() => null) ?? Promise.resolve(null),
+      getCloudMutualFriends(activeFriendId).catch(() => [])
     ])
-      .then(([res, likes, snap]) => {
+      .then(([res, likes, snap, mutual]) => {
         if (cancelled) return;
         setDetails(res);
+        setMutualFriends(Array.isArray(mutual) ? mutual : []);
         setMyLikedTracks(Array.isArray(likes) ? likes : []);
         const snapTracks = Array.isArray(snap?.tracks) ? snap.tracks : [];
         setMyPlayedTracks(
@@ -396,8 +404,8 @@ export const FriendProfileView: React.FC = () => {
         />
       </div>
 
-      {/* Main Compact Page Container */}
-      <div className="relative z-10 max-w-5xl mx-auto px-6 sm:px-7 py-5 pb-14 space-y-5">
+      {/* Wide Full-Screen Page Container */}
+      <div className="relative z-10 max-w-[1440px] mx-auto px-6 sm:px-8 py-5 pb-14 space-y-5">
         {/* Back button */}
         <button
           onClick={() => setActiveView('friends')}
@@ -879,14 +887,159 @@ export const FriendProfileView: React.FC = () => {
           onOpenArtist={(a) => openArtistProfile(a)}
         />
 
-        {/* ==================== COMPATIBILITY + FAVORITE TRACK ROW ==================== */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        {/* ==================== SIDE PANELS (MUTUAL FRIENDS + ROOM STATS) + COMPATIBILITY + FAVORITE TRACK ==================== */}
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+          {/* Left Side Column: Mutual Friends (left of Compatibility) + Room Time Together below */}
+          <div className="xl:col-span-3 flex flex-col gap-4">
+            {/* Mutual Friends Panel */}
+            <motion.div
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.1 }}
+              className="flex-1"
+            >
+              <TiltCard3D
+                maxTilt={10}
+                glowColor={friendGlow}
+                borderGlowColor={friendBorderGlow}
+                style={{
+                  borderColor: `${accentColor}34`,
+                  boxShadow: `0 18px 46px rgba(0,0,0,0.36), 0 0 30px ${accentColor}16`
+                }}
+                className="h-full rounded-[26px] mono-surface border p-5 flex flex-col gap-3.5 overflow-hidden"
+              >
+                <div
+                  style={{
+                    background: `radial-gradient(circle at 86% 12%, ${accentColor}34 0%, transparent 62%)`
+                  }}
+                  className="absolute inset-0 pointer-events-none"
+                />
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <span
+                    style={{ fontFamily: "'Montserrat', sans-serif" }}
+                    className="text-xs font-bold uppercase tracking-widest text-zinc-300"
+                  >
+                    Общие друзья
+                  </span>
+                  <span
+                    style={{ backgroundColor: `${accentColor}20`, color: accentColor, borderColor: `${accentColor}38` }}
+                    className="px-2 py-0.5 rounded-full border text-[10.5px] font-mono font-semibold"
+                  >
+                    {mutualFriends.length}
+                  </span>
+                </div>
+
+                {mutualFriends.length === 0 ? (
+                  <div className="relative z-10 flex-1 flex flex-col items-center justify-center py-5 text-center gap-2 text-zinc-500">
+                    <Users className="w-5 h-5 opacity-60" />
+                    <span className="text-xs">Пока нет общих друзей</span>
+                  </div>
+                ) : (
+                  <div className="relative z-10 space-y-1.5 max-h-[210px] overflow-y-auto pr-0.5">
+                    {mutualFriends.map((mf) => {
+                      const mfOnline = isOnline(mf.last_seen);
+                      return (
+                        <button
+                          key={mf.id}
+                          type="button"
+                          onClick={() => openFriendProfile(mf.id)}
+                          className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.05] hover:border-white/[0.14] transition-all text-left cursor-pointer"
+                        >
+                          <div className="relative w-9 h-9 rounded-full overflow-hidden bg-zinc-900 border border-white/15 shrink-0 flex items-center justify-center">
+                            {mf.avatar_url ? (
+                              <img src={mf.avatar_url} alt={mf.display_name} className="w-full h-full object-cover" />
+                            ) : (
+                              <User className="w-4 h-4 text-zinc-500" />
+                            )}
+                            <span
+                              className={`absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full border-2 border-black ${
+                                mfOnline ? 'bg-emerald-400' : 'bg-zinc-600'
+                              }`}
+                            />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-white truncate">{mf.display_name}</div>
+                            <div className="text-[10.5px] text-zinc-400 truncate">@{mf.username}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </TiltCard3D>
+            </motion.div>
+
+            {/* Room Stats Together (ONLY when this user is an accepted friend!) */}
+            {friendship?.status === 'accepted' && (
+              <motion.div
+                initial={{ opacity: 0, y: 14 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ delay: 0.14 }}
+              >
+                <TiltCard3D
+                  maxTilt={10}
+                  glowColor={friendGlow}
+                  borderGlowColor={friendBorderGlow}
+                  style={{
+                    borderColor: `${accentColor}34`,
+                    boxShadow: `0 18px 46px rgba(0,0,0,0.36), 0 0 30px ${accentColor}16`
+                  }}
+                  className="rounded-[26px] mono-surface border p-5 flex flex-col justify-between gap-3 overflow-hidden"
+                >
+                  <div
+                    style={{
+                      background: `radial-gradient(circle at 86% 14%, ${accentColor}36 0%, transparent 64%)`
+                    }}
+                    className="absolute inset-0 pointer-events-none"
+                  />
+                  <div className="relative z-10 flex items-center justify-between gap-2">
+                    <span
+                      style={{ fontFamily: "'Montserrat', sans-serif" }}
+                      className="text-xs font-bold uppercase tracking-widest text-zinc-300"
+                    >
+                      В комнатах
+                    </span>
+                    <div
+                      style={{ backgroundColor: `${accentColor}20`, color: accentColor, borderColor: `${accentColor}38` }}
+                      className="w-8 h-8 rounded-xl border flex items-center justify-center shrink-0"
+                    >
+                      <Radio className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+                  <div className="relative z-10">
+                    <div className="flex items-baseline gap-2">
+                      <span
+                        style={hollowNumStyle}
+                        className="text-3xl sm:text-4xl leading-none tracking-tight select-none"
+                      >
+                        {(details.roomSecondsTogether || 0) >= 3600
+                          ? ((details.roomSecondsTogether || 0) / 3600).toFixed(1)
+                          : Math.round((details.roomSecondsTogether || 0) / 60)}
+                      </span>
+                      <span style={{ color: accentColor }} className="text-xs font-druk uppercase">
+                        {(details.roomSecondsTogether || 0) >= 3600 ? 'ч' : 'мин'}
+                      </span>
+                    </div>
+                    <div
+                      style={{ fontFamily: "'Montserrat', sans-serif" }}
+                      className="text-[11px] font-medium text-zinc-400 mt-1.5"
+                    >
+                      {(details.roomSecondsTogether || 0) > 0
+                        ? 'Общее время вместе в комнатах'
+                        : 'Ещё не слушали вместе в комнатах'}
+                    </div>
+                  </div>
+                </TiltCard3D>
+              </motion.div>
+            )}
+          </div>
+
           {/* Musical Compatibility Card (3D Tilt + Crisp Vector Ring + Large Hollow Outlined %) */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.12 }}
-            className="lg:col-span-5"
+            className="xl:col-span-4"
           >
             <TiltCard3D
               maxTilt={10}
@@ -972,7 +1125,7 @@ export const FriendProfileView: React.FC = () => {
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.15 }}
-            className="lg:col-span-7"
+            className="xl:col-span-5"
           >
             <TiltCard3D
               maxTilt={9}

@@ -1210,6 +1210,49 @@ export async function getCloudFriendships(): Promise<FriendshipItem[]> {
   return items;
 }
 
+export async function getCloudMutualFriends(targetUserId: string): Promise<CloudProfile[]> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const myId = data.session?.user?.id;
+    if (!myId || !targetUserId || myId === targetUserId) return [];
+
+    const [myRes, theirRes] = await Promise.all([
+      supabase
+        .from('friendships')
+        .select('requester_id, addressee_id')
+        .eq('status', 'accepted')
+        .or(`requester_id.eq.${myId},addressee_id.eq.${myId}`),
+      supabase
+        .from('friendships')
+        .select('requester_id, addressee_id')
+        .eq('status', 'accepted')
+        .or(`requester_id.eq.${targetUserId},addressee_id.eq.${targetUserId}`)
+    ]);
+
+    const myFriends = new Set<string>();
+    for (const r of (myRes.data || []) as any[]) {
+      const other = r.requester_id === myId ? r.addressee_id : r.requester_id;
+      if (other && other !== targetUserId) myFriends.add(other);
+    }
+
+    const mutualIds: string[] = [];
+    for (const r of (theirRes.data || []) as any[]) {
+      const other = r.requester_id === targetUserId ? r.addressee_id : r.requester_id;
+      if (other && other !== myId && myFriends.has(other)) {
+        mutualIds.push(other);
+      }
+    }
+
+    const uniq = Array.from(new Set(mutualIds));
+    if (uniq.length === 0) return [];
+
+    const { data: profiles } = await supabase.from('profiles').select('*').in('id', uniq);
+    return (profiles || []) as CloudProfile[];
+  } catch {
+    return [];
+  }
+}
+
 export async function sendFriendRequest(targetUserId: string): Promise<void> {
   const { data } = await supabase.auth.getSession();
   const myId = data.session?.user?.id;

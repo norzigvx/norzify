@@ -63,6 +63,7 @@ export const TiltCard3D: React.FC<TiltCard3DProps> = ({
   return (
     <div
       ref={ref}
+      data-tilt-card="true"
       onMouseMove={active ? handleMove : undefined}
       onMouseLeave={active ? handleLeave : undefined}
       onClick={onClick}

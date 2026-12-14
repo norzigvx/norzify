@@ -531,7 +531,7 @@ export const SettingsView: React.FC = () => {
   ];
 
   return (
-    <div className="h-full flex flex-col px-8 py-6 min-h-0 max-w-5xl">
+    <div className="h-full w-full flex flex-col px-8 py-6 min-h-0 max-w-5xl mx-auto">
       <div className="shrink-0 mb-5">
         <h1 className="text-3xl font-bold font-display text-white">Настройки</h1>
 
