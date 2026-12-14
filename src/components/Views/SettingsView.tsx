@@ -2938,7 +2938,7 @@ export const SettingsView: React.FC = () => {
                                   }}
                                   className="absolute inset-0 rounded-xl pointer-events-none"
                                 />
-                                <ProfileCardFrameOverlay frameId={frame.id} />
+                                <ProfileCardFrameOverlay frameId={frame.id} compact />
                                 <div className="relative z-10 w-8 h-8 rounded-full bg-white/15 border border-white/20 shrink-0" />
                                 <div className="relative z-10 space-y-1 flex-1 min-w-0">
                                   <div className="h-2 w-16 rounded-full bg-white/30" />

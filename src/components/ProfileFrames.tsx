@@ -58,6 +58,30 @@ import avCyberAmethystShard from '../assets/frames/av_cyber-amethyst-shard.png';
 import avInfernoFlameRing from '../assets/frames/av_inferno-flame-ring.png';
 import avBlueHellfireRing from '../assets/frames/av_blue-hellfire-ring.png';
 
+// ==================== 20 ULTRA-DETAILED 9-SLICE REALISTIC PROFILE CARD FRAMES ====================
+import cf2PastelBows from '../assets/frames/cf2_pastel-bows.png';
+import cf2BunnyPastel from '../assets/frames/cf2_bunny-pastel.png';
+import cf2AngelPink from '../assets/frames/cf2_angel-pink.png';
+import cf2KittenLace from '../assets/frames/cf2_kitten-lace.png';
+import cf2NoirButterfliesChain from '../assets/frames/cf2_noir-butterflies-chain.png';
+import cf2ArchiveSilverWing from '../assets/frames/cf2_archive-silver-wing.png';
+import cf2NoirRibbonChrome from '../assets/frames/cf2_noir-ribbon-chrome.png';
+import cf2MangaChainSpiral from '../assets/frames/cf2_manga-chain-spiral.png';
+import cf2ObsidianThornRose from '../assets/frames/cf2_obsidian-thorn-rose.png';
+import cf2SmokeSilverFiligree from '../assets/frames/cf2_smoke-silver-filigree.png';
+import cf2GraphiteChromeShards from '../assets/frames/cf2_graphite-chrome-shards.png';
+import cf2CrimsonVelvetBows from '../assets/frames/cf2_crimson-velvet-bows.png';
+import cf2ScarletThornCrown from '../assets/frames/cf2_scarlet-thorn-crown.png';
+import cf2RubyGothicWings from '../assets/frames/cf2_ruby-gothic-wings.png';
+import cf2EmeraldVineCrystal from '../assets/frames/cf2_emerald-vine-crystal.png';
+import cf2JadeCyberSigil from '../assets/frames/cf2_jade-cyber-sigil.png';
+import cf2SapphireCelestial from '../assets/frames/cf2_sapphire-celestial.png';
+import cf2CyberAmethystShard from '../assets/frames/cf2_cyber-amethyst-shard.png';
+import cf2InfernoFlameRing from '../assets/frames/cf2_inferno-flame-ring.png';
+import cf2BlueHellfireRing from '../assets/frames/cf2_blue-hellfire-ring.png';
+import cr2BunnyPastel from '../assets/frames/cr2_bunny-pastel.png';
+import cr2KittenLace from '../assets/frames/cr2_kitten-lace.png';
+
 export type CustomFrameId = `custom:${string}`;
 
 export function isCustomGradientFrame(id?: string | null): id is CustomFrameId {
@@ -184,6 +208,27 @@ export type CardFrameId =
   | 'frost-halo-white'
   | 'ink-calligraphy'
   | 'obsidian-crown'
+  // 20 Ultra-Detailed Realistic 9-Slice Card Frames
+  | 'pastel-bows-card'
+  | 'bunny-pastel-card'
+  | 'angel-pink-card'
+  | 'kitten-lace-card'
+  | 'noir-butterflies-card'
+  | 'archive-silver-wing-card'
+  | 'noir-ribbon-chrome-card'
+  | 'manga-chain-spiral-card'
+  | 'obsidian-thorn-rose-card'
+  | 'smoke-silver-filigree-card'
+  | 'graphite-chrome-shards-card'
+  | 'crimson-velvet-bows-card'
+  | 'scarlet-thorn-crown-card'
+  | 'ruby-gothic-wings-card'
+  | 'emerald-vine-crystal-card'
+  | 'jade-cyber-sigil-card'
+  | 'sapphire-celestial-card'
+  | 'cyber-amethyst-shard-card'
+  | 'inferno-flame-card'
+  | 'blue-hellfire-card'
   | CustomFrameId;
 
 export interface FrameCatalogItem<T extends string> {
@@ -259,6 +304,28 @@ export const AVATAR_FRAMES: FrameCatalogItem<AvatarFrameId>[] = [
 
 export const CARD_FRAMES: FrameCatalogItem<CardFrameId>[] = [
   { id: 'none', name: 'Без рамки', tag: 'Классика', previewAccent: '#71717a' },
+
+  // --- 20 NEW ULTRA-DETAILED REALISTIC 9-SLICE CARD FRAMES ---
+  { id: 'pastel-bows-card', name: 'Розовые Бантики и Жемчуг', tag: 'NEW · Бесплатно', previewAccent: '#f9a8d4' },
+  { id: 'bunny-pastel-card', name: 'Розовые Ушки и Кружево', tag: 'NEW · Бесплатно', previewAccent: '#fbcfe8' },
+  { id: 'angel-pink-card', name: 'Розовые Крылья Ангела', tag: 'NEW · Бесплатно', previewAccent: '#f472b6', animated: true },
+  { id: 'kitten-lace-card', name: 'Кошачьи Ушки и Бант', tag: 'NEW · Бесплатно', previewAccent: '#fda4af' },
+  { id: 'noir-butterflies-card', name: 'Чёрные Бабочки и Цепи', tag: 'NEW · Бесплатно', previewAccent: '#d4d4d8', animated: true },
+  { id: 'archive-silver-wing-card', name: 'Архивные Перья (Ч/Б)', tag: 'NEW · Бесплатно', previewAccent: '#f4f4f5', animated: true },
+  { id: 'noir-ribbon-chrome-card', name: 'Чёрно-Белые Ленты', tag: 'NEW · Бесплатно', previewAccent: '#e4e4e7' },
+  { id: 'manga-chain-spiral-card', name: 'Манга Цепи (Архив)', tag: 'NEW · Бесплатно', previewAccent: '#d4d4d8' },
+  { id: 'obsidian-thorn-rose-card', name: 'Чёрная Готика и Розы', tag: 'NEW · Бесплатно', previewAccent: '#a1a1aa' },
+  { id: 'smoke-silver-filigree-card', name: 'Дымчатое Серебро', tag: 'NEW · Бесплатно', previewAccent: '#cbd5e1' },
+  { id: 'graphite-chrome-shards-card', name: 'Графитовый Хром', tag: 'NEW · Бесплатно', previewAccent: '#94a3b8' },
+  { id: 'crimson-velvet-bows-card', name: 'Алые Банты и Рубины', tag: 'NEW · Бесплатно', previewAccent: '#f43f5e' },
+  { id: 'scarlet-thorn-crown-card', name: 'Кровавые Тернии', tag: 'NEW · Бесплатно', previewAccent: '#e11d48', animated: true },
+  { id: 'ruby-gothic-wings-card', name: 'Рубиновые Крылья', tag: 'NEW · Бесплатно', previewAccent: '#fb7185', animated: true },
+  { id: 'emerald-vine-crystal-card', name: 'Изумрудные Кристаллы', tag: 'NEW · Бесплатно', previewAccent: '#34d399' },
+  { id: 'jade-cyber-sigil-card', name: 'Нефритовый Неон', tag: 'NEW · Бесплатно', previewAccent: '#10b981', animated: true },
+  { id: 'sapphire-celestial-card', name: 'Сапфировый Космос', tag: 'NEW · Бесплатно', previewAccent: '#60a5fa', animated: true },
+  { id: 'cyber-amethyst-shard-card', name: 'Кибер-Аметист', tag: 'NEW · Бесплатно', previewAccent: '#a855f7', animated: true },
+  { id: 'inferno-flame-card', name: 'Пламенная Панель', tag: 'NEW · Бесплатно', previewAccent: '#fb923c', animated: true },
+  { id: 'blue-hellfire-card', name: 'Синее Пламя', tag: 'NEW · Бесплатно', previewAccent: '#38bdf8', animated: true },
 
   // --- 10 Animated Archive / Angelic / Monochrome ---
   { id: 'angel-wings-white', name: 'Ангельские Крылья', tag: 'Бесплатно', previewAccent: '#ffffff', animated: true },
@@ -644,7 +711,44 @@ export const AvatarFrameOverlay: React.FC<{ frameId?: AvatarFrameId | null }> = 
 /**
  * Rich sculpted & textured Profile Card Frame overlay (20 new textured RGBA PNGs + 8 original 3D sculpted frames).
  */
-export const ProfileCardFrameOverlay: React.FC<{ frameId?: CardFrameId | null }> = ({ frameId }) => {
+const CARD_9SLICE_MAP: Partial<
+  Record<
+    CardFrameId,
+    {
+      src: string;
+      crest?: string;
+      glow: string;
+      animClass?: string;
+      particles?: ParticleKind;
+    }
+  >
+> = {
+  'pastel-bows-card': { src: cf2PastelBows, glow: 'rgba(249,168,212,0.34)' },
+  'bunny-pastel-card': { src: cf2BunnyPastel, crest: cr2BunnyPastel, glow: 'rgba(251,207,232,0.36)' },
+  'angel-pink-card': { src: cf2AngelPink, glow: 'rgba(244,114,182,0.36)', animClass: 'nf-anim-shimmer', particles: 'petal' },
+  'kitten-lace-card': { src: cf2KittenLace, crest: cr2KittenLace, glow: 'rgba(253,164,175,0.34)' },
+  'noir-butterflies-card': { src: cf2NoirButterfliesChain, glow: 'rgba(212,212,216,0.22)', animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'archive-silver-wing-card': { src: cf2ArchiveSilverWing, glow: 'rgba(244,244,245,0.28)', animClass: 'nf-anim-shimmer', particles: 'angel' },
+  'noir-ribbon-chrome-card': { src: cf2NoirRibbonChrome, glow: 'rgba(228,228,231,0.24)' },
+  'manga-chain-spiral-card': { src: cf2MangaChainSpiral, glow: 'rgba(212,212,216,0.22)' },
+  'obsidian-thorn-rose-card': { src: cf2ObsidianThornRose, glow: 'rgba(161,161,170,0.20)' },
+  'smoke-silver-filigree-card': { src: cf2SmokeSilverFiligree, glow: 'rgba(203,213,225,0.26)' },
+  'graphite-chrome-shards-card': { src: cf2GraphiteChromeShards, glow: 'rgba(148,163,184,0.24)' },
+  'crimson-velvet-bows-card': { src: cf2CrimsonVelvetBows, glow: 'rgba(244,63,94,0.36)' },
+  'scarlet-thorn-crown-card': { src: cf2ScarletThornCrown, glow: 'rgba(225,29,72,0.38)', animClass: 'nf-anim-shimmer', particles: 'ember' },
+  'ruby-gothic-wings-card': { src: cf2RubyGothicWings, glow: 'rgba(251,113,133,0.36)', animClass: 'nf-anim-shimmer', particles: 'ember' },
+  'emerald-vine-crystal-card': { src: cf2EmeraldVineCrystal, glow: 'rgba(52,211,153,0.34)' },
+  'jade-cyber-sigil-card': { src: cf2JadeCyberSigil, glow: 'rgba(16,185,129,0.38)', animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'sapphire-celestial-card': { src: cf2SapphireCelestial, glow: 'rgba(96,165,250,0.38)', animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'cyber-amethyst-shard-card': { src: cf2CyberAmethystShard, glow: 'rgba(168,85,247,0.40)', animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'inferno-flame-card': { src: cf2InfernoFlameRing, glow: 'rgba(251,146,60,0.44)', animClass: 'nf-anim-eclipse', particles: 'ember' },
+  'blue-hellfire-card': { src: cf2BlueHellfireRing, glow: 'rgba(56,189,248,0.44)', animClass: 'nf-anim-eclipse', particles: 'stars' }
+};
+
+export const ProfileCardFrameOverlay: React.FC<{ frameId?: CardFrameId | null; compact?: boolean }> = ({
+  frameId,
+  compact = false
+}) => {
   if (!frameId || frameId === 'none') return null;
 
   // 20 Native-Resolution Zero-Stretch Profile Card Frames (10 with true live loop animations + 10 static)
@@ -674,6 +778,50 @@ export const ProfileCardFrameOverlay: React.FC<{ frameId?: CardFrameId | null }>
           }}
           className="absolute inset-0 rounded-[inherit]"
         />
+      </div>
+    );
+  }
+
+  const nineSlice = CARD_9SLICE_MAP[frameId];
+  if (nineSlice) {
+    return (
+      <div
+        className="pointer-events-none select-none absolute inset-0 rounded-[inherit] z-20"
+        style={{
+          boxShadow: `0 0 ${compact ? '18px' : '32px'} ${nineSlice.glow}, inset 0 0 ${compact ? '14px' : '24px'} ${nineSlice.glow}`
+        }}
+        aria-hidden="true"
+      >
+        {/* Crisp Unstretched Photorealistic 9-Slice Frame Border */}
+        <div
+          style={{
+            borderStyle: 'solid',
+            borderColor: 'transparent',
+            borderWidth: compact ? '20px' : '34px',
+            borderImageSource: `url(${nineSlice.src})`,
+            borderImageSlice: '148',
+            borderImageWidth: compact ? '26px' : '44px',
+            borderImageOutset: compact ? '9px' : '16px',
+            borderImageRepeat: 'round',
+            filter: 'drop-shadow(0 6px 14px rgba(0,0,0,0.62))'
+          }}
+          className={`absolute inset-0 ${nineSlice.animClass || ''}`}
+        />
+        {/* Optional Unstretched Top-Center Crest (Bunny / Kitten Ears) */}
+        {nineSlice.crest && (
+          <img
+            src={nineSlice.crest}
+            alt=""
+            draggable={false}
+            style={{
+              filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.6))'
+            }}
+            className={`pointer-events-none select-none absolute left-1/2 -translate-x-1/2 z-30 object-contain max-w-none ${
+              compact ? '-top-8 w-20 h-11' : '-top-14 sm:-top-16 w-40 sm:w-44 h-22 sm:h-24'
+            }`}
+          />
+        )}
+        {!compact && <AmbientParticles kind={nineSlice.particles} variant="card" />}
       </div>
     );
   }
