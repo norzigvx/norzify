@@ -504,224 +504,144 @@
       animation: hero-fade 1.2s cubic-bezier(0.16, 1, 0.3, 1) 0.28s forwards;
     }
 
-    .hero-pills {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 4px;
-    }
-
-    .hero-pill {
-      padding: 6px 13px;
-      border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.045);
-      border: 1px solid rgba(255, 255, 255, 0.10);
-      font-size: 11px;
+    .os-compat {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 12px;
       font-weight: 500;
-      color: rgba(255, 255, 255, 0.72);
-      backdrop-filter: blur(12px);
+      color: rgba(255, 255, 255, 0.56);
+      letter-spacing: 0.02em;
+      user-select: none;
     }
 
-    /* Right Side: Interactive 3D Floating Norzify Showcase Card */
+    .os-compat svg {
+      width: 15px;
+      height: 15px;
+      color: rgba(255, 255, 255, 0.85);
+    }
+
+    .os-compat-sep {
+      width: 3px;
+      height: 3px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.25);
+    }
+
+    /* Right Side: 3D Floating Real App Window Stack (Linear / Arc style) */
     .hero-right {
       display: flex;
-      justify-content: center;
-      perspective: 1300px;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      perspective: 1400px;
       opacity: 0;
-      animation: hero-fade 1.3s cubic-bezier(0.16, 1, 0.3, 1) 0.42s forwards;
+      animation: hero-fade 1.3s cubic-bezier(0.16, 1, 0.3, 1) 0.38s forwards;
     }
 
-    .hero-3d-deck {
+    .window-stack-stage {
       position: relative;
       width: 100%;
-      max-width: 440px;
-      border-radius: 28px;
-      background: rgba(12, 12, 16, 0.66);
-      backdrop-filter: blur(28px);
-      -webkit-backdrop-filter: blur(28px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      padding: 24px;
-      box-shadow:
-        0 32px 90px rgba(0, 0, 0, 0.82),
-        0 0 60px rgba(255, 255, 255, 0.07),
-        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      max-width: 560px;
+      aspect-ratio: 16 / 10;
       transform-style: preserve-3d;
+      cursor: pointer;
       transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform;
     }
 
-    .deck-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: 18px;
-      transform: translateZ(16px);
+    .stack-bloom {
+      position: absolute;
+      inset: -14%;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.16) 0%, transparent 68%);
+      filter: blur(42px);
+      pointer-events: none;
+      transform: translateZ(-80px);
     }
 
-    .deck-badge {
+    .app-win-card {
+      position: absolute;
+      inset: 0;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: #060609;
+      box-shadow:
+        0 34px 90px rgba(0, 0, 0, 0.88),
+        0 0 44px rgba(255, 255, 255, 0.06);
+      transition:
+        transform 0.65s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.55s ease,
+        filter 0.55s ease;
+      will-change: transform, opacity;
+    }
+
+    .app-win-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .app-win-card[data-pos="0"] {
+      z-index: 4;
+      opacity: 1;
+      transform: translate3d(0, 0, 28px) scale(1);
+    }
+
+    .app-win-card[data-pos="1"] {
+      z-index: 3;
+      opacity: 0.62;
+      filter: brightness(0.68);
+      transform: translate3d(18px, -18px, -36px) scale(0.95);
+    }
+
+    .app-win-card[data-pos="2"] {
+      z-index: 2;
+      opacity: 0.32;
+      filter: brightness(0.45);
+      transform: translate3d(34px, -34px, -96px) scale(0.90);
+    }
+
+    .app-win-card[data-pos="hidden"] {
+      z-index: 1;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate3d(-24px, 16px, -120px) scale(0.88);
+    }
+
+    .stack-switcher {
       display: inline-flex;
       align-items: center;
-      gap: 7px;
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      color: rgba(255, 255, 255, 0.65);
-    }
-
-    .deck-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 9999px;
-      background: #ffffff;
-      box-shadow: 0 0 12px #ffffff;
-      animation: halo-pulse 2.4s ease-in-out infinite;
-    }
-
-    .deck-mode-tabs {
-      display: flex;
       gap: 4px;
-      padding: 3px;
+      padding: 4px;
       border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: rgba(12, 12, 16, 0.65);
+      backdrop-filter: blur(20px);
+      border: 1px solid rgba(255, 255, 255, 0.09);
     }
 
-    .deck-mode-btn {
+    .stack-tab {
       border: none;
       background: none;
       color: rgba(255, 255, 255, 0.55);
       font-family: inherit;
-      font-size: 10px;
+      font-size: 11px;
       font-weight: 600;
-      padding: 5px 10px;
+      padding: 6px 12px;
       border-radius: 9999px;
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: all 0.22s ease;
     }
 
-    .deck-mode-btn.active {
-      background: #ffffff;
-      color: #000000;
-    }
-
-    .deck-stage {
-      display: flex;
-      align-items: center;
-      gap: 18px;
-      margin-bottom: 20px;
-      transform: translateZ(24px);
-    }
-
-    .deck-orb-wrap {
-      position: relative;
-      width: 84px;
-      height: 84px;
-      shrink: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .deck-orb-glow {
-      position: absolute;
-      inset: -12px;
-      border-radius: 9999px;
-      background: radial-gradient(circle, rgba(255, 255, 255, 0.34) 0%, transparent 72%);
-      filter: blur(14px);
-      animation: halo-pulse 3.2s ease-in-out infinite;
-    }
-
-    .deck-orb-ring {
-      position: absolute;
-      inset: -4px;
-      border-radius: 9999px;
-      border: 1px dashed rgba(255, 255, 255, 0.28);
-      animation: ring-spin 16s linear infinite;
-    }
-
-    .deck-play-btn {
-      position: relative;
-      z-index: 2;
-      width: 62px;
-      height: 62px;
-      border-radius: 9999px;
-      border: none;
-      background: #ffffff;
-      color: #000000;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      cursor: pointer;
-      box-shadow: 0 0 28px rgba(255, 255, 255, 0.42);
-      transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .deck-play-btn:hover {
-      transform: scale(1.08);
-    }
-
-    .deck-info {
-      min-width: 0;
-      flex: 1;
-    }
-
-    .deck-title {
-      font-size: 16px;
+    .stack-tab:hover {
       color: #ffffff;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
     }
 
-    .deck-sub {
-      margin-top: 5px;
-      font-size: 12px;
-      color: rgba(255, 255, 255, 0.55);
-      line-height: 1.4;
-    }
-
-    /* Live Animated Spectrum Bars */
-    .deck-spectrum {
-      display: flex;
-      align-items: flex-end;
-      gap: 4px;
-      height: 36px;
-      padding: 0 2px;
-      margin-bottom: 14px;
-      transform: translateZ(18px);
-    }
-
-    .spec-bar {
-      flex: 1;
-      height: 100%;
-      border-radius: 9999px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.18) 100%);
-      transform-origin: bottom;
-      transition: transform 0.12s ease-out;
-    }
-
-    .deck-progress {
-      height: 4px;
-      border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.10);
-      overflow: hidden;
-      transform: translateZ(14px);
-    }
-
-    .deck-progress-fill {
-      height: 100%;
-      width: 44%;
-      border-radius: 9999px;
+    .stack-tab.active {
       background: #ffffff;
-      box-shadow: 0 0 12px rgba(255, 255, 255, 0.75);
-      animation: deck-prog 8s linear infinite;
-    }
-
-    @keyframes deck-prog {
-      0% { width: 12%; }
-      50% { width: 78%; }
-      100% { width: 12%; }
+      color: #000000;
     }
 
     @keyframes halo-pulse {
@@ -1425,7 +1345,7 @@
     </div>
 
     <div class="hero-split">
-      <!-- Left: Big White Animated Download Button + Minimal Feature Pills -->
+      <!-- Left: Big White Animated Download Button + OS Compatibility -->
       <div class="hero-left">
         <div class="btn-orbit-wrap" id="hero-btn-wrap">
           <div class="btn-halo"></div>
@@ -1445,54 +1365,33 @@
           </a>
         </div>
 
-        <div id="version-label" class="hero-version" style="margin-top: 2px;">Windows · Portable</div>
-
-        <div class="hero-pills">
-          <span class="hero-pill">Бесплатно</span>
-          <span class="hero-pill">SoundCloud + YT Music</span>
-          <span class="hero-pill">3D Космос</span>
-          <span class="hero-pill">Комнаты с друзьями</span>
+        <div class="os-compat">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M3 5.45 10.94 4.3v7.12H3V5.45Zm0 13.1 7.94 1.15v-7.03H3v5.88Zm8.91 1.29L21 21v-8.33h-9.09v7.17Zm0-15.68v7.26H21V3l-9.09 1.16Z" />
+          </svg>
+          <span>Windows 10 / 11 (64-bit)</span>
+          <span class="os-compat-sep"></span>
+          <span id="version-label">Portable .exe</span>
         </div>
       </div>
 
-      <!-- Right: Interactive 3D Floating Player Deck -->
+      <!-- Right: 3D Floating Stack of Real Norzify Windows -->
       <div class="hero-right">
-        <div id="hero-3d-deck" class="hero-3d-deck">
-          <div class="deck-top">
-            <div class="deck-badge">
-              <span class="deck-dot"></span>
-              <span>Live Preview</span>
-            </div>
-            <div class="deck-mode-tabs">
-              <button type="button" class="deck-mode-btn active" data-deck-mode="wave">Волна</button>
-              <button type="button" class="deck-mode-btn" data-deck-mode="cosmos">3D Карта</button>
-              <button type="button" class="deck-mode-btn" data-deck-mode="rooms">Комнаты</button>
-            </div>
-          </div>
+        <div id="window-stack-stage" class="window-stack-stage" title="Нажмите, чтобы переключить экран">
+          <div class="stack-bloom"></div>
+          <div class="app-win-card" data-pos="0"><img src="./screenshots/wave.jpg" alt="Norzify — Моя волна" /></div>
+          <div class="app-win-card" data-pos="1"><img src="./screenshots/discover.jpg" alt="Norzify — Обзор" /></div>
+          <div class="app-win-card" data-pos="2"><img src="./screenshots/tastemap.jpg" alt="Norzify — Карта вкуса" /></div>
+          <div class="app-win-card" data-pos="hidden"><img src="./screenshots/profile.jpg" alt="Norzify — Профиль" /></div>
+          <div class="app-win-card" data-pos="hidden"><img src="./screenshots/fullscreen.jpg" alt="Norzify — Fullscreen" /></div>
+        </div>
 
-          <div class="deck-stage">
-            <div class="deck-orb-wrap">
-              <div class="deck-orb-glow"></div>
-              <div class="deck-orb-ring"></div>
-              <button type="button" id="deck-play-btn" class="deck-play-btn" aria-label="Play / Pause preview">
-                <svg id="deck-play-icon" width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="6" y="5" width="4" height="14" rx="1.2" />
-                  <rect x="14" y="5" width="4" height="14" rx="1.2" />
-                </svg>
-              </button>
-            </div>
-
-            <div class="deck-info">
-              <div id="deck-title" class="deck-title font-druk">Моя волна</div>
-              <div id="deck-sub" class="deck-sub">Живой поток под ваш вкус с реакцией сферы на бит</div>
-            </div>
-          </div>
-
-          <div id="deck-spectrum" class="deck-spectrum" aria-hidden="true"></div>
-
-          <div class="deck-progress">
-            <div id="deck-progress-fill" class="deck-progress-fill"></div>
-          </div>
+        <div class="stack-switcher" role="tablist" aria-label="Экраны Norzify">
+          <button type="button" class="stack-tab active" data-slide="0">Моя волна</button>
+          <button type="button" class="stack-tab" data-slide="1">Обзор</button>
+          <button type="button" class="stack-tab" data-slide="2">Карта вкуса</button>
+          <button type="button" class="stack-tab" data-slide="3">Профиль</button>
+          <button type="button" class="stack-tab" data-slide="4">Fullscreen</button>
         </div>
       </div>
     </div>
@@ -1815,84 +1714,50 @@
       accentRgb: '255, 255, 255'
     };
 
-    // Interactive 3D Hero Player Deck (Right Side)
+    // 3D Stacked Real Norzify Window Showcase (Right Side)
     (() => {
-      const deck = document.getElementById('hero-3d-deck');
-      const spec = document.getElementById('deck-spectrum');
-      const playBtn = document.getElementById('deck-play-btn');
-      const playIcon = document.getElementById('deck-play-icon');
-      const deckTitle = document.getElementById('deck-title');
-      const deckSub = document.getElementById('deck-sub');
-      const progFill = document.getElementById('deck-progress-fill');
-      const modeBtns = Array.from(document.querySelectorAll('.deck-mode-btn'));
+      const stage = document.getElementById('window-stack-stage');
+      const cards = Array.from(document.querySelectorAll('.app-win-card'));
+      const tabs = Array.from(document.querySelectorAll('.stack-tab'));
+      let activeIdx = 0;
 
-      const MODES = {
-        wave: {
-          title: 'Моя волна',
-          sub: 'Живой поток под ваш вкус с реакцией сферы на бит'
-        },
-        cosmos: {
-          title: '3D Карта вкуса',
-          sub: 'Созвездие любимых артистов и прогресс изучения до 100%'
-        },
-        rooms: {
-          title: 'Слушать вместе',
-          sub: 'Синхронные комнаты с друзьями и совместимость вкусов'
-        }
+      const setSlide = (idx) => {
+        activeIdx = ((idx % cards.length) + cards.length) % cards.length;
+        cards.forEach((c, i) => {
+          const offset = (i - activeIdx + cards.length) % cards.length;
+          c.setAttribute('data-pos', offset <= 2 ? String(offset) : 'hidden');
+        });
+        tabs.forEach((t, i) => t.classList.toggle('active', i === activeIdx));
       };
 
-      modeBtns.forEach((b) => {
-        b.addEventListener('click', () => {
-          const id = b.getAttribute('data-deck-mode');
-          modeBtns.forEach((x) => x.classList.toggle('active', x === b));
-          if (MODES[id] && deckTitle && deckSub) {
-            deckTitle.textContent = MODES[id].title;
-            deckSub.textContent = MODES[id].sub;
-          }
+      tabs.forEach((t) => {
+        t.addEventListener('click', () => {
+          setSlide(parseInt(t.getAttribute('data-slide') || '0', 10));
         });
       });
 
-      let playing = true;
-      if (playBtn && playIcon) {
-        playBtn.addEventListener('click', () => {
-          playing = !playing;
-          if (progFill) progFill.style.animationPlayState = playing ? 'running' : 'paused';
-          playIcon.innerHTML = playing
-            ? '<rect x="6" y="5" width="4" height="14" rx="1.2" /><rect x="14" y="5" width="4" height="14" rx="1.2" />'
-            : '<path d="M8 5.5v13l11-6.5-11-6.5z" />';
-        });
-      }
-
-      if (deck) {
-        deck.addEventListener('mousemove', (e) => {
-          const r = deck.getBoundingClientRect();
+      if (stage) {
+        stage.addEventListener('click', () => setSlide(activeIdx + 1));
+        stage.addEventListener('mousemove', (e) => {
+          const r = stage.getBoundingClientRect();
           const nx = (e.clientX - r.left) / r.width - 0.5;
           const ny = (e.clientY - r.top) / r.height - 0.5;
-          deck.style.transform = `rotateX(${(-ny * 12).toFixed(2)}deg) rotateY(${(nx * 14).toFixed(2)}deg) translateZ(10px)`;
+          stage.style.transform = `rotateX(${(-ny * 11).toFixed(2)}deg) rotateY(${(nx * 13).toFixed(2)}deg)`;
         });
-        deck.addEventListener('mouseleave', () => {
-          deck.style.transform = '';
+        stage.addEventListener('mouseleave', () => {
+          stage.style.transform = '';
         });
       }
 
-      if (spec) {
-        const bars = Array.from({ length: 24 }, () => {
-          const el = document.createElement('span');
-          el.className = 'spec-bar';
-          spec.appendChild(el);
-          return el;
-        });
-        const animBars = (t) => {
-          for (let i = 0; i < bars.length; i++) {
-            const v = playing
-              ? 0.22 + 0.72 * Math.abs(Math.sin(t * 0.0042 + i * 0.45) * Math.cos(t * 0.0023 - i * 0.22))
-              : 0.14;
-            bars[i].style.transform = `scaleY(${v.toFixed(3)})`;
-          }
-          requestAnimationFrame(animBars);
-        };
-        requestAnimationFrame(animBars);
+      // Gentle auto-cycle every 5.5s unless hovered
+      let hovered = false;
+      if (stage) {
+        stage.addEventListener('mouseenter', () => { hovered = true; });
+        stage.addEventListener('mouseleave', () => { hovered = false; });
       }
+      setInterval(() => {
+        if (!hovered) setSlide(activeIdx + 1);
+      }, 5500);
     })();
 
     const cursorAura = document.getElementById('cursor-aura');
