@@ -2,7 +2,6 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage,
 import path from 'path';
 import crypto from 'crypto';
 import fs from 'fs';
-import zlib from 'zlib';
 import { spawn } from 'child_process';
 import { NorziDatabase, DbTrack } from './database';
 import { LocalAudioServer } from './audioServer';
@@ -195,136 +194,11 @@ function createWindow(): void {
   });
 }
 
-let lastTrayKey = '';
-
-function parseRgbColor(color?: string): [number, number, number] {
-  if (typeof color === 'string') {
-    const rgb = color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-    if (rgb) return [Math.min(255, +rgb[1]), Math.min(255, +rgb[2]), Math.min(255, +rgb[3])];
-    const hex = color.replace('#', '').trim();
-    if (/^[0-9a-f]{6}$/i.test(hex)) {
-      return [parseInt(hex.slice(0, 2), 16), parseInt(hex.slice(2, 4), 16), parseInt(hex.slice(4, 6), 16)];
-    }
-  }
-  return [255, 255, 255];
-}
-
-function encodeRgbaPng(width: number, height: number, rgba: Uint8Array): Buffer {
-  const crcTable = new Uint32Array(256);
-  for (let n = 0; n < 256; n++) {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    crcTable[n] = c >>> 0;
-  }
-  const crc32 = (buf: Buffer) => {
-    let c = 0xffffffff;
-    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  };
-  const chunk = (type: string, data: Buffer) => {
-    const typeBuf = Buffer.from(type, 'ascii');
-    const lenBuf = Buffer.alloc(4);
-    lenBuf.writeUInt32BE(data.length, 0);
-    const crcBuf = Buffer.alloc(4);
-    crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
-    return Buffer.concat([lenBuf, typeBuf, data, crcBuf]);
-  };
-  const ihdr = Buffer.alloc(13);
-  ihdr.writeUInt32BE(width, 0);
-  ihdr.writeUInt32BE(height, 4);
-  ihdr[8] = 8; // bit depth
-  ihdr[9] = 6; // RGBA
-  ihdr[10] = 0;
-  ihdr[11] = 0;
-  ihdr[12] = 0;
-
-  const stride = width * 4;
-  const raw = Buffer.alloc((stride + 1) * height);
-  for (let y = 0; y < height; y++) {
-    raw[y * (stride + 1)] = 0; // filter None
-    Buffer.from(rgba.buffer, rgba.byteOffset + y * stride, stride).copy(raw, y * (stride + 1) + 1);
-  }
-  const idat = zlib.deflateSync(raw);
-  return Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk('IHDR', ihdr),
-    chunk('IDAT', idat),
-    chunk('IEND', Buffer.alloc(0))
-  ]);
-}
-
-function createDynamicTrayIcon(isPlaying: boolean, bloomColor?: string): Electron.NativeImage {
-  const size = 32;
-  const rgba = new Uint8Array(size * size * 4);
-  const [br, bg, bb] = parseRgbColor(bloomColor);
-
-  const setPx = (x: number, y: number, r: number, g: number, b: number, a: number) => {
-    const idx = (y * size + x) * 4;
-    rgba[idx] = r;
-    rgba[idx + 1] = g;
-    rgba[idx + 2] = b;
-    rgba[idx + 3] = Math.round(Math.max(0, Math.min(255, a)));
-  };
-
-  const cx = 15.5;
-  const cy = 15.5;
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      // Signed distance to rounded square (half=14, radius=7)
-      const dx = Math.abs(x - cx) - 7.5;
-      const dy = Math.abs(y - cy) - 7.5;
-      const out = Math.hypot(Math.max(dx, 0), Math.max(dy, 0)) + Math.min(Math.max(dx, dy), 0) - 6.8;
-      if (out > 1.0) continue;
-
-      const edgeAlpha = out > 0 ? Math.max(0, 1 - out) : 1;
-      // Colored border ring on outer 2.3px
-      if (out > -2.3) {
-        setPx(x, y, br, bg, bb, 255 * edgeAlpha);
-      } else {
-        setPx(x, y, 12, 12, 18, 255 * edgeAlpha);
-      }
-
-      // Crisp white Play / Pause glyph
-      if (isPlaying) {
-        const leftBar = x >= 10 && x <= 13 && y >= 9 && y <= 22;
-        const rightBar = x >= 18 && x <= 21 && y >= 9 && y <= 22;
-        if (leftBar || rightBar) setPx(x, y, 255, 255, 255, 255);
-      } else {
-        // Right-pointing triangle from x=11..23, y=9..22
-        if (x >= 11 && x <= 23) {
-          const t = (x - 11) / 12;
-          const halfH = 6.5 * (1 - t);
-          if (Math.abs(y - 15.5) <= halfH) {
-            setPx(x, y, 255, 255, 255, 255);
-          }
-        }
-      }
-    }
-  }
-
-  return nativeImage.createFromBuffer(encodeRgbaPng(size, size, rgba));
-}
-
 function updateDynamicTray(state: any): void {
   if (!tray || !state) return;
   const isPlaying = Boolean(state.isPlaying);
-  const color = String(state.bloomColor || '#FFFFFF');
   const title = String(state.title || 'Norzify');
   const artist = String(state.artist || '');
-  const key = `${isPlaying}:${color}`;
-  if (key !== lastTrayKey) {
-    lastTrayKey = key;
-    try {
-      const dyn = createDynamicTrayIcon(isPlaying, color);
-      if (!dyn.isEmpty()) {
-        tray.setImage(dyn);
-      } else {
-        tray.setImage(createTrayIcon());
-      }
-    } catch {
-      // ignore tray icon update errors
-    }
-  }
   const tip = title && title !== 'Norzify'
     ? `Norzify · ${isPlaying ? 'Играет' : 'Пауза'}: ${title}${artist ? ` — ${artist}` : ''}`
     : 'Norzify';
