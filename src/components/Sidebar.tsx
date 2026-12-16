@@ -424,6 +424,147 @@ export const Sidebar: React.FC = () => {
               ? 'h-full'
               : 'h-full';
 
+  if (sidebarStyle === 'zen-rail' && !isTop) {
+    const isHomeActive = activeView === 'home';
+    const zenAvatarFrame = decodeProfileFrames(user?.badge).avatarFrame;
+    const renderZenIcon = (id: NavView, active: boolean) => {
+      if (id === 'discover') {
+        return (
+          <svg viewBox="0 0 24 24" className="w-[21px] h-[21px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M7.5 4.8L18.6 10.6C19.8 11.2 19.8 12.8 18.6 13.4L7.5 19.2C6.2 19.9 4.8 18.9 4.8 17.5V6.5C4.8 5.1 6.2 4.1 7.5 4.8Z" fill={active ? 'currentColor' : 'none'} />
+          </svg>
+        );
+      }
+      if (id === 'search') {
+        return (
+          <svg viewBox="0 0 24 24" className="w-[21px] h-[21px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+            <circle cx="11" cy="11" r="6.8" strokeDasharray="34 7" />
+            <path d="M16.5 16.5L20 20" />
+          </svg>
+        );
+      }
+      if (id === 'library') {
+        return (
+          <svg viewBox="0 0 24 24" className="w-[21px] h-[21px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M3.5 7.5C3.5 6.1 4.6 5 6 5H9.6L11.4 7H18C19.4 7 20.5 8.1 20.5 9.5V16.8C20.5 18.2 19.4 19.3 18 19.3H6C4.6 19.3 3.5 18.2 3.5 16.8V7.5Z" fill={active ? 'currentColor' : 'none'} />
+            <path d="M8 12.5H16" stroke={active ? '#09090d' : 'currentColor'} />
+          </svg>
+        );
+      }
+      if (id === 'taste-map') {
+        return <Orbit className="w-[21px] h-[21px]" strokeWidth={active ? 2.2 : 1.75} />;
+      }
+      return <Users className="w-[20px] h-[20px]" strokeWidth={active ? 2.2 : 1.75} />;
+    };
+
+    const middleNav = navItems.filter((n) => n.id !== 'home');
+
+    return (
+      <aside
+        data-sidebar-style="zen-rail"
+        className="relative w-[62px] m-2.5 h-[calc(100%-20px)] rounded-[28px] bg-[#0a0a0d]/95 backdrop-blur-2xl border border-white/[0.08] shadow-[0_20px_50px_rgba(0,0,0,0.75)] flex flex-col items-center justify-between py-4 shrink-0 select-none z-20"
+      >
+        {/* Top: Minimal Brand Wave + Home */}
+        <div className="flex flex-col items-center gap-4">
+          <button
+            type="button"
+            onClick={() => setActiveView('home')}
+            className="w-10 h-10 rounded-2xl flex items-center justify-center text-white hover:scale-105 transition-transform"
+            title="Norzify"
+          >
+            <svg viewBox="0 0 24 24" className="w-6 h-6" fill="currentColor">
+              <path d="M4 7.5C6.8 5.2 10.6 5.2 13.4 7.5C15.8 9.4 18.2 9.4 20 7.9V10.6C18.1 12.1 15.6 12.1 13.1 10.1C10.5 8.1 6.9 8.1 4 10.3V7.5ZM4 13.4C6.8 11.1 10.6 11.1 13.4 13.4C15.8 15.3 18.2 15.3 20 13.8V16.5C18.1 18 15.6 18 13.1 16C10.5 14 6.9 14 4 16.2V13.4Z" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveView('home')}
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center transition-all ${
+              isHomeActive
+                ? 'text-white scale-105 drop-shadow-[0_0_12px_rgba(255,255,255,0.45)]'
+                : 'text-zinc-500 hover:text-zinc-200'
+            }`}
+            title="Главная"
+          >
+            <svg viewBox="0 0 24 24" className="w-[23px] h-[23px]" fill="none">
+              <path
+                d="M12 3.2L4.2 9.5C3.6 10 3.3 10.7 3.4 11.5L4.3 18.3C4.5 19.6 5.6 20.5 6.9 20.5H17.1C18.4 20.5 19.5 19.6 19.7 18.3L20.6 11.5C20.7 10.7 20.4 10 19.8 9.5L12 3.2Z"
+                fill={isHomeActive ? 'currentColor' : 'none'}
+                stroke="currentColor"
+                strokeWidth="1.9"
+              />
+              <path
+                d="M12 13.5V16.8"
+                stroke={isHomeActive ? '#0a0a0d' : 'currentColor'}
+                strokeWidth="2.2"
+                strokeLinecap="round"
+              />
+            </svg>
+          </button>
+        </div>
+
+        {/* Center: Vertically Centered Minimal Icons */}
+        <nav className="flex flex-col items-center gap-3.5">
+          {middleNav.map((item) => {
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveView(item.id)}
+                className={`relative w-10 h-10 rounded-2xl flex items-center justify-center transition-all ${
+                  active
+                    ? 'text-white scale-105 bg-white/[0.10] shadow-[0_0_18px_rgba(255,255,255,0.16)]'
+                    : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]'
+                }`}
+                title={item.label}
+              >
+                {renderZenIcon(item.id, active)}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Bottom: Hex Settings + User Avatar with Green Online Dot */}
+        <div className="flex flex-col items-center gap-3.5">
+          <button
+            type="button"
+            onClick={() => setActiveView('settings')}
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center transition-all ${
+              activeView === 'settings'
+                ? 'text-white bg-white/[0.10]'
+                : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]'
+            }`}
+            title="Настройки"
+          >
+            <svg viewBox="0 0 24 24" className="w-[21px] h-[21px]" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3.2L19.4 7.5V16.5L12 20.8L4.6 16.5V7.5L12 3.2Z" strokeDasharray="11 4" />
+              <circle cx="12" cy="12" r="2.7" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (user ? setActiveView('profile') : openAuthModal('login'))}
+            className="relative w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 transition-transform"
+            title={user ? user.displayName : 'Войти в аккаунт'}
+          >
+            <div className="w-9 h-9 rounded-full overflow-hidden bg-zinc-900 border border-white/15 flex items-center justify-center text-xs font-bold text-white">
+              {user?.avatarUrl ? (
+                <img src={user.avatarUrl} alt="" className="w-full h-full object-cover" />
+              ) : (
+                <span>{(user?.displayName || 'N').slice(0, 1).toUpperCase()}</span>
+              )}
+            </div>
+            {user && <AvatarFrameOverlay frameId={zenAvatarFrame} />}
+            <span className="absolute -bottom-0.5 -right-0.5 z-30 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0a0a0d] shadow-[0_0_8px_#34d399]" />
+          </button>
+        </div>
+      </aside>
+    );
+  }
+
   return (
     <aside
       data-sidebar-style={sidebarStyle}

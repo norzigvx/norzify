@@ -425,14 +425,23 @@ export const FriendProfileView: React.FC = () => {
 
       {/* Wide Full-Screen Page Container */}
       <div className="relative z-10 max-w-[1440px] mx-auto px-6 sm:px-8 py-5 pb-14 space-y-5">
-        {/* Back button */}
-        <button
-          onClick={() => setActiveView('friends')}
-          className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-black/45 hover:bg-white/[0.12] backdrop-blur-xl border border-white/[0.12] text-xs font-medium text-zinc-200 hover:text-white transition-colors"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Назад к друзьям</span>
-        </button>
+        {/* Back button + Public Visitor Preview Banner */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            onClick={() => setActiveView(profile.id === user?.id ? 'profile' : 'friends')}
+            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-black/45 hover:bg-white/[0.12] backdrop-blur-xl border border-white/[0.12] text-xs font-medium text-zinc-200 hover:text-white transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>{profile.id === user?.id ? 'Назад в свой профиль' : 'Назад к друзьям'}</span>
+          </button>
+
+          {profile.id === user?.id && (
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-white/[0.08] backdrop-blur-xl border border-white/[0.15] text-[11px] font-medium text-zinc-200">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Предпросмотр: так ваш профиль видят другие пользователи</span>
+            </div>
+          )}
+        </div>
 
         {/* ==================== COMPACT HERO PROFILE CARD (3D TILT + 1PX BORDER RIM) ==================== */}
         <motion.div
@@ -574,6 +583,18 @@ export const FriendProfileView: React.FC = () => {
                   />
                   <span className="relative z-10">Карта вкуса</span>
                 </button>
+
+                {user && profile.id === user.id && (
+                  <button
+                    type="button"
+                    disabled
+                    className="px-3.5 py-2 rounded-xl bg-white/90 text-black text-xs font-semibold flex items-center gap-1.5 opacity-85 cursor-default"
+                    title="Так кнопку видят другие пользователи"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    Добавить в друзья
+                  </button>
+                )}
 
                 {user && profile.id !== user.id && (
                   friendship?.status === 'accepted' ? (

@@ -19,7 +19,8 @@ import {
   Search,
   X,
   RotateCcw,
-  Loader2
+  Loader2,
+  Eye
 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import {
@@ -112,6 +113,7 @@ export const ProfileView: React.FC = () => {
     playTrack,
     togglePlay,
     openArtistProfile,
+    openFriendProfile,
     logoutUser,
     openAuthModal,
     setActiveView,
@@ -552,18 +554,33 @@ export const ProfileView: React.FC = () => {
                 </div>
               </div>
 
-              <button
-                onClick={() => setActiveView('stats')}
-                style={{
-                  borderColor: `${accentColor}45`,
-                  backgroundColor: `${accentColor}16`
-                }}
-                className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-semibold text-white hover:brightness-125 transition-all"
-              >
-                <BarChart3 className="w-3.5 h-3.5" style={{ color: accentColor }} />
-                <span>Статистика</span>
-                <ArrowUpRight className="w-3.5 h-3.5 opacity-70" />
-              </button>
+              <div className="flex items-center gap-2 flex-wrap shrink-0">
+                <button
+                  onClick={() => openFriendProfile(user.id)}
+                  style={{
+                    borderColor: `${accentColor}38`,
+                    backgroundColor: 'rgba(255,255,255,0.06)'
+                  }}
+                  className="shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold text-white hover:bg-white/[0.12] transition-all cursor-pointer"
+                  title="Посмотреть, как ваш профиль видят другие пользователи"
+                >
+                  <Eye className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                  <span>Как видят люди</span>
+                </button>
+
+                <button
+                  onClick={() => setActiveView('stats')}
+                  style={{
+                    borderColor: `${accentColor}45`,
+                    backgroundColor: `${accentColor}16`
+                  }}
+                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-semibold text-white hover:brightness-125 transition-all cursor-pointer"
+                >
+                  <BarChart3 className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                  <span>Статистика</span>
+                  <ArrowUpRight className="w-3.5 h-3.5 opacity-70" />
+                </button>
+              </div>
             </div>
 
             {/* Live Now Playing Strip */}

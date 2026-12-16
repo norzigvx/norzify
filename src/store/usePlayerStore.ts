@@ -426,7 +426,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   fullscreenLyricsPos: 'right',
   fullscreenBlur: true,
   fullscreenGlow: true,
-  fullscreenGrid: true
+  fullscreenGrid: true,
+  fullscreenSpace3d: true,
+  fullscreenTilt3d: true,
+  fullscreenProgressStyle: 'glow',
+  fullscreenTrackAnim: 'portal',
+  fullscreenInfoPos: 'below'
 };
 
 function loadSettings(): AppSettings {

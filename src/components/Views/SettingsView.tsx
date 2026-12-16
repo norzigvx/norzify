@@ -973,7 +973,8 @@ export const SettingsView: React.FC = () => {
                           { id: 'glass-bloom', label: 'Кристальный блум', desc: 'Свечение обложки' },
                           { id: 'neon-rail', label: 'Неоновая линия', desc: 'Светящаяся грань' },
                           { id: 'archive', label: 'Архивный', desc: 'Строгий минимализм' },
-                          { id: 'cards', label: 'Карточный', desc: 'Отдельные плашки' }
+                          { id: 'cards', label: 'Карточный', desc: 'Отдельные плашки' },
+                          { id: 'zen-rail', label: 'Узкий док', desc: 'Минимал-иконки' }
                         ] as const
                       ).map((st) => {
                         const active = (settings.sidebarStyle || 'classic') === st.id;

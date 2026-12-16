@@ -7,18 +7,26 @@ import {
   SkipBack,
   SkipForward,
   Heart,
-  Activity,
-  BarChart3,
-  Sliders,
   Music2,
   Mic2,
   Minus,
   Plus,
   Eye,
-  EyeOff
+  EyeOff,
+  Settings,
+  X,
+  Shuffle,
+  Repeat,
+  Repeat1
 } from 'lucide-react';
 import { audioEngine, usePlayerStore } from '../store/usePlayerStore';
-import { FullscreenLyricsPos, FullscreenViz, LyricsAnimStyle } from '../types';
+import {
+  FullscreenCoverAnim,
+  FullscreenCoverShape,
+  FullscreenLayout,
+  FullscreenLyricsPos,
+  FullscreenViz
+} from '../types';
 import { formatDuration, getDisplayPlays } from '../utils/format';
 import { SyncedLyrics } from './SyncedLyrics';
 
@@ -39,6 +47,15 @@ function colorWithAlpha(color: string | undefined, alpha: number): string {
   return `rgba(255, 255, 255, ${alpha})`;
 }
 
+interface Star3D {
+  x: number;
+  y: number;
+  z: number;
+  size: number;
+  twinkle: number;
+  isDust: boolean;
+}
+
 export const ImmersiveMode: React.FC = () => {
   const {
     immersiveOpen,
@@ -49,31 +66,40 @@ export const ImmersiveMode: React.FC = () => {
     isPlaying,
     currentTime,
     duration,
+    shuffle,
+    repeat,
     settings,
     togglePlay,
     nextTrack,
     prevTrack,
     seek,
     toggleLike,
+    toggleShuffle,
+    cycleRepeat,
     openArtistProfile,
     updateSettings
   } = usePlayerStore();
 
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const spaceCanvasRef = useRef<HTMLCanvasElement>(null);
+  const vizCanvasRef = useRef<HTMLCanvasElement>(null);
   const coverBounceRef = useRef<HTMLDivElement>(null);
   const coverGlowRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
 
-  const [vizMode, setVizMode] = useState<FullscreenViz>(settings.fullscreenViz || 'spectrum');
   const [showLyrics, setShowLyrics] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [topBarHidden, setTopBarHidden] = useState(false);
   const [lyricsOffset, setLyricsOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [dragTime, setDragTime] = useState(0);
+  const [coverTilt, setCoverTilt] = useState({ rx: 0, ry: 0 });
 
   const isPlayingRef = useRef(isPlaying);
   const settingsRef = useRef(settings);
   const bloomColorRef = useRef(coverBloomColor || '#FFFFFF');
+  const bassEnergyRef = useRef(0);
+  const mouseRef = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
+
   useEffect(() => {
     isPlayingRef.current = isPlaying;
   }, [isPlaying]);
@@ -82,8 +108,20 @@ export const ImmersiveMode: React.FC = () => {
   }, [coverBloomColor]);
   useEffect(() => {
     settingsRef.current = settings;
-    setVizMode(settings.fullscreenViz || 'spectrum');
   }, [settings]);
+
+  // Escape closes settings drawer first, then Fullscreen Mode
+  useEffect(() => {
+    if (!immersiveOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (settingsOpen) setSettingsOpen(false);
+        else setImmersiveOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [immersiveOpen, settingsOpen, setImmersiveOpen]);
 
   const calcTime = (clientX: number) => {
     const el = barRef.current;
@@ -108,132 +146,306 @@ export const ImmersiveMode: React.FC = () => {
     };
   }, [isDragging, duration]);
 
-  // 60fps Audio Visualizer + Real-Time Bass Beat-Bounce Cover Engine
+  // 1. 60fps 3D Deep-Space Starfield & Cosmic Dust Engine (like Taste Map!)
+  const space3dEnabled = settings.fullscreenSpace3d ?? true;
+  useEffect(() => {
+    if (!immersiveOpen || !space3dEnabled || settings.gameMode) return;
+    const canvas = spaceCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    let w = window.innerWidth;
+    let h = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const resize = () => {
+      w = window.innerWidth;
+      h = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const onMouse = (e: MouseEvent) => {
+      mouseRef.current.tx = (e.clientX / Math.max(1, w) - 0.5) * 1.1;
+      mouseRef.current.ty = (e.clientY / Math.max(1, h) - 0.5) * 1.1;
+    };
+    window.addEventListener('mousemove', onMouse, { passive: true });
+
+    const stars: Star3D[] = [];
+    for (let i = 0; i < 210; i++) {
+      stars.push({
+        x: (Math.random() - 0.5) * 2.4,
+        y: (Math.random() - 0.5) * 2.4,
+        z: 0.1 + Math.random() * 1.9,
+        size: 0.7 + Math.random() * 1.7,
+        twinkle: Math.random() * Math.PI * 2,
+        isDust: false
+      });
+    }
+    for (let i = 0; i < 36; i++) {
+      stars.push({
+        x: (Math.random() - 0.5) * 2.2,
+        y: (Math.random() - 0.5) * 2.2,
+        z: 0.3 + Math.random() * 1.7,
+        size: 3.5 + Math.random() * 7,
+        twinkle: Math.random() * Math.PI * 2,
+        isDust: true
+      });
+    }
+
+    let t = 0;
+    const draw = () => {
+      t += 0.016;
+      mouseRef.current.x += (mouseRef.current.tx - mouseRef.current.x) * 0.045;
+      mouseRef.current.y += (mouseRef.current.ty - mouseRef.current.y) * 0.045;
+
+      const playing = isPlayingRef.current;
+      const bass = bassEnergyRef.current;
+      const bloom = bloomColorRef.current;
+      const speed = playing ? 0.0022 + bass * 0.0085 : 0.0008;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Subtle drifting cosmic nebula wash colored by current cover
+      const cx = w * 0.5 - mouseRef.current.x * 75;
+      const cy = h * 0.48 - mouseRef.current.y * 55;
+      const neb = ctx.createRadialGradient(cx, cy, 10, cx, cy, Math.max(w, h) * 0.58);
+      neb.addColorStop(0, colorWithAlpha(bloom, 0.22 + bass * 0.14));
+      neb.addColorStop(0.5, colorWithAlpha(bloom, 0.07));
+      neb.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = neb;
+      ctx.fillRect(0, 0, w, h);
+
+      // Project 3D stars flying smoothly through space
+      for (let i = 0; i < stars.length; i++) {
+        const s = stars[i];
+        s.z -= speed * (s.isDust ? 0.75 : 1);
+        if (s.z <= 0.08) {
+          s.z = 2.0;
+          s.x = (Math.random() - 0.5) * 2.4;
+          s.y = (Math.random() - 0.5) * 2.4;
+        }
+        const invZ = 1 / s.z;
+        const px = w * 0.5 + (s.x - mouseRef.current.x * 0.35) * w * 0.48 * invZ;
+        const py = h * 0.5 + (s.y - mouseRef.current.y * 0.35) * h * 0.48 * invZ;
+        if (px < -40 || px > w + 40 || py < -40 || py > h + 40) continue;
+
+        const depthAlpha = Math.min(1, (2.0 - s.z) * 0.68) * (0.65 + 0.35 * Math.sin(t * 2.1 + s.twinkle));
+        const r = Math.max(0.4, s.size * invZ * 0.75);
+
+        if (s.isDust) {
+          const dg = ctx.createRadialGradient(px, py, 0, px, py, r * 2.8);
+          dg.addColorStop(0, colorWithAlpha(bloom, depthAlpha * 0.22));
+          dg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.fillStyle = dg;
+          ctx.beginPath();
+          ctx.arc(px, py, r * 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = `rgba(255,255,255,${(depthAlpha * 0.85).toFixed(3)})`;
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      rafId = requestAnimationFrame(draw);
+    };
+
+    rafId = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('mousemove', onMouse);
+    };
+  }, [immersiveOpen, space3dEnabled, settings.gameMode]);
+
+  // 2. 60fps Audio Visualizer (Spectrum / Mirror / Wave) + Bass Beat-Bounce Cover Engine
   useEffect(() => {
     if (!immersiveOpen) return;
     let rafId = 0;
     let smoothBass = 0;
     let vinylAngle = 0;
     let tick = 0;
+    const peaks = new Float32Array(72);
 
     const render = () => {
-      tick += 0.04;
-      const cfg = settingsRef.current;
+      tick += 0.036;
+      const st = settingsRef.current;
+      const vizMode = st.fullscreenViz || 'spectrum';
       const playing = isPlayingRef.current;
+      const bloom = bloomColorRef.current;
       const freq = audioEngine.getFrequencyData();
 
-      // Extract sub-bass & kick energy (bins 0..5 ≈ 40–220 Hz)
-      let bassSum = 0;
-      for (let i = 0; i < 6; i++) bassSum += freq[i] || 0;
-      const rawBass = playing ? bassSum / (6 * 255) : 0;
-      // Punchy threshold curve so kicks/808s snap cleanly without idle jitter
-      const punched = rawBass > 0.22 ? Math.pow((rawBass - 0.22) / 0.78, 1.35) : 0;
-      // Fast attack, smooth elastic decay
-      const rate = punched > smoothBass ? 0.45 : 0.14;
-      smoothBass += (punched - smoothBass) * rate;
+      let bassRaw = 0;
+      if (freq.length > 0 && playing) {
+        for (let i = 0; i < Math.min(14, freq.length); i++) bassRaw += freq[i];
+        bassRaw = bassRaw / (Math.min(14, freq.length) * 255);
+      }
+      smoothBass += (bassRaw - smoothBass) * 0.22;
+      bassEnergyRef.current = smoothBass;
 
-      const strength = cfg.fullscreenBounceStrength || 1.2;
-
-      // Apply GPU transform directly to cover wrapper (zero React re-renders!)
+      // Real-Time Cover Animation
       const coverEl = coverBounceRef.current;
-      if (coverEl) {
-        const mode = cfg.fullscreenCoverAnim;
-        if (mode === 'bounce') {
-          const scale = 1 + smoothBass * 0.15 * strength;
-          const liftY = -smoothBass * 7 * strength;
-          coverEl.style.transform = `translate3d(0, ${liftY.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
-        } else if (mode === 'tilt') {
-          const scale = 1 + smoothBass * 0.12 * strength;
-          const rx = (smoothBass * 9 * strength).toFixed(2);
-          const ry = (Math.sin(tick * 1.4) * smoothBass * 11 * strength).toFixed(2);
-          coverEl.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg) scale(${scale.toFixed(4)})`;
-        } else if (mode === 'vinyl') {
-          if (playing) vinylAngle = (vinylAngle + 0.45) % 360;
-          const scale = 1 + smoothBass * 0.06 * strength;
-          coverEl.style.transform = `rotate(${vinylAngle.toFixed(2)}deg) scale(${scale.toFixed(4)})`;
-        } else if (mode === 'pulse') {
-          const scale = playing ? 1 + Math.sin(tick) * 0.025 + smoothBass * 0.05 : 0.96;
-          coverEl.style.transform = `scale(${scale.toFixed(4)})`;
-        } else {
-          coverEl.style.transform = 'scale(1)';
-        }
-      }
-
-      // Reactive bass-bloom halo behind cover
       const glowEl = coverGlowRef.current;
-      if (glowEl) {
-        if (cfg.fullscreenGlow) {
-          const glowScale = 1 + smoothBass * 0.26 * strength;
-          const glowOpacity = Math.min(0.85, 0.22 + smoothBass * 0.6 * strength);
-          glowEl.style.opacity = playing ? glowOpacity.toFixed(3) : '0.15';
-          glowEl.style.transform = `scale(${glowScale.toFixed(3)})`;
+      if (coverEl) {
+        const anim = st.fullscreenCoverAnim || 'bounce';
+        const strength = st.fullscreenBounceStrength ?? 1.2;
+        if (anim === 'bounce') {
+          const boost = playing ? Math.pow(smoothBass, 1.35) * 0.13 * strength : 0;
+          coverEl.style.transform = `scale(${(1 + boost).toFixed(4)})`;
+        } else if (anim === 'pulse') {
+          const pulse = playing ? Math.sin(tick * 2.2) * 0.032 + smoothBass * 0.055 * strength : 0;
+          coverEl.style.transform = `scale(${(1 + pulse).toFixed(4)})`;
+        } else if (anim === 'float') {
+          const fy = Math.sin(tick * 1.1) * 10;
+          const boost = playing ? smoothBass * 0.045 * strength : 0;
+          coverEl.style.transform = `translateY(${fy.toFixed(1)}px) scale(${(1 + boost).toFixed(4)})`;
+        } else if (anim === 'vinyl') {
+          if (playing) vinylAngle = (vinylAngle + 0.42) % 360;
+          const boost = playing ? smoothBass * 0.045 * strength : 0;
+          coverEl.style.transform = `rotate(${vinylAngle.toFixed(2)}deg) scale(${(1 + boost).toFixed(4)})`;
         } else {
-          glowEl.style.opacity = '0';
+          coverEl.style.transform = 'none';
         }
       }
+      if (glowEl) {
+        const gScale = 1 + (playing ? smoothBass * 0.34 : 0);
+        const gOp = playing ? 0.44 + smoothBass * 0.42 : 0.25;
+        glowEl.style.transform = `scale(${gScale.toFixed(3)})`;
+        glowEl.style.opacity = `${Math.min(0.95, gOp).toFixed(3)}`;
+      }
 
-      // Render Canvas Visualizer
-      const canvas = canvasRef.current;
-      if (canvas && vizMode !== 'none') {
+      // Draw Visualizer Canvas
+      const canvas = vizCanvasRef.current;
+      if (canvas) {
         const ctx = canvas.getContext('2d');
         if (ctx) {
-          const w = canvas.width;
-          const h = canvas.height;
-          ctx.clearRect(0, 0, w, h);
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const cw = canvas.clientWidth || 640;
+          const ch = canvas.clientHeight || 110;
+          if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+            canvas.width = Math.round(cw * dpr);
+            canvas.height = Math.round(ch * dpr);
+          }
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.clearRect(0, 0, cw, ch);
 
-          const accentHex = bloomColorRef.current || '#FFFFFF';
           if (vizMode === 'spectrum') {
-            const bars = Math.min(64, freq.length);
-            const barW = w / bars;
-            const grad = ctx.createLinearGradient(0, h, 0, 0);
-            grad.addColorStop(0, colorWithAlpha(accentHex, 0.28));
-            grad.addColorStop(0.55, colorWithAlpha(accentHex, 0.92));
-            grad.addColorStop(1, '#FFFFFF');
-            ctx.fillStyle = grad;
+            const bars = 68;
+            const gap = 4;
+            const bw = Math.max(2, (cw - gap * (bars - 1)) / bars);
+            const baseline = ch * 0.76;
 
             for (let i = 0; i < bars; i++) {
-              const val = freq[i] / 255;
-              const barH = Math.max(3, val * h * 0.92);
+              const binIdx = Math.floor((i / bars) * Math.min(freq.length * 0.65, 160));
+              const raw = freq.length && playing ? freq[binIdx] / 255 : 0.04 + 0.03 * Math.sin(tick * 1.8 + i * 0.35);
+              const val = Math.pow(raw, 1.15);
+              const bh = Math.max(3, val * baseline * 0.92);
+              peaks[i] = Math.max(bh, peaks[i] - 0.85);
+              const x = i * (bw + gap);
+
+              const grad = ctx.createLinearGradient(x, baseline, x, baseline - bh);
+              grad.addColorStop(0, colorWithAlpha(bloom, 0.45));
+              grad.addColorStop(0.65, colorWithAlpha(bloom, 0.92));
+              grad.addColorStop(1, '#ffffff');
+              ctx.fillStyle = grad;
+              ctx.shadowColor = colorWithAlpha(bloom, 0.7);
+              ctx.shadowBlur = 10;
               ctx.beginPath();
-              ctx.roundRect(i * barW + 2, h - barH, Math.max(2, barW - 4), barH, 3);
+              ctx.roundRect(x, baseline - bh, bw, bh, bw * 0.5);
+              ctx.fill();
+
+              // Peak hold glowing dot
+              ctx.shadowBlur = 6;
+              ctx.fillStyle = 'rgba(255,255,255,0.88)';
+              ctx.beginPath();
+              ctx.roundRect(x, baseline - peaks[i] - 4, bw, 2.2, 1.5);
+              ctx.fill();
+
+              // Soft glass reflection underneath
+              ctx.shadowBlur = 0;
+              const reflH = Math.min(ch - baseline - 2, bh * 0.32);
+              const rGrad = ctx.createLinearGradient(x, baseline + 2, x, baseline + 2 + reflH);
+              rGrad.addColorStop(0, colorWithAlpha(bloom, 0.28));
+              rGrad.addColorStop(1, 'rgba(0,0,0,0)');
+              ctx.fillStyle = rGrad;
+              ctx.beginPath();
+              ctx.roundRect(x, baseline + 2, bw, reflH, bw * 0.4);
               ctx.fill();
             }
           } else if (vizMode === 'mirror') {
-            const bars = Math.min(56, freq.length);
-            const barW = w / bars;
-            const mid = h / 2;
-            const grad = ctx.createLinearGradient(0, 0, 0, h);
-            grad.addColorStop(0, '#FFFFFF');
-            grad.addColorStop(0.5, colorWithAlpha(accentHex, 0.72));
-            grad.addColorStop(1, '#FFFFFF');
-            ctx.fillStyle = grad;
+            const halfBars = 34;
+            const gap = 4;
+            const totalBars = halfBars * 2;
+            const bw = Math.max(2, (cw - gap * (totalBars - 1)) / totalBars);
+            const midY = ch * 0.5;
 
-            for (let i = 0; i < bars; i++) {
-              const val = freq[i] / 255;
-              const halfH = Math.max(2, val * mid * 0.92);
+            // Center luminous horizon line
+            ctx.fillStyle = colorWithAlpha(bloom, 0.35);
+            ctx.fillRect(0, midY - 0.5, cw, 1);
+
+            for (let i = 0; i < halfBars; i++) {
+              const binIdx = Math.floor((i / halfBars) * Math.min(freq.length * 0.6, 130));
+              const raw = freq.length && playing ? freq[binIdx] / 255 : 0.06 + 0.04 * Math.sin(tick * 2 + i * 0.4);
+              const bh = Math.max(3, Math.pow(raw, 1.1) * midY * 0.88);
+              const lx = cw * 0.5 - (i + 1) * (bw + gap);
+              const rx = cw * 0.5 + i * (bw + gap);
+
+              const g = ctx.createLinearGradient(0, midY - bh, 0, midY + bh);
+              g.addColorStop(0, '#ffffff');
+              g.addColorStop(0.5, colorWithAlpha(bloom, 0.92));
+              g.addColorStop(1, '#ffffff');
+              ctx.fillStyle = g;
+              ctx.shadowColor = colorWithAlpha(bloom, 0.72);
+              ctx.shadowBlur = 12;
+
               ctx.beginPath();
-              ctx.roundRect(i * barW + 2, mid - halfH, Math.max(2, barW - 4), halfH * 2, 3);
+              ctx.roundRect(lx, midY - bh, bw, bh * 2, bw * 0.5);
+              ctx.roundRect(rx, midY - bh, bw, bh * 2, bw * 0.5);
               ctx.fill();
             }
+            ctx.shadowBlur = 0;
           } else if (vizMode === 'waveform') {
-            const wave = audioEngine.getWaveformData();
-            const grad = ctx.createLinearGradient(0, 0, w, 0);
-            grad.addColorStop(0, colorWithAlpha(accentHex, 0.95));
-            grad.addColorStop(0.5, '#FFFFFF');
-            grad.addColorStop(1, colorWithAlpha(accentHex, 0.95));
-            ctx.lineWidth = 2.6;
-            ctx.strokeStyle = grad;
-            ctx.beginPath();
-            const slice = w / wave.length;
-            let x = 0;
-            for (let i = 0; i < wave.length; i++) {
-              const v = wave[i] / 128.0;
-              const y = (v * h) / 2;
-              if (i === 0) ctx.moveTo(x, y);
-              else ctx.lineTo(x, y);
-              x += slice;
+            const waveData = audioEngine.getWaveformData();
+            const midY = ch * 0.5;
+            const layers = [
+              { color: colorWithAlpha(bloom, 0.32), width: 6, amp: 1.22, phase: 0.4 },
+              { color: colorWithAlpha(bloom, 0.78), width: 2.6, amp: 1.0, phase: 0.15 },
+              { color: '#ffffff', width: 1.4, amp: 0.85, phase: 0 }
+            ];
+            for (const lay of layers) {
+              ctx.save();
+              ctx.strokeStyle = lay.color;
+              ctx.lineWidth = lay.width;
+              ctx.shadowColor = colorWithAlpha(bloom, 0.85);
+              ctx.shadowBlur = lay.width * 3;
+              ctx.beginPath();
+              const pts = 96;
+              for (let i = 0; i <= pts; i++) {
+                const f = i / pts;
+                const x = f * cw;
+                const env = Math.sin(f * Math.PI);
+                let sample = 0;
+                if (waveData.length > 0 && playing) {
+                  const wi = Math.min(waveData.length - 1, Math.floor(f * waveData.length));
+                  sample = (waveData[wi] - 128) / 128;
+                } else {
+                  sample = Math.sin(f * Math.PI * 5 + tick * 2.2 + lay.phase) * 0.14;
+                }
+                const y = midY + sample * midY * 0.82 * env * lay.amp;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+              }
+              ctx.stroke();
+              ctx.restore();
             }
-            ctx.stroke();
           }
         }
       }
@@ -243,532 +455,847 @@ export const ImmersiveMode: React.FC = () => {
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [immersiveOpen, vizMode]);
+  }, [immersiveOpen]);
 
-  const displayTime = isDragging ? dragTime : currentTime;
-  const pct = duration > 0 ? Math.min(100, (displayTime / duration) * 100) : 0;
+  const layout = settings.fullscreenLayout || 'split';
+  const lyricsPos = settings.fullscreenLyricsPos || 'right';
+  const infoPos = settings.fullscreenInfoPos || 'below';
+  const coverShape = settings.fullscreenCoverShape || 'rounded';
+  const progressStyle = settings.fullscreenProgressStyle || 'glow';
+  const trackAnim = settings.fullscreenTrackAnim || 'portal';
+  const tilt3dEnabled = settings.fullscreenTilt3d ?? true;
+  const vizMode = settings.fullscreenViz || 'spectrum';
+
+  const displayedTime = isDragging ? dragTime : currentTime;
+  const progressPct = duration > 0 ? Math.max(0, Math.min(100, (displayedTime / duration) * 100)) : 0;
 
   const coverShapeClass =
-    settings.fullscreenCoverAnim === 'vinyl' || settings.fullscreenCoverShape === 'circle'
-      ? 'rounded-full'
-      : settings.fullscreenCoverShape === 'sharp'
-        ? 'rounded-md'
-        : 'rounded-3xl';
+    coverShape === 'square'
+      ? 'rounded-lg'
+      : coverShape === 'circle' || coverShape === 'vinyl'
+        ? 'rounded-full'
+        : 'rounded-[32px]';
 
-  const isCentered = settings.fullscreenLayout === 'centered';
-  const isCinema = settings.fullscreenLayout === 'cinema';
+  const trackVariants =
+    trackAnim === 'slide'
+      ? {
+          initial: { opacity: 0, x: trackDirection >= 0 ? 70 : -70, scale: 0.94 },
+          animate: { opacity: 1, x: 0, scale: 1 },
+          exit: { opacity: 0, x: trackDirection >= 0 ? -70 : 70, scale: 0.94 }
+        }
+      : trackAnim === 'fade'
+        ? {
+            initial: { opacity: 0 },
+            animate: { opacity: 1 },
+            exit: { opacity: 0 }
+          }
+        : trackAnim === 'flip3d'
+          ? {
+              initial: { opacity: 0, rotateY: trackDirection >= 0 ? 55 : -55, scale: 0.88 },
+              animate: { opacity: 1, rotateY: 0, scale: 1 },
+              exit: { opacity: 0, rotateY: trackDirection >= 0 ? -55 : 55, scale: 0.88 }
+            }
+          : {
+              // 'portal' Cosmic emergence
+              initial: { opacity: 0, scale: 0.82, filter: 'blur(12px)', y: 18 },
+              animate: { opacity: 1, scale: 1, filter: 'blur(0px)', y: 0 },
+              exit: { opacity: 0, scale: 1.12, filter: 'blur(10px)', y: -14 }
+            };
+
+  const trackInfoBlock = currentTrack && (
+    <AnimatePresence mode="wait">
+      <motion.div
+        key={`info-${currentTrack.id}`}
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -8 }}
+        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+        className={`space-y-1.5 ${
+          layout === 'split' && !showLyrics && infoPos !== 'below' ? 'text-left' : 'text-center'
+        }`}
+      >
+        <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white leading-tight line-clamp-2 drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)]">
+          {currentTrack.title}
+        </h2>
+        <div className="flex items-center justify-center gap-2.5 flex-wrap">
+          <button
+            type="button"
+            onClick={() => {
+              setImmersiveOpen(false);
+              openArtistProfile(currentTrack.artist);
+            }}
+            className="text-sm sm:text-base font-medium text-zinc-300 hover:text-white transition-colors"
+          >
+            {currentTrack.artist}
+          </button>
+          {getDisplayPlays(currentTrack) && (
+            <span className="text-xs font-mono text-zinc-500">· {getDisplayPlays(currentTrack)}</span>
+          )}
+        </div>
+      </motion.div>
+    </AnimatePresence>
+  );
 
   return (
     <AnimatePresence>
       {immersiveOpen && currentTrack && (
         <motion.div
-          initial={{ opacity: 0, y: 36 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 36 }}
-          transition={{ duration: 0.25, ease: 'easeOut' }}
-          style={{ backgroundColor: 'var(--bg-base)' }}
-          className="fixed inset-0 z-50 flex flex-col overflow-hidden"
+          initial={{ opacity: 0, scale: 0.96, filter: 'blur(10px)' }}
+          animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+          exit={{ opacity: 0, scale: 1.03, filter: 'blur(10px)' }}
+          transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+          className="fixed inset-0 z-[100] bg-[#040408] text-white overflow-hidden flex flex-col select-none"
         >
-          {/* Optional Background Grid */}
-          {settings.fullscreenGrid && (
-            <div className="absolute inset-0 mono-grid-bg opacity-55 pointer-events-none" />
-          )}
-
-          {/* Optional Blurred Cover Backdrop + Ambient Cover Color Vignette */}
-          {settings.fullscreenBlur && currentTrack.coverUrl ? (
-            <>
-              <img
+          {/* Blurred Cover Ambient Layer */}
+          {settings.fullscreenBlur && currentTrack.coverUrl && (
+            <AnimatePresence mode="wait">
+              <motion.img
+                key={currentTrack.coverUrl}
                 src={currentTrack.coverUrl}
                 alt=""
-                className="absolute inset-0 w-full h-full object-cover opacity-30 blur-[120px] scale-125 pointer-events-none transition-all duration-700"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 0.24 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.8 }}
+                className="pointer-events-none absolute inset-0 w-full h-full object-cover blur-[90px] scale-125"
               />
-              <div
-                style={{
-                  background: `radial-gradient(circle at 30% 40%, ${colorWithAlpha(coverBloomColor, 0.22)} 0%, transparent 55%), radial-gradient(circle at 75% 65%, ${colorWithAlpha(coverBloomColor, 0.15)} 0%, transparent 60%), linear-gradient(180deg, rgba(6,6,10,0.55) 0%, rgba(6,6,10,0.35) 50%, rgba(6,6,10,0.78) 100%)`
-                }}
-                className="absolute inset-0 pointer-events-none transition-all duration-700"
-              />
-            </>
-          ) : (
-            <div
-              style={{ backgroundColor: coverBloomColor || 'var(--bloom-a)' }}
-              className="absolute top-[-120px] left-1/3 w-[620px] h-[620px] rounded-full blur-[150px] pointer-events-none animate-orb-a opacity-35 transition-colors duration-700"
+            </AnimatePresence>
+          )}
+
+          {/* 3D Cosmic Space Starfield Canvas */}
+          {space3dEnabled && !settings.gameMode && (
+            <canvas
+              ref={spaceCanvasRef}
+              className="pointer-events-none absolute inset-0 w-full h-full z-[1]"
             />
           )}
 
-          {/* Floating Restore Handle when Top Bar is Hidden */}
-          <AnimatePresence>
-            {topBarHidden && (
-              <motion.div
-                initial={{ opacity: 0, y: -10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -10 }}
-                className="absolute top-4 right-6 z-30 flex items-center gap-1.5 opacity-30 hover:opacity-100 transition-opacity duration-200"
-              >
+          {/* Subtle Atmospheric Radial Vignette */}
+          <div
+            className="pointer-events-none absolute inset-0 z-[2]"
+            style={{
+              background:
+                'radial-gradient(ellipse 80% 75% at 50% 50%, rgba(4,4,8,0.12) 0%, rgba(4,4,8,0.78) 100%)'
+            }}
+          />
+
+          {/* ==================== TOP FLOATING HEADER ==================== */}
+          <div className="relative z-30 flex items-center justify-between px-6 sm:px-8 pt-5 pb-2 shrink-0">
+            <div className="flex items-center gap-3">
+              {!topBarHidden && (
                 <button
-                  onClick={() => setTopBarHidden(false)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-xl border border-white/15 text-[11px] font-medium text-white shadow-lg hover:bg-black/75 transition-colors"
-                  title="Показать верхние кнопки"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>Панель</span>
-                </button>
-                <button
+                  type="button"
                   onClick={() => setImmersiveOpen(false)}
-                  className="p-1.5 rounded-full bg-black/55 backdrop-blur-xl border border-white/15 text-white shadow-lg hover:bg-black/75 transition-colors"
-                  title="Свернуть плеер"
+                  className="px-3.5 py-2 rounded-2xl bg-white/[0.06] hover:bg-white/[0.14] backdrop-blur-xl border border-white/[0.10] text-xs font-semibold text-zinc-200 hover:text-white flex items-center gap-1.5 transition-all"
                 >
                   <ChevronDown className="w-4 h-4" />
+                  <span>Свернуть</span>
                 </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+              )}
+              {!topBarHidden && (
+                <span className="hidden sm:inline-block text-[10px] font-druk tracking-[0.22em] uppercase text-zinc-400">
+                  NORZIFY · COSMIC FULLSCREEN
+                </span>
+              )}
+            </div>
 
-          {/* Top Bar (hideable) */}
-          <AnimatePresence initial={false}>
-            {!topBarHidden && (
-              <motion.div
-                initial={{ opacity: 0, y: -18 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -18 }}
-                transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                className="relative z-10 flex items-center justify-between px-8 py-5 shrink-0"
-              >
+            <div className="flex items-center gap-2">
+              {!topBarHidden && (
                 <button
-                  onClick={() => setImmersiveOpen(false)}
-                  className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-black/40 backdrop-blur-xl border border-white/10 hover:bg-white/[0.14] text-xs font-medium text-white transition-all shadow-lg"
+                  type="button"
+                  onClick={() => setShowLyrics((v) => !v)}
+                  className={`px-3.5 py-2 rounded-2xl backdrop-blur-xl border text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                    showLyrics
+                      ? 'bg-white text-black border-white shadow-[0_0_24px_rgba(255,255,255,0.28)]'
+                      : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/[0.10] text-zinc-200 hover:text-white'
+                  }`}
+                  title="Текст песни"
                 >
-                  <ChevronDown className="w-4 h-4" />
-                  Свернуть
+                  <Mic2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Текст</span>
                 </button>
+              )}
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    onClick={() => setShowLyrics((v) => !v)}
-                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-xs font-semibold border backdrop-blur-xl transition-all ${
-                      showLyrics
-                        ? 'bg-white text-black border-white shadow-[0_0_24px_rgba(255,255,255,0.3)]'
-                        : 'bg-black/40 text-zinc-300 hover:text-white border-white/[0.10] hover:bg-white/[0.10]'
+              <button
+                type="button"
+                onClick={() => setTopBarHidden((v) => !v)}
+                className="w-9 h-9 rounded-2xl bg-white/[0.06] hover:bg-white/[0.14] backdrop-blur-xl border border-white/[0.10] text-zinc-300 hover:text-white flex items-center justify-center transition-all"
+                title={topBarHidden ? 'Показать панель' : 'Скрыть панель'}
+              >
+                {topBarHidden ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+              </button>
+
+              {/* Top-Right Fullscreen Settings Gear Icon */}
+              <motion.button
+                type="button"
+                whileHover={{ rotate: 45 }}
+                whileTap={{ scale: 0.92 }}
+                onClick={() => setSettingsOpen((v) => !v)}
+                className={`w-9 h-9 rounded-2xl backdrop-blur-xl border flex items-center justify-center transition-all ${
+                  settingsOpen
+                    ? 'bg-white text-black border-white shadow-[0_0_24px_rgba(255,255,255,0.35)]'
+                    : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/[0.10] text-zinc-200 hover:text-white'
+                }`}
+                title="Настройки Fullscreen Mode"
+              >
+                <Settings className="w-4 h-4" />
+              </motion.button>
+            </div>
+          </div>
+
+          {/* ==================== MAIN 3D STAGE (COVER + LYRICS) ==================== */}
+          <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center px-6 sm:px-12 py-4">
+            <div
+              className={`w-full max-w-6xl h-full flex items-center justify-center gap-10 ${
+                showLyrics && lyricsPos === 'left'
+                  ? 'flex-col lg:flex-row-reverse'
+                  : showLyrics && lyricsPos === 'bottom'
+                    ? 'flex-col'
+                    : showLyrics
+                      ? 'flex-col lg:flex-row'
+                      : 'flex-col'
+              }`}
+            >
+              {/* 3D Floating Cover + Info Column */}
+              <div
+                className={`flex items-center justify-center gap-6 ${
+                  infoPos === 'beside' && !showLyrics ? 'flex-col md:flex-row' : 'flex-col'
+                } ${showLyrics && lyricsPos !== 'bottom' ? 'lg:w-[44%] shrink-0' : 'w-full max-w-xl'}`}
+              >
+                {infoPos === 'top' && trackInfoBlock}
+
+                {/* 3D Perspective Cover Container */}
+                <div
+                  style={{ perspective: '1100px' }}
+                  onMouseMove={(e) => {
+                    if (!tilt3dEnabled) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const px = (e.clientX - rect.left) / rect.width - 0.5;
+                    const py = (e.clientY - rect.top) / rect.height - 0.5;
+                    setCoverTilt({ rx: -py * 18, ry: px * 18 });
+                  }}
+                  onMouseLeave={() => setCoverTilt({ rx: 0, ry: 0 })}
+                  className="relative flex items-center justify-center"
+                >
+                  {/* Dynamic Beat-Reactive Cover Bloom */}
+                  {settings.fullscreenGlow && (
+                    <div
+                      ref={coverGlowRef}
+                      style={{
+                        background: `radial-gradient(circle, ${colorWithAlpha(coverBloomColor, 0.72)} 0%, ${colorWithAlpha(coverBloomColor, 0.22)} 48%, transparent 72%)`,
+                        transition: 'background 0.8s ease'
+                      }}
+                      className="pointer-events-none absolute -inset-16 rounded-full blur-[65px] will-change-transform"
+                    />
+                  )}
+
+                  <div
+                    style={{
+                      transform: tilt3dEnabled
+                        ? `rotateX(${coverTilt.rx}deg) rotateY(${coverTilt.ry}deg)`
+                        : 'none',
+                      transition:
+                        coverTilt.rx === 0 && coverTilt.ry === 0
+                          ? 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1)'
+                          : 'transform 0.08s ease-out'
+                    }}
+                  >
+                    <div ref={coverBounceRef} className="will-change-transform">
+                      <AnimatePresence mode="wait">
+                        <motion.div
+                          key={currentTrack.id}
+                          initial={trackVariants.initial}
+                          animate={trackVariants.animate}
+                          exit={trackVariants.exit}
+                          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+                          style={{
+                            boxShadow: `0 30px 90px rgba(0,0,0,0.78), 0 0 48px ${colorWithAlpha(coverBloomColor, 0.28)}`
+                          }}
+                          className={`relative overflow-hidden border border-white/[0.18] bg-zinc-950 flex items-center justify-center ${coverShapeClass} ${
+                            showLyrics && lyricsPos === 'bottom'
+                              ? 'w-44 h-44 sm:w-52 sm:h-52'
+                              : layout === 'minimal'
+                                ? 'w-60 h-60 sm:w-72 sm:h-72'
+                                : 'w-64 h-64 sm:w-80 sm:h-80'
+                          }`}
+                        >
+                          {currentTrack.coverUrl ? (
+                            <img
+                              src={currentTrack.coverUrl}
+                              alt={currentTrack.title}
+                              draggable={false}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Music2 className="w-16 h-16 text-zinc-600" />
+                          )}
+                          {/* Vinyl center hole for vinyl shape */}
+                          {coverShape === 'vinyl' && (
+                            <div className="absolute w-12 h-12 rounded-full bg-[#06060a] border-4 border-white/25 shadow-inner" />
+                          )}
+                        </motion.div>
+                      </AnimatePresence>
+                    </div>
+                  </div>
+                </div>
+
+                {infoPos !== 'top' && trackInfoBlock}
+              </div>
+
+              {/* Synced Lyrics Panel */}
+              <AnimatePresence>
+                {showLyrics && (
+                  <motion.div
+                    initial={{ opacity: 0, x: lyricsPos === 'left' ? -24 : 24 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: lyricsPos === 'left' ? -24 : 24 }}
+                    transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                    className={`min-h-0 flex flex-col rounded-[28px] bg-black/35 backdrop-blur-2xl border border-white/[0.08] p-5 overflow-hidden ${
+                      lyricsPos === 'bottom'
+                        ? 'w-full max-w-3xl h-52'
+                        : 'flex-1 w-full h-[70%] max-h-[540px]'
                     }`}
                   >
-                    <Mic2 className="w-3.5 h-3.5" />
-                    <span>Текст</span>
-                  </button>
+                    <SyncedLyrics
+                      variant={layout === 'cinema' ? 'cinema' : 'fullscreen'}
+                      align={lyricsPos === 'bottom' || lyricsPos === 'center' ? 'center' : 'left'}
+                      syncOffset={lyricsOffset}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          </div>
 
-                  {showLyrics && (
-                    <>
-                      {/* 4 Fullscreen Lyrics Positions */}
-                      <div className="flex items-center gap-1 bg-black/40 backdrop-blur-xl p-1 rounded-2xl border border-white/[0.10]">
+          {/* ==================== BOTTOM AUDIO VISUALIZER + PROGRESS + CONTROLS ==================== */}
+          <div className="relative z-20 px-6 sm:px-12 pb-7 pt-1 max-w-4xl w-full mx-auto space-y-4 shrink-0">
+            {/* Upgraded Neon/Cosmic Visualizer */}
+            {vizMode !== 'none' && (
+              <div className="w-full h-20 sm:h-24 pointer-events-none">
+                <canvas ref={vizCanvasRef} className="w-full h-full block" />
+              </div>
+            )}
+
+            {/* Fullscreen-Only Custom Progress Bar */}
+            <div className="space-y-1.5">
+              <div
+                ref={barRef}
+                onPointerDown={(e) => {
+                  setIsDragging(true);
+                  setDragTime(calcTime(e.clientX));
+                }}
+                className={`relative w-full cursor-pointer group flex items-center ${
+                  progressStyle === 'capsule' ? 'h-7' : progressStyle === 'wave' ? 'h-6' : 'h-4'
+                }`}
+              >
+                {progressStyle === 'capsule' ? (
+                  <div className="relative w-full h-7 rounded-full bg-white/[0.08] border border-white/[0.12] overflow-hidden backdrop-blur-xl flex items-center justify-between px-3">
+                    <div
+                      style={{
+                        width: `${progressPct}%`,
+                        background: `linear-gradient(90deg, ${colorWithAlpha(coverBloomColor, 0.55)}, ${colorWithAlpha(coverBloomColor, 0.9)})`,
+                        boxShadow: `0 0 24px ${colorWithAlpha(coverBloomColor, 0.55)}`
+                      }}
+                      className="absolute inset-y-0 left-0 rounded-full transition-[width] duration-75"
+                    />
+                    <span className="relative z-10 text-[10px] font-mono font-semibold text-white">
+                      {formatDuration(displayedTime)}
+                    </span>
+                    <span className="relative z-10 text-[10px] font-mono font-semibold text-white/80">
+                      {formatDuration(duration)}
+                    </span>
+                  </div>
+                ) : progressStyle === 'wave' ? (
+                  <div className="w-full flex items-center justify-between gap-[3px] h-5">
+                    {Array.from({ length: 56 }).map((_, idx) => {
+                      const ratio = idx / 55;
+                      const active = ratio * 100 <= progressPct;
+                      const barH = 30 + ((Math.sin(idx * 0.9) * 0.5 + 0.5) * 70);
+                      return (
+                        <div
+                          key={idx}
+                          style={{
+                            height: `${barH}%`,
+                            backgroundColor: active ? '#ffffff' : 'rgba(255,255,255,0.18)',
+                            boxShadow: active ? `0 0 10px ${colorWithAlpha(coverBloomColor, 0.9)}` : 'none'
+                          }}
+                          className="flex-1 rounded-full transition-colors duration-100"
+                        />
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div
+                    className={`relative w-full rounded-full bg-white/[0.14] overflow-visible ${
+                      progressStyle === 'minimal' ? 'h-[2px]' : 'h-[5px]'
+                    }`}
+                  >
+                    <div
+                      style={{
+                        width: `${progressPct}%`,
+                        background:
+                          progressStyle === 'glow'
+                            ? `linear-gradient(90deg, ${colorWithAlpha(coverBloomColor, 0.9)}, #ffffff)`
+                            : '#ffffff',
+                        boxShadow:
+                          progressStyle === 'glow'
+                            ? `0 0 16px ${colorWithAlpha(coverBloomColor, 0.95)}`
+                            : 'none'
+                      }}
+                      className="h-full rounded-full relative"
+                    >
+                      <span
+                        className={`absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 rounded-full bg-white shadow-lg transition-transform ${
+                          progressStyle === 'minimal'
+                            ? 'w-2.5 h-2.5 scale-0 group-hover:scale-100'
+                            : 'w-3.5 h-3.5 scale-90 group-hover:scale-125'
+                        }`}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {progressStyle !== 'capsule' && (
+                <div className="flex items-center justify-between text-[11px] font-mono text-zinc-400">
+                  <span>{formatDuration(displayedTime)}</span>
+                  <span>{formatDuration(duration)}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Playback Controls */}
+            <div className="flex items-center justify-center gap-5 pt-1">
+              <button
+                type="button"
+                onClick={toggleShuffle}
+                className={`p-2 rounded-xl transition-colors ${
+                  shuffle ? 'text-white bg-white/[0.12]' : 'text-zinc-500 hover:text-white'
+                }`}
+                title="Перемешать"
+              >
+                <Shuffle className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => prevTrack()}
+                className="w-11 h-11 rounded-2xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.10] text-white flex items-center justify-center transition-all active:scale-92"
+                title="Предыдущий"
+              >
+                <SkipBack className="w-5 h-5 fill-current" />
+              </button>
+
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.93 }}
+                onClick={() => togglePlay()}
+                style={{
+                  boxShadow: `0 12px 36px ${colorWithAlpha(coverBloomColor, 0.52)}`
+                }}
+                className="w-14 h-14 rounded-full bg-white text-black flex items-center justify-center transition-all"
+                title={isPlaying ? 'Пауза' : 'Воспроизвести'}
+              >
+                {isPlaying ? (
+                  <Pause className="w-6 h-6 fill-current" />
+                ) : (
+                  <Play className="w-6 h-6 fill-current ml-0.5" />
+                )}
+              </motion.button>
+
+              <button
+                type="button"
+                onClick={() => nextTrack(false)}
+                className="w-11 h-11 rounded-2xl bg-white/[0.07] hover:bg-white/[0.15] border border-white/[0.10] text-white flex items-center justify-center transition-all active:scale-92"
+                title="Следующий"
+              >
+                <SkipForward className="w-5 h-5 fill-current" />
+              </button>
+
+              <button
+                type="button"
+                onClick={cycleRepeat}
+                className={`p-2 rounded-xl transition-colors ${
+                  repeat !== 'off' ? 'text-white bg-white/[0.12]' : 'text-zinc-500 hover:text-white'
+                }`}
+                title="Повтор"
+              >
+                {repeat === 'one' ? <Repeat1 className="w-4 h-4" /> : <Repeat className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleLike(currentTrack)}
+                className={`p-2 rounded-xl transition-colors ${
+                  currentTrack.isLiked ? 'text-white' : 'text-zinc-500 hover:text-white'
+                }`}
+                title="Нравится"
+              >
+                <Heart className={`w-4 h-4 ${currentTrack.isLiked ? 'fill-white' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {/* ==================== FULLSCREEN-ONLY SETTINGS DRAWER (SLIDES FROM RIGHT) ==================== */}
+          <AnimatePresence>
+            {settingsOpen && (
+              <>
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  onClick={() => setSettingsOpen(false)}
+                  className="fixed inset-0 z-40 bg-black/40"
+                />
+                <motion.aside
+                  initial={{ opacity: 0, x: 360 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: 360 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+                  style={{
+                    boxShadow: `-24px 0 70px rgba(0,0,0,0.78), inset 1px 0 0 rgba(255,255,255,0.12)`
+                  }}
+                  className="fixed top-0 right-0 bottom-0 z-50 w-[340px] max-w-[92vw] bg-[#08080e]/82 backdrop-blur-3xl border-l border-white/[0.12] flex flex-col overflow-hidden"
+                >
+                  {/* Drawer Ambient Cover Bloom */}
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      background: `radial-gradient(circle at 85% 12%, ${colorWithAlpha(coverBloomColor, 0.32)} 0%, transparent 60%)`
+                    }}
+                    className="pointer-events-none absolute inset-0"
+                  />
+
+                  <div className="relative z-10 flex items-center justify-between px-5 py-4 border-b border-white/[0.08]">
+                    <div>
+                      <div className="text-sm font-druk text-white tracking-wide">Fullscreen</div>
+                      <div className="text-[11px] text-zinc-400">Настройки только этого режима</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSettingsOpen(false)}
+                      className="w-8 h-8 rounded-xl bg-white/[0.07] hover:bg-white/[0.15] text-zinc-300 hover:text-white flex items-center justify-center transition-colors"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="relative z-10 flex-1 overflow-y-auto px-5 py-4 space-y-5 text-xs">
+                    {/* 3D Space & Visual Effects Toggles */}
+                    <div className="space-y-2.5">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+                        Космос и 3D-эффекты
+                      </div>
+                      {(
+                        [
+                          {
+                            label: '3D-космос и звёзды',
+                            checked: settings.fullscreenSpace3d ?? true,
+                            onToggle: () => updateSettings({ fullscreenSpace3d: !(settings.fullscreenSpace3d ?? true) })
+                          },
+                          {
+                            label: '3D-наклон обложки от мыши',
+                            checked: settings.fullscreenTilt3d ?? true,
+                            onToggle: () => updateSettings({ fullscreenTilt3d: !(settings.fullscreenTilt3d ?? true) })
+                          },
+                          {
+                            label: 'Блум цветом обложки',
+                            checked: settings.fullscreenGlow ?? true,
+                            onToggle: () => updateSettings({ fullscreenGlow: !settings.fullscreenGlow })
+                          },
+                          {
+                            label: 'Размытый фон обложки',
+                            checked: settings.fullscreenBlur ?? true,
+                            onToggle: () => updateSettings({ fullscreenBlur: !settings.fullscreenBlur })
+                          }
+                        ] as const
+                      ).map((row) => (
+                        <div
+                          key={row.label}
+                          className="flex items-center justify-between py-1.5 px-3 rounded-xl bg-white/[0.04] border border-white/[0.07]"
+                        >
+                          <span className="text-zinc-200 font-medium">{row.label}</span>
+                          <button
+                            type="button"
+                            onClick={row.onToggle}
+                            className={`w-9 h-5 rounded-full p-0.5 transition-colors ${
+                              row.checked ? 'bg-white' : 'bg-white/15'
+                            }`}
+                          >
+                            <div
+                              className={`w-4 h-4 rounded-full transition-transform ${
+                                row.checked ? 'translate-x-4 bg-black' : 'translate-x-0 bg-zinc-400'
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Visualizer Selector */}
+                    <div className="space-y-2">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+                        Визуализатор звука
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
                         {(
                           [
-                            { id: 'right', label: 'Справа' },
-                            { id: 'left', label: 'Слева' },
-                            { id: 'center', label: 'По центру' },
-                            { id: 'cinema', label: 'Снизу' }
+                            { id: 'spectrum', label: 'Spectrum' },
+                            { id: 'mirror', label: 'Mirror' },
+                            { id: 'waveform', label: 'Wave' },
+                            { id: 'none', label: 'Скрыть' }
+                          ] as Array<{ id: FullscreenViz; label: string }>
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateSettings({ fullscreenViz: opt.id })}
+                            className={`py-2 px-2.5 rounded-xl font-semibold border transition-all ${
+                              vizMode === opt.id
+                                ? 'bg-white text-black border-white'
+                                : 'bg-white/[0.04] text-zinc-300 border-white/[0.08] hover:bg-white/[0.10]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Fullscreen-Only Progress Bar Style */}
+                    <div className="space-y-2">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+                        Ползунок прогресса (Fullscreen)
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(
+                          [
+                            { id: 'glow', label: 'Светящийся' },
+                            { id: 'minimal', label: 'Тонкий' },
+                            { id: 'capsule', label: 'Капсула' },
+                            { id: 'wave', label: 'Волна' }
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateSettings({ fullscreenProgressStyle: opt.id })}
+                            className={`py-2 px-2.5 rounded-xl font-semibold border transition-all ${
+                              progressStyle === opt.id
+                                ? 'bg-white text-black border-white'
+                                : 'bg-white/[0.04] text-zinc-300 border-white/[0.08] hover:bg-white/[0.10]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Cover Animation + Pulse Strength */}
+                    <div className="space-y-2">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+                        Анимация обложки
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {(
+                          [
+                            { id: 'bounce', label: 'Бит' },
+                            { id: 'float', label: 'Парение' },
+                            { id: 'vinyl', label: 'Винил' },
+                            { id: 'pulse', label: 'Пульс' },
+                            { id: 'none', label: 'Статика' }
+                          ] as Array<{ id: FullscreenCoverAnim; label: string }>
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateSettings({ fullscreenCoverAnim: opt.id })}
+                            className={`py-1.5 px-2 rounded-xl font-semibold border transition-all ${
+                              (settings.fullscreenCoverAnim || 'bounce') === opt.id
+                                ? 'bg-white text-black border-white'
+                                : 'bg-white/[0.04] text-zinc-300 border-white/[0.08] hover:bg-white/[0.10]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2.5 pt-1">
+                        <span className="text-[11px] text-zinc-400">Пульс:</span>
+                        <input
+                          type="range"
+                          min={0.4}
+                          max={2.2}
+                          step={0.1}
+                          value={settings.fullscreenBounceStrength ?? 1.2}
+                          onChange={(e) => updateSettings({ fullscreenBounceStrength: parseFloat(e.target.value) })}
+                          className="flex-1 accent-white cursor-pointer"
+                        />
+                        <span className="text-[11px] font-mono text-white w-8 text-right">
+                          {(settings.fullscreenBounceStrength ?? 1.2).toFixed(1)}x
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Track Switch Animation */}
+                    <div className="space-y-2">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+                        Анимация смены трека
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {(
+                          [
+                            { id: 'portal', label: 'Космос-портал' },
+                            { id: 'slide', label: 'Слайд' },
+                            { id: 'flip3d', label: '3D-переворот' },
+                            { id: 'fade', label: 'Кроссфейд' }
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateSettings({ fullscreenTrackAnim: opt.id })}
+                            className={`py-1.5 px-2 rounded-xl font-semibold border transition-all ${
+                              trackAnim === opt.id
+                                ? 'bg-white text-black border-white'
+                                : 'bg-white/[0.04] text-zinc-300 border-white/[0.08] hover:bg-white/[0.10]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Layout, Cover Shape, Info & Lyrics Position */}
+                    <div className="space-y-2">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-zinc-400">
+                        Форма обложки и позиции
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {(
+                          [
+                            { id: 'rounded', label: 'Мягк.' },
+                            { id: 'square', label: 'Квадр.' },
+                            { id: 'circle', label: 'Круг' },
+                            { id: 'vinyl', label: 'Винил' }
+                          ] as Array<{ id: FullscreenCoverShape; label: string }>
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateSettings({ fullscreenCoverShape: opt.id })}
+                            className={`py-1.5 rounded-lg text-[11px] font-semibold border transition-all ${
+                              coverShape === opt.id
+                                ? 'bg-white text-black border-white'
+                                : 'bg-white/[0.04] text-zinc-300 border-white/[0.08]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5 pt-1">
+                        {(
+                          [
+                            { id: 'below', label: 'Инфо снизу' },
+                            { id: 'top', label: 'Инфо сверху' },
+                            { id: 'beside', label: 'Инфо сбоку' }
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateSettings({ fullscreenInfoPos: opt.id })}
+                            className={`py-1.5 rounded-xl text-[10.5px] font-semibold border transition-all ${
+                              infoPos === opt.id
+                                ? 'bg-white text-black border-white'
+                                : 'bg-white/[0.04] text-zinc-300 border-white/[0.08]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-1.5 pt-1">
+                        {(
+                          [
+                            { id: 'right', label: 'Текст справа' },
+                            { id: 'left', label: 'Текст слева' },
+                            { id: 'bottom', label: 'Текст снизу' }
                           ] as Array<{ id: FullscreenLyricsPos; label: string }>
-                        ).map((pos) => {
-                          const active = (settings.fullscreenLyricsPos || 'right') === pos.id;
-                          return (
-                            <button
-                              key={pos.id}
-                              onClick={() => updateSettings({ fullscreenLyricsPos: pos.id })}
-                              className={`px-2.5 py-1.5 rounded-xl text-[11px] font-medium transition-colors ${
-                                active ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
-                              }`}
-                            >
-                              {pos.label}
-                            </button>
-                          );
-                        })}
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateSettings({ fullscreenLyricsPos: opt.id })}
+                            className={`py-1.5 rounded-xl text-[10.5px] font-semibold border transition-all ${
+                              lyricsPos === opt.id
+                                ? 'bg-white text-black border-white'
+                                : 'bg-white/[0.04] text-zinc-300 border-white/[0.08]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
                       </div>
 
-                      {/* Lyrics Animation Switcher right inside Fullscreen */}
-                      <div className="flex items-center gap-1 bg-black/40 backdrop-blur-xl p-1 rounded-2xl border border-white/[0.10]">
+                      <div className="grid grid-cols-3 gap-1.5 pt-1">
                         {(
                           [
-                            { id: 'kinetic', label: 'Wave' },
-                            { id: 'fade-up', label: 'Fade Up' },
-                            { id: 'words', label: 'Words' },
-                            { id: 'slide', label: 'Slide' },
-                            { id: 'karaoke', label: 'Karaoke' },
-                            { id: 'minimal', label: 'Minimal' }
-                          ] as Array<{ id: LyricsAnimStyle; label: string }>
-                        ).map((anim) => {
-                          const active = (settings.lyricsAnim || 'kinetic') === anim.id;
-                          return (
-                            <button
-                              key={anim.id}
-                              onClick={() => updateSettings({ lyricsAnim: anim.id })}
-                              className={`px-2 py-1.5 rounded-xl text-[11px] font-medium transition-colors ${
-                                active ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
-                              }`}
-                            >
-                              {anim.label}
-                            </button>
-                          );
-                        })}
+                            { id: 'split', label: 'Раздельный' },
+                            { id: 'centered', label: 'По центру' },
+                            { id: 'minimal', label: 'Минимал' }
+                          ] as Array<{ id: FullscreenLayout; label: string }>
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => updateSettings({ fullscreenLayout: opt.id })}
+                            className={`py-1.5 rounded-xl text-[10.5px] font-semibold border transition-all ${
+                              layout === opt.id
+                                ? 'bg-white text-black border-white'
+                                : 'bg-white/[0.04] text-zinc-300 border-white/[0.08]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
                       </div>
+                    </div>
 
-                      {/* Quick Sync Offset Nudge */}
-                      <div
-                        className="flex items-center gap-0.5 px-2 py-1.5 rounded-2xl bg-black/40 backdrop-blur-xl border border-white/[0.10] text-[11px] font-mono text-zinc-300"
-                        title="Подстройка синхронизации текста"
-                      >
+                    {/* Lyrics Sync Fine-Tune */}
+                    <div className="flex items-center justify-between py-2 px-3 rounded-xl bg-white/[0.04] border border-white/[0.07]">
+                      <span className="text-zinc-300 font-medium">Сдвиг лирики</span>
+                      <div className="flex items-center gap-1.5">
                         <button
-                          onClick={() => setLyricsOffset((p) => Math.max(-2, Math.round((p - 0.2) * 10) / 10))}
-                          className="p-0.5 hover:text-white"
+                          type="button"
+                          onClick={() => setLyricsOffset((v) => +(v - 0.25).toFixed(2))}
+                          className="w-6 h-6 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white"
                         >
                           <Minus className="w-3 h-3" />
                         </button>
-                        <button onClick={() => setLyricsOffset(0)} className="px-1.5 hover:text-white">
-                          {lyricsOffset > 0 ? `+${lyricsOffset.toFixed(1)}с` : `${lyricsOffset.toFixed(1)}с`}
-                        </button>
+                        <span className="text-[11px] font-mono w-11 text-center text-white">
+                          {lyricsOffset >= 0 ? `+${lyricsOffset.toFixed(2)}s` : `${lyricsOffset.toFixed(2)}s`}
+                        </span>
                         <button
-                          onClick={() => setLyricsOffset((p) => Math.min(2, Math.round((p + 0.2) * 10) / 10))}
-                          className="p-0.5 hover:text-white"
+                          type="button"
+                          onClick={() => setLyricsOffset((v) => +(v + 0.25).toFixed(2))}
+                          className="w-6 h-6 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] flex items-center justify-center text-white"
                         >
                           <Plus className="w-3 h-3" />
                         </button>
                       </div>
-                    </>
-                  )}
-
-                  <div className="flex items-center gap-1 bg-black/40 backdrop-blur-xl p-1 rounded-2xl border border-white/[0.10]">
-                    {(
-                      [
-                        { id: 'spectrum', label: 'Spectrum', icon: <BarChart3 className="w-3.5 h-3.5" /> },
-                        { id: 'mirror', label: 'Mirror', icon: <Sliders className="w-3.5 h-3.5" /> },
-                        { id: 'waveform', label: 'Wave', icon: <Activity className="w-3.5 h-3.5" /> }
-                      ] as Array<{ id: FullscreenViz; label: string; icon: React.ReactNode }>
-                    ).map((m) => (
-                      <button
-                        key={m.id}
-                        onClick={() => {
-                          setVizMode(m.id);
-                          setShowLyrics(false);
-                        }}
-                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium transition-colors ${
-                          !showLyrics && vizMode === m.id ? 'bg-white text-black' : 'text-zinc-400 hover:text-white'
-                        }`}
-                      >
-                        {m.icon}
-                        {m.label}
-                      </button>
-                    ))}
+                    </div>
                   </div>
-
-                  <button
-                    onClick={() => setTopBarHidden(true)}
-                    className="p-2.5 rounded-2xl bg-black/40 backdrop-blur-xl border border-white/[0.10] text-zinc-400 hover:text-white hover:bg-white/[0.10] transition-all"
-                    title="Скрыть верхние кнопки"
-                  >
-                    <EyeOff className="w-4 h-4" />
-                  </button>
-                </div>
-              </motion.div>
+                </motion.aside>
+              </>
             )}
           </AnimatePresence>
-
-          {/* Center Content (supports 4 Fullscreen Lyrics Positions when Lyrics are active!) */}
-          {showLyrics && (settings.fullscreenLyricsPos || 'right') === 'center' ? (
-            /* ==================== LYRICS HERO-CENTER MODE ==================== */
-            <div className="relative z-10 flex-1 min-h-0 flex flex-col max-w-4xl mx-auto w-full px-8 pb-6">
-              <div className="flex-1 min-h-0">
-                <SyncedLyrics variant="hero-center" align="center" syncOffset={lyricsOffset} />
-              </div>
-
-              {/* Compact Floating Mini Controls at Bottom */}
-              <div className="shrink-0 mt-4 rounded-3xl mono-surface px-6 py-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    <div
-                      ref={coverBounceRef}
-                      style={{ willChange: 'transform' }}
-                      className={`w-12 h-12 overflow-hidden bg-zinc-950 border border-white/15 shrink-0 flex items-center justify-center ${coverShapeClass}`}
-                    >
-                      {currentTrack.coverUrl ? (
-                        <img src={currentTrack.coverUrl} alt={currentTrack.title} className="w-full h-full object-cover" />
-                      ) : (
-                        <Music2 className="w-5 h-5 text-zinc-600" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold font-display text-white truncate">{currentTrack.title}</div>
-                      <div className="text-xs text-zinc-400 truncate">{currentTrack.artist}</div>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-4 shrink-0">
-                    <motion.button whileTap={{ scale: 0.85 }} onClick={() => prevTrack()} className="p-1.5 text-zinc-300 hover:text-white">
-                      <SkipBack className="w-5 h-5 fill-current" />
-                    </motion.button>
-                    <motion.button
-                      whileTap={{ scale: 0.9 }}
-                      onClick={() => togglePlay()}
-                      className="w-11 h-11 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_24px_rgba(255,255,255,0.28)]"
-                    >
-                      {isPlaying ? <Pause className="w-5 h-5 fill-current" /> : <Play className="w-5 h-5 fill-current ml-0.5" />}
-                    </motion.button>
-                    <motion.button whileTap={{ scale: 0.85 }} onClick={() => nextTrack(false)} className="p-1.5 text-zinc-300 hover:text-white">
-                      <SkipForward className="w-5 h-5 fill-current" />
-                    </motion.button>
-                    <button onClick={() => toggleLike(currentTrack)} className="p-2 rounded-xl hover:bg-white/[0.08]">
-                      <Heart className={`w-4 h-4 ${currentTrack.isLiked ? 'fill-white text-white' : 'text-zinc-400'}`} />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  <span className="text-[11px] font-mono text-zinc-400 w-10">{formatDuration(displayTime)}</span>
-                  <div
-                    ref={barRef}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                      setDragTime(calcTime(e.clientX));
-                    }}
-                    className="relative flex-1 h-4 flex items-center cursor-pointer touch-none"
-                  >
-                    <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
-                      <div style={{ width: `${pct}%` }} className="h-full bg-white rounded-full" />
-                    </div>
-                  </div>
-                  <span className="text-[11px] font-mono text-zinc-400 w-10 text-right">{formatDuration(duration)}</span>
-                </div>
-              </div>
-            </div>
-          ) : showLyrics && (settings.fullscreenLyricsPos || 'right') === 'cinema' ? (
-            /* ==================== LYRICS CINEMA-BOTTOM MODE ==================== */
-            <div className="relative z-10 flex-1 min-h-0 flex flex-col items-center max-w-5xl mx-auto w-full px-8 pb-6 gap-4 overflow-hidden">
-              <div className="flex items-center gap-5 shrink-0">
-                <div className="relative shrink-0">
-                  <div
-                    ref={coverGlowRef}
-                    style={{ backgroundColor: coverBloomColor }}
-                    className={`absolute -inset-3 blur-[36px] pointer-events-none ${coverShapeClass}`}
-                  />
-                  <div
-                    ref={coverBounceRef}
-                    style={{ willChange: 'transform' }}
-                    className={`relative w-28 h-28 sm:w-32 sm:h-32 overflow-hidden bg-zinc-950 border border-white/15 shadow-2xl flex items-center justify-center ${coverShapeClass}`}
-                  >
-                    {currentTrack.coverUrl ? (
-                      <img src={currentTrack.coverUrl} alt={currentTrack.title} className="w-full h-full object-cover" />
-                    ) : (
-                      <Music2 className="w-10 h-10 text-zinc-700" />
-                    )}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5 max-w-lg min-w-0">
-                  <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
-                    Now Playing · {getDisplayPlays(currentTrack)}
-                  </div>
-                  <h1 className="text-xl sm:text-2xl font-bold font-display text-white leading-tight truncate">
-                    {currentTrack.title}
-                  </h1>
-                  <div className="text-xs text-zinc-400 truncate">{currentTrack.artist}</div>
-                  <div className="flex items-center gap-3.5 pt-1.5">
-                    <motion.button whileTap={{ scale: 0.85 }} onClick={() => prevTrack()} className="p-1.5 text-zinc-300 hover:text-white">
-                      <SkipBack className="w-4 h-4 fill-current" />
-                    </motion.button>
-                    <motion.button
-                      whileTap={{ scale: 0.9 }}
-                      onClick={() => togglePlay()}
-                      className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center shadow-[0_0_24px_rgba(255,255,255,0.28)]"
-                    >
-                      {isPlaying ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
-                    </motion.button>
-                    <motion.button whileTap={{ scale: 0.85 }} onClick={() => nextTrack(false)} className="p-1.5 text-zinc-300 hover:text-white">
-                      <SkipForward className="w-4 h-4 fill-current" />
-                    </motion.button>
-                    <span className="text-[11px] font-mono text-zinc-400 ml-1">
-                      {formatDuration(displayTime)} / {formatDuration(duration)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex-1 min-h-0 w-full rounded-3xl mono-surface overflow-hidden">
-                <SyncedLyrics variant="cinema" align="center" syncOffset={lyricsOffset} />
-              </div>
-            </div>
-          ) : (
-            /* ==================== STANDARD SPLIT / LEFT-LYRICS / RIGHT-LYRICS / VISUALIZER ==================== */
-            <div
-              className={`relative z-10 flex-1 min-h-0 px-10 pb-8 flex items-center justify-center ${
-                !showLyrics && isCentered
-                  ? 'flex-col gap-7 text-center'
-                  : 'grid grid-cols-1 lg:grid-cols-2 gap-10 max-w-6xl mx-auto w-full'
-              }`}
-            >
-              {/* Bass-Reactive Bouncing Cover (moves right when Lyrics Pos = 'left') */}
-              <div
-                className={`flex flex-col items-center justify-center relative ${
-                  showLyrics && settings.fullscreenLyricsPos === 'left' ? 'lg:order-2' : 'lg:order-1'
-                }`}
-              >
-                <div className="relative flex items-center justify-center">
-                  {/* Bass-Reactive Glow Halo */}
-                  <div
-                    ref={coverGlowRef}
-                    style={{ backgroundColor: coverBloomColor }}
-                    className={`absolute -inset-6 blur-[64px] pointer-events-none transition-colors duration-700 ${coverShapeClass}`}
-                  />
-
-                  <AnimatePresence mode="wait" custom={trackDirection}>
-                    <motion.div
-                      key={currentTrack.id}
-                      initial={{ opacity: 0, x: trackDirection * 36, scale: 0.92 }}
-                      animate={{ opacity: 1, x: 0, scale: 1 }}
-                      exit={{ opacity: 0, x: trackDirection * -36, scale: 0.92 }}
-                      transition={{ type: 'spring', stiffness: 240, damping: 24 }}
-                    >
-                      <div
-                        ref={coverBounceRef}
-                        style={{ willChange: 'transform' }}
-                        className={`relative overflow-hidden bg-zinc-950 border border-white/20 shadow-[0_28px_90px_rgba(0,0,0,0.92)] flex items-center justify-center ${coverShapeClass} ${
-                          isCinema
-                            ? 'w-80 h-80 sm:w-[400px] sm:h-[400px]'
-                            : !showLyrics && isCentered
-                              ? 'w-60 h-60 sm:w-68 sm:h-68'
-                              : 'w-72 h-72 sm:w-80 sm:h-80'
-                        }`}
-                      >
-                        {currentTrack.coverUrl ? (
-                          <img src={currentTrack.coverUrl} alt={currentTrack.title} className="w-full h-full object-cover" />
-                        ) : (
-                          <Music2 className="w-20 h-20 text-zinc-700" />
-                        )}
-                        <div className="absolute inset-0 ring-1 ring-inset ring-white/15 pointer-events-none rounded-[inherit]" />
-                        {settings.fullscreenCoverAnim === 'vinyl' && (
-                          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                            <div className="w-16 h-16 rounded-full bg-black/80 border-2 border-white/25 shadow-inner flex items-center justify-center">
-                              <div className="w-4 h-4 rounded-full bg-zinc-200" />
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </motion.div>
-                  </AnimatePresence>
-                </div>
-              </div>
-
-              {/* Track Info + Lyrics / Visualizer + Controls */}
-              <div
-                className={`space-y-5 w-full max-w-2xl ${
-                  showLyrics && settings.fullscreenLyricsPos === 'left' ? 'lg:order-1' : 'lg:order-2'
-                }`}
-              >
-                <div className={`flex items-start gap-4 ${!showLyrics && isCentered ? 'justify-center' : 'justify-between'}`}>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-mono uppercase tracking-widest text-zinc-400 mb-1">
-                      Now Playing · {currentTrack.source.toUpperCase()} · {getDisplayPlays(currentTrack)}
-                    </div>
-                    <h1 className="text-2xl sm:text-3xl font-bold font-display leading-tight text-white truncate">
-                      {currentTrack.title}
-                    </h1>
-                    <button
-                      onClick={() => {
-                        setImmersiveOpen(false);
-                        openArtistProfile(currentTrack.artist);
-                      }}
-                      className="text-base text-zinc-400 hover:text-white hover:underline mt-1 truncate"
-                    >
-                      {currentTrack.artist}
-                    </button>
-                  </div>
-
-                  {!(!showLyrics && isCentered) && (
-                    <button
-                      onClick={() => toggleLike(currentTrack)}
-                      className="p-3 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] transition-colors shrink-0"
-                    >
-                      <Heart
-                        className={`w-5 h-5 ${
-                          currentTrack.isLiked ? 'fill-white text-white' : 'text-zinc-300'
-                        }`}
-                      />
-                    </button>
-                  )}
-                </div>
-
-                {showLyrics ? (
-                  <div className="h-[380px] sm:h-[430px] rounded-3xl bg-black/35 backdrop-blur-2xl border border-white/[0.10] shadow-[0_20px_60px_rgba(0,0,0,0.55)] overflow-hidden">
-                    <SyncedLyrics variant="fullscreen" syncOffset={lyricsOffset} />
-                  </div>
-                ) : (
-                  vizMode !== 'none' && (
-                    <div className="rounded-3xl bg-black/35 backdrop-blur-2xl border border-white/[0.10] shadow-[0_20px_60px_rgba(0,0,0,0.55)] p-4">
-                      <canvas ref={canvasRef} width={540} height={isCentered ? 96 : 126} className={`w-full ${isCentered ? 'h-[96px]' : 'h-[126px]'}`} />
-                    </div>
-                  )
-                )}
-
-                {/* Drag-to-Seek Timeline */}
-                <div className="space-y-3">
-                  <div
-                    ref={barRef}
-                    onPointerDown={(e) => {
-                      e.preventDefault();
-                      setIsDragging(true);
-                      setDragTime(calcTime(e.clientX));
-                    }}
-                    className="relative h-5 flex items-center cursor-pointer group touch-none"
-                  >
-                    <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden group-hover:h-2 transition-[height]">
-                      <div
-                        style={{
-                          width: `${pct}%`,
-                          background: `linear-gradient(90deg, ${coverBloomColor || '#ffffff'}, #ffffff)`
-                        }}
-                        className="h-full rounded-full"
-                      />
-                    </div>
-                    <div
-                      style={{
-                        left: `${pct}%`,
-                        boxShadow: `0 0 18px ${coverBloomColor || '#ffffff'}`
-                      }}
-                      className="w-4 h-4 rounded-full bg-white absolute -translate-x-1/2 pointer-events-none transition-transform group-hover:scale-110"
-                    />
-                  </div>
-                  <div className="flex justify-between text-xs font-mono text-zinc-400">
-                    <span>{formatDuration(displayTime)}</span>
-                    <span>{formatDuration(duration)}</span>
-                  </div>
-
-                  <div className="flex items-center justify-center gap-6 pt-1">
-                    <motion.button
-                      whileHover={{ scale: 1.08 }}
-                      whileTap={{ scale: 0.85, x: -3 }}
-                      onClick={() => prevTrack()}
-                      className="p-2.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors"
-                    >
-                      <SkipBack className="w-6 h-6 fill-current" />
-                    </motion.button>
-                    <motion.button
-                      whileHover={{ scale: 1.05 }}
-                      whileTap={{ scale: 0.92 }}
-                      onClick={() => togglePlay()}
-                      style={{ boxShadow: `0 0 42px ${colorWithAlpha(coverBloomColor, 0.35)}` }}
-                      className="w-16 h-16 rounded-full bg-white text-black flex items-center justify-center"
-                    >
-                      {isPlaying ? <Pause className="w-7 h-7 fill-current" /> : <Play className="w-7 h-7 fill-current ml-1" />}
-                    </motion.button>
-                    <motion.button
-                      whileHover={{ scale: 1.08 }}
-                      whileTap={{ scale: 0.85, x: 3 }}
-                      onClick={() => nextTrack(false)}
-                      className="p-2.5 rounded-full text-zinc-300 hover:text-white hover:bg-white/[0.08] transition-colors"
-                    >
-                      <SkipForward className="w-6 h-6 fill-current" />
-                    </motion.button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
         </motion.div>
       )}
     </AnimatePresence>

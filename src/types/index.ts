@@ -40,7 +40,7 @@ export type ThemeId =
 export type TabStyle = 'pill' | 'minimal' | 'glass';
 export type SearchPosition = 'sidebar' | 'topbar';
 export type SidebarPosition = 'left' | 'right' | 'top';
-export type SidebarStyle = 'classic' | 'floating' | 'glass-bloom' | 'neon-rail' | 'archive' | 'cards';
+export type SidebarStyle = 'classic' | 'floating' | 'glass-bloom' | 'neon-rail' | 'archive' | 'cards' | 'zen-rail';
 export type FontSizeOption = 'sm' | 'md' | 'lg';
 export type FontFamilyOption =
   | 'montserrat'
@@ -57,10 +57,10 @@ export type MiniPlayerStyle = 'classic' | 'floating' | 'compact';
 export type CoverShape = 'rounded' | 'vinyl';
 export type ProgressStyle = 'glow' | 'capsule-fill' | 'waveform' | 'top-edge' | 'segments' | 'pulse' | 'minimal';
 export type FullscreenViz = 'spectrum' | 'mirror' | 'waveform' | 'none';
-export type FullscreenCoverAnim = 'bounce' | 'pulse' | 'vinyl' | 'tilt' | 'static';
-export type FullscreenLayout = 'split' | 'centered' | 'cinema';
-export type FullscreenCoverShape = 'rounded' | 'circle' | 'sharp';
-export type FullscreenLyricsPos = 'right' | 'left' | 'center' | 'cinema';
+export type FullscreenCoverAnim = 'bounce' | 'pulse' | 'vinyl' | 'tilt' | 'float' | 'static';
+export type FullscreenLayout = 'split' | 'centered' | 'cinema' | 'minimal';
+export type FullscreenCoverShape = 'rounded' | 'circle' | 'sharp' | 'square' | 'vinyl';
+export type FullscreenLyricsPos = 'right' | 'left' | 'center' | 'cinema' | 'bottom';
 export type LyricsAnimStyle = 'kinetic' | 'fade-up' | 'words' | 'slide' | 'karaoke' | 'minimal';
 
 export interface UserAccount {
@@ -290,6 +290,11 @@ export interface AppSettings {
   fullscreenBlur: boolean;
   fullscreenGlow: boolean;
   fullscreenGrid: boolean;
+  fullscreenSpace3d?: boolean;
+  fullscreenTilt3d?: boolean;
+  fullscreenProgressStyle?: 'glow' | 'minimal' | 'capsule' | 'wave';
+  fullscreenTrackAnim?: 'portal' | 'slide' | 'fade' | 'flip3d';
+  fullscreenInfoPos?: 'below' | 'beside' | 'top';
 }
 
 export type RepeatMode = 'off' | 'all' | 'one';
