@@ -984,6 +984,178 @@
       margin-bottom: 6px;
     }
 
+    /* Interactive Profile Frame & Gradient Gallery */
+    .profile-demo-card {
+      margin-top: 18px;
+      border-radius: 22px;
+      background: rgba(8, 8, 12, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      padding: 18px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .demo-avatar-wrap {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .demo-avatar-img {
+      width: 58px;
+      height: 58px;
+      border-radius: 9999px;
+      object-fit: cover;
+      background: #14141a;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+    }
+
+    .demo-avatar-frame {
+      position: absolute;
+      inset: -10px;
+      width: calc(100% + 20px);
+      height: calc(100% + 20px);
+      object-fit: contain;
+      pointer-events: none;
+    }
+
+    .demo-nick {
+      font-size: 20px;
+      font-weight: 800;
+      background-clip: text;
+      -webkit-background-clip: text;
+      color: transparent;
+      background-size: 200% auto;
+      animation: nick-flow 4s linear infinite;
+    }
+
+    @keyframes nick-flow {
+      0% { background-position: 0% 50%; }
+      100% { background-position: 200% 50%; }
+    }
+
+    .gallery-pickers {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .picker-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .frame-thumb-btn {
+      width: 42px;
+      height: 42px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      padding: 4px;
+      cursor: pointer;
+      transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease;
+    }
+
+    .frame-thumb-btn:hover { transform: scale(1.08); }
+    .frame-thumb-btn.active { border-color: #ffffff; background: rgba(255, 255, 255, 0.14); }
+    .frame-thumb-btn img { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+    .grad-pill-btn {
+      width: 26px;
+      height: 26px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      cursor: pointer;
+      transition: transform 0.2s ease, border-color 0.2s ease;
+    }
+    .grad-pill-btn:hover { transform: scale(1.15); }
+    .grad-pill-btn.active { border-color: #ffffff; transform: scale(1.18); box-shadow: 0 0 12px rgba(255,255,255,0.45); }
+
+    /* Discord Rich Presence Mockup Card */
+    .discord-rpc-card {
+      margin-top: 18px;
+      border-radius: 18px;
+      background: #111214;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 16px 18px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.6);
+    }
+
+    .discord-rpc-header {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #b5bac1;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .discord-rpc-body {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .discord-cover-wrap {
+      position: relative;
+      width: 68px;
+      height: 68px;
+      flex-shrink: 0;
+    }
+
+    .discord-cover {
+      width: 100%;
+      height: 100%;
+      border-radius: 10px;
+      object-fit: cover;
+      background: #1e1f22;
+    }
+
+    .discord-mini-badge {
+      position: absolute;
+      right: -5px;
+      bottom: -5px;
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      border: 3px solid #111214;
+      background: #000;
+      object-fit: cover;
+    }
+
+    .discord-bar-bg {
+      margin-top: 9px;
+      height: 4px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.14);
+      overflow: hidden;
+    }
+
+    .discord-bar-fill {
+      height: 100%;
+      width: 58%;
+      background: #ffffff;
+      border-radius: 9999px;
+      animation: deck-prog 12s linear infinite;
+    }
+
+    @keyframes deck-prog {
+      0% { width: 12%; }
+      50% { width: 78%; }
+      100% { width: 12%; }
+    }
+
     /* Screenshots Showcase */
     .showcase-heading {
       text-align: center;
@@ -1482,6 +1654,83 @@
           </div>
         </div>
       </article>
+    </div>
+
+    <!-- Profile Frames + Nick Gradients Gallery & Discord Rich Presence Placeholder -->
+    <div class="panel-grid-2">
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="panel-index">06 · Кастомизация профиля</div>
+          <h2 class="panel-title font-druk">Рамки и градиенты ника</h2>
+          <p class="panel-desc">Примерьте реальные рамки аватара и анимированные градиенты ника из Norzify.</p>
+
+          <div class="profile-demo-card">
+            <div class="demo-avatar-wrap">
+              <img src="./icon.png" alt="Demo Avatar" class="demo-avatar-img" />
+              <img id="demo-avatar-frame" src="./frames/av_archive-silver-wing.png" alt="Frame" class="demo-avatar-frame" />
+            </div>
+            <div style="min-width: 0;">
+              <div id="demo-nick" class="demo-nick" style="background-image: linear-gradient(90deg, #ffffff, #a1a1aa, #ffffff);">Norzi</div>
+              <div style="font-size: 11.5px; color: var(--muted); margin-top: 2px;">@owner · Бесплатно в профиле</div>
+            </div>
+          </div>
+
+          <div class="gallery-pickers">
+            <div class="picker-row">
+              <span style="font-size: 11px; color: var(--muted); min-width: 68px;">Рамки:</span>
+              <button type="button" class="frame-thumb-btn active" data-frame="./frames/av_archive-silver-wing.png"><img src="./frames/av_archive-silver-wing.png" alt="Archive Silver" /></button>
+              <button type="button" class="frame-thumb-btn" data-frame="./frames/av_angel-pink.png"><img src="./frames/av_angel-pink.png" alt="Angel Pink" /></button>
+              <button type="button" class="frame-thumb-btn" data-frame="./frames/av_blue-hellfire-ring.png"><img src="./frames/av_blue-hellfire-ring.png" alt="Blue Hellfire" /></button>
+              <button type="button" class="frame-thumb-btn" data-frame="./frames/av_astral-orbit.png"><img src="./frames/av_astral-orbit.png" alt="Astral Orbit" /></button>
+              <button type="button" class="frame-thumb-btn" data-frame="./frames/av_cat-sakura.png"><img src="./frames/av_cat-sakura.png" alt="Cat Sakura" /></button>
+              <button type="button" class="frame-thumb-btn" data-frame="./frames/av_bone-wreath.png"><img src="./frames/av_bone-wreath.png" alt="Bone Wreath" /></button>
+            </div>
+
+            <div class="picker-row">
+              <span style="font-size: 11px; color: var(--muted); min-width: 68px;">Градиент:</span>
+              <button type="button" class="grad-pill-btn active" data-grad="linear-gradient(90deg, #ffffff, #a1a1aa, #ffffff)" style="background: linear-gradient(135deg, #ffffff, #71717a);"></button>
+              <button type="button" class="grad-pill-btn" data-grad="linear-gradient(90deg, #f472b6, #c084fc, #38bdf8, #f472b6)" style="background: linear-gradient(135deg, #f472b6, #38bdf8);"></button>
+              <button type="button" class="grad-pill-btn" data-grad="linear-gradient(90deg, #fb7185, #f43f5e, #fbbf24, #fb7185)" style="background: linear-gradient(135deg, #f43f5e, #fbbf24);"></button>
+              <button type="button" class="grad-pill-btn" data-grad="linear-gradient(90deg, #34d399, #22d3ee, #818cf8, #34d399)" style="background: linear-gradient(135deg, #34d399, #818cf8);"></button>
+              <button type="button" class="grad-pill-btn" data-grad="linear-gradient(90deg, #f9a8d4, #fbcfe8, #ffffff, #f9a8d4)" style="background: linear-gradient(135deg, #f9a8d4, #ffffff);"></button>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="panel-index">07 · Discord Rich Presence</div>
+          <h2 class="panel-title font-druk">Статус в Discord</h2>
+          <p class="panel-desc">Друзья в Discord сразу видят, какой трек у вас играет, с обложкой и таймером.</p>
+
+          <div class="discord-rpc-card">
+            <div class="discord-rpc-header">
+              <span>Слушает Norzify</span>
+              <span style="color: #23a55a; font-size: 10px;">● LIVE</span>
+            </div>
+            <div class="discord-rpc-body">
+              <div class="discord-cover-wrap">
+                <img src="./screenshots/fullscreen.jpg" alt="Track cover" class="discord-cover" />
+                <img src="./icon.png" alt="Norzify" class="discord-mini-badge" />
+              </div>
+              <div style="flex: 1; min-width: 0;">
+                <div style="font-size: 14px; font-weight: 700; color: #f2f3f5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Take Me There</div>
+                <div style="font-size: 12px; color: #b5bac1; margin-top: 2px;">DA TI</div>
+                <div class="discord-bar-bg">
+                  <div class="discord-bar-fill"></div>
+                </div>
+                <div style="display: flex; justify-content: space-between; font-size: 10px; color: #949ba4; margin-top: 4px; font-family: monospace;">
+                  <span>01:20</span>
+                  <span>04:09</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
     </div>
 
     <!-- Screenshots Showcase -->
@@ -2126,6 +2375,28 @@
       });
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') { lb?.classList.remove('open'); dlModal?.classList.remove('open'); }
+      });
+
+      // Profile Frame & Nickname Gradient Gallery switcher
+      const demoFrame = document.getElementById('demo-avatar-frame');
+      const demoNick = document.getElementById('demo-nick');
+      const frameBtns = Array.from(document.querySelectorAll('.frame-thumb-btn'));
+      const gradBtns = Array.from(document.querySelectorAll('.grad-pill-btn'));
+
+      frameBtns.forEach((b) => {
+        b.addEventListener('click', () => {
+          const src = b.getAttribute('data-frame');
+          if (src && demoFrame) demoFrame.src = src;
+          frameBtns.forEach((x) => x.classList.toggle('active', x === b));
+        });
+      });
+
+      gradBtns.forEach((b) => {
+        b.addEventListener('click', () => {
+          const g = b.getAttribute('data-grad');
+          if (g && demoNick) demoNick.style.backgroundImage = g;
+          gradBtns.forEach((x) => x.classList.toggle('active', x === b));
+        });
       });
 
       // RU / EN quick toggle
