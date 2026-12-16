@@ -1606,16 +1606,16 @@
       <div class="scroll-3d-panel" data-3d-panel style="padding: 22px;">
         <div class="metrics-grid">
           <div class="metric-box">
-            <div class="metric-val font-druk" data-count="30" data-suffix="+">30+</div>
-            <div class="metric-label">Дизайнерских тем</div>
+            <div class="metric-val font-druk">&lt;1%</div>
+            <div class="metric-label">Нагрузка в Игровом режиме</div>
           </div>
           <div class="metric-box">
-            <div class="metric-val font-druk" data-count="7" data-suffix="">7</div>
-            <div class="metric-label">Стилей сайдбара</div>
+            <div class="metric-val font-druk">3 в 1</div>
+            <div class="metric-label">SoundCloud, YT Music и MP3</div>
           </div>
           <div class="metric-box">
-            <div class="metric-val font-druk">3D</div>
-            <div class="metric-label">Карта вкуса и Fullscreen</div>
+            <div class="metric-val font-druk">10-Band</div>
+            <div class="metric-label">Эквалайзер и Audio FX</div>
           </div>
           <div class="metric-box">
             <div class="metric-val font-druk">0₽</div>
@@ -2435,8 +2435,23 @@
       if (lb) lb.addEventListener('click', () => lb.classList.remove('open'));
 
       const dlModal = document.getElementById('dl-modal');
+      let localDlBonus = 0;
+      try { localDlBonus = parseInt(localStorage.getItem('norzify_dl_bonus') || '0', 10) || 0; } catch {}
+      window.__norziBaseDl = 1200 + localDlBonus;
+      const syncDlText = () => {
+        const dlText = document.getElementById('dl-counter-text');
+        if (dlText) dlText.textContent = `${window.__norziBaseDl.toLocaleString('ru-RU')} скачиваний`;
+      };
+      syncDlText();
+
       document.querySelectorAll('[data-dl-trigger]').forEach((a) => {
-        a.addEventListener('click', () => { if (dlModal) dlModal.classList.add('open'); });
+        a.addEventListener('click', () => {
+          window.__norziBaseDl += 1;
+          localDlBonus += 1;
+          try { localStorage.setItem('norzify_dl_bonus', String(localDlBonus)); } catch {}
+          syncDlText();
+          if (dlModal) dlModal.classList.add('open');
+        });
       });
       document.getElementById('dl-modal-close')?.addEventListener('click', () => dlModal?.classList.remove('open'));
       dlModal?.addEventListener('click', () => dlModal.classList.remove('open'));
@@ -2601,11 +2616,13 @@
         if (ver && latest.tag_name) ver.textContent = latest.tag_name;
 
         const realDl = releases.reduce((sum, rel) => sum + (rel.assets || []).reduce((s, a) => s + (a.download_count || 0), 0), 0);
-        const totalDl = 1200 + realDl;
+        let bonus = 0;
+        try { bonus = parseInt(localStorage.getItem('norzify_dl_bonus') || '0', 10) || 0; } catch {}
+        window.__norziBaseDl = 1200 + realDl + bonus;
         const dlChip = document.getElementById('dl-counter-chip');
         const dlText = document.getElementById('dl-counter-text');
         if (dlChip && dlText) {
-          dlText.textContent = `${totalDl.toLocaleString('ru-RU')} скачиваний`;
+          dlText.textContent = `${window.__norziBaseDl.toLocaleString('ru-RU')} скачиваний`;
         }
 
         const clTitle = document.getElementById('changelog-title');
