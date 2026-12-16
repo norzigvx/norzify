@@ -1181,6 +1181,12 @@ export const SettingsView: React.FC = () => {
                       onChange={() => updateSettings({ parallaxGrid: !settings.parallaxGrid })}
                     />
                     <ToggleRow
+                      title="3D космическая пыль и частицы"
+                      subtitle="Плавающие 3D-частицы и звёздная пыль на фоне вкладок и в полноэкранном режиме"
+                      checked={settings.cosmicDust ?? true}
+                      onChange={() => updateSettings({ cosmicDust: !(settings.cosmicDust ?? true) })}
+                    />
+                    <ToggleRow
                       title="Винил-вращение обложки"
                       subtitle="Плавное вращение круглой обложки в плеере во время воспроизведения"
                       checked={Boolean(settings.vinylSpin)}

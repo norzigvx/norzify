@@ -269,6 +269,7 @@ export interface AppSettings {
   ambientIdleMinutes: number;
   autoCacheOnExit: boolean;
   enable3dTilt: boolean;
+  cosmicDust: boolean;
   gameMode: boolean;
   sidebarOrder: string[];
   hiddenSidebarTabs: string[];

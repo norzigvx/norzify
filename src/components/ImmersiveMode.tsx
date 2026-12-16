@@ -149,6 +149,7 @@ export const ImmersiveMode: React.FC = () => {
 
   // 1. 60fps 3D Deep-Space Starfield & Cosmic Dust Engine (like Taste Map!)
   const space3dEnabled = settings.fullscreenSpace3d ?? true;
+  const cosmicDustEnabled = settings.cosmicDust ?? true;
   useEffect(() => {
     if (!immersiveOpen || !space3dEnabled || settings.gameMode) return;
     const canvas = spaceCanvasRef.current;
@@ -189,15 +190,17 @@ export const ImmersiveMode: React.FC = () => {
         isDust: false
       });
     }
-    for (let i = 0; i < 36; i++) {
-      stars.push({
-        x: (Math.random() - 0.5) * 2.2,
-        y: (Math.random() - 0.5) * 2.2,
-        z: 0.3 + Math.random() * 1.7,
-        size: 3.5 + Math.random() * 7,
-        twinkle: Math.random() * Math.PI * 2,
-        isDust: true
-      });
+    if (cosmicDustEnabled) {
+      for (let i = 0; i < 36; i++) {
+        stars.push({
+          x: (Math.random() - 0.5) * 2.2,
+          y: (Math.random() - 0.5) * 2.2,
+          z: 0.3 + Math.random() * 1.7,
+          size: 3.5 + Math.random() * 7,
+          twinkle: Math.random() * Math.PI * 2,
+          isDust: true
+        });
+      }
     }
 
     let t = 0;
@@ -265,7 +268,7 @@ export const ImmersiveMode: React.FC = () => {
       window.removeEventListener('resize', resize);
       window.removeEventListener('mousemove', onMouse);
     };
-  }, [immersiveOpen, space3dEnabled, settings.gameMode]);
+  }, [immersiveOpen, space3dEnabled, cosmicDustEnabled, settings.gameMode]);
 
   // 2. 60fps Audio Visualizer (Spectrum / Mirror / Wave) + Bass Beat-Bounce Cover Engine
   useEffect(() => {

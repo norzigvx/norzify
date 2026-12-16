@@ -408,6 +408,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   ambientIdleMinutes: 2,
   autoCacheOnExit: true,
   enable3dTilt: true,
+  cosmicDust: true,
   gameMode: false,
   sidebarOrder: ['home', 'discover', 'search', 'taste-map', 'library', 'friends'],
   hiddenSidebarTabs: [],
