@@ -174,15 +174,6 @@
       #ring-cursor { display: none !important; }
     }
 
-    .film-grain {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 5;
-      opacity: 0.024;
-      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-    }
-
     .edge-vignette {
       position: fixed;
       inset: 0;
@@ -1240,7 +1231,6 @@
 
   <div id="scroll-progress" aria-hidden="true"></div>
   <div id="ring-cursor" aria-hidden="true"></div>
-  <div class="film-grain" aria-hidden="true"></div>
   <div class="edge-vignette" aria-hidden="true"></div>
 
   <!-- 3D Starfield + Interactive White Silk Waves -->
@@ -1331,10 +1321,6 @@
         </div>
 
         <div class="hero-meta-row">
-          <span class="status-chip">
-            <span class="green-dot"></span>
-            <span data-i18n="cloud_online">Облако онлайн</span>
-          </span>
           <span class="status-chip" id="dl-counter-chip" style="display: none;">
             <span id="dl-counter-text">0 скачиваний</span>
           </span>
@@ -1393,48 +1379,23 @@
       </div>
     </div>
 
-    <!-- Real Audio Beat-Reactive Waves Demo + Before/After OLED Compare -->
-    <div class="panel-grid-2">
-      <div class="scroll-3d-wrap">
-        <article class="scroll-3d-panel" data-3d-panel>
-          <div class="panel-bloom-accent"></div>
-          <div class="panel-index">01 · Живой звук</div>
-          <h2 class="panel-title font-druk">Почувствуй ритм</h2>
-          <p class="panel-desc">
-            Включите встроенный звуковой импульс — белые 3D-волны на фоне сайта начнут реагировать
-            на реальный бит, точно как сфера «Моей волны» внутри Norzify.
-          </p>
-          <div class="audio-demo-bar">
-            <button type="button" id="web-audio-btn" class="audio-btn" aria-label="Включить звуковой тест">
-              <svg id="web-audio-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                <path d="M8 5.5v13l11-6.5-11-6.5z" />
-              </svg>
-            </button>
-            <div style="flex: 1; min-width: 0;">
-              <div style="font-size: 13px; font-weight: 700; color: #fff;">Norzify Space Beat</div>
-              <div id="audio-demo-status" style="font-size: 11px; color: var(--muted);">Нажмите Play — волны оживут под бас</div>
-            </div>
+    <!-- Before/After OLED Compare -->
+    <div class="scroll-3d-wrap">
+      <article class="scroll-3d-panel" data-3d-panel>
+        <div class="panel-bloom-accent"></div>
+        <div class="panel-index">01 · OLED Контраст</div>
+        <h2 class="panel-title font-druk">Обычный плеер vs Norzify</h2>
+        <p class="panel-desc">Потяните ползунок, чтобы увидеть разницу глубины чёрного и свежесть интерфейса.</p>
+        <div id="compare-wrap" class="compare-wrap">
+          <img src="./screenshots/wave.jpg" alt="Обычный серый вид" class="compare-img compare-before" draggable="false" />
+          <div id="compare-after-clip" class="compare-after-clip">
+            <img src="./screenshots/wave.jpg" alt="Norzify OLED" class="compare-img" draggable="false" />
           </div>
-        </article>
-      </div>
-
-      <div class="scroll-3d-wrap">
-        <article class="scroll-3d-panel" data-3d-panel>
-          <div class="panel-bloom-accent"></div>
-          <div class="panel-index">02 · OLED Контраст</div>
-          <h2 class="panel-title font-druk">Обычный плеер vs Norzify</h2>
-          <p class="panel-desc">Потяните ползунок, чтобы увидеть разницу глубины чёрного и свежесть интерфейса.</p>
-          <div id="compare-wrap" class="compare-wrap">
-            <img src="./screenshots/wave.jpg" alt="Обычный серый вид" class="compare-img compare-before" draggable="false" />
-            <div id="compare-after-clip" class="compare-after-clip">
-              <img src="./screenshots/wave.jpg" alt="Norzify OLED" class="compare-img" draggable="false" />
-            </div>
-            <div id="compare-divider" class="compare-divider">
-              <div class="compare-knob">↔</div>
-            </div>
+          <div id="compare-divider" class="compare-divider">
+            <div class="compare-knob">↔</div>
           </div>
-        </article>
-      </div>
+        </div>
+      </article>
     </div>
 
     <!-- Interactive 3D Taste Map + Why Norzify Comparison -->
@@ -1998,57 +1959,7 @@
       });
     })();
 
-    // ==================== 3. BUILT-IN WEBAUDIO BEAT DEMO (DRIVES BACKGROUND WAVES) ====================
-    (() => {
-      const btn = document.getElementById('web-audio-btn');
-      const icon = document.getElementById('web-audio-icon');
-      const status = document.getElementById('audio-demo-status');
-      if (!btn) return;
-      let ctx = null, playing = false, beatTimer = null;
-
-      const triggerKick = () => {
-        if (!ctx || !playing) return;
-        const now = ctx.currentTime;
-        const osc = ctx.createOscillator();
-        const gain = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(118, now);
-        osc.frequency.exponentialRampToValueAtTime(38, now + 0.18);
-        gain.gain.setValueAtTime(0.26, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
-        osc.connect(gain); gain.connect(ctx.destination);
-        osc.start(now); osc.stop(now + 0.3);
-
-        pointer.audioBeat = 1.0;
-        const decay = () => {
-          pointer.audioBeat *= 0.88;
-          if (pointer.audioBeat > 0.02 && playing) requestAnimationFrame(decay);
-          else if (!playing) pointer.audioBeat = 0;
-        };
-        requestAnimationFrame(decay);
-      };
-
-      btn.addEventListener('click', () => {
-        if (!playing) {
-          const AC = window.AudioContext || window.webkitAudioContext;
-          if (!ctx && AC) ctx = new AC();
-          if (ctx?.state === 'suspended') ctx.resume();
-          playing = true;
-          triggerKick();
-          beatTimer = setInterval(triggerKick, 520);
-          if (icon) icon.innerHTML = '<rect x="6" y="5" width="4" height="14" rx="1.2" /><rect x="14" y="5" width="4" height="14" rx="1.2" />';
-          if (status) status.textContent = 'Волны на фоне реагируют на бит';
-        } else {
-          playing = false;
-          clearInterval(beatTimer);
-          pointer.audioBeat = 0;
-          if (icon) icon.innerHTML = '<path d="M8 5.5v13l11-6.5-11-6.5z" />';
-          if (status) status.textContent = 'Нажмите Play — волны оживут под бас';
-        }
-      });
-    })();
-
-    // ==================== 4. BEFORE/AFTER SLIDER + MINI 3D TASTE MAP ====================
+    // ==================== 3. BEFORE/AFTER SLIDER + MINI 3D TASTE MAP (WITH REAL ARTIST AVATARS) ====================
     (() => {
       const wrap = document.getElementById('compare-wrap');
       const clip = document.getElementById('compare-after-clip');
@@ -2070,14 +1981,34 @@
       if (canvas) {
         const ctx = canvas.getContext('2d');
         const nodes = [
-          { name: 'Вы', x: 0, y: 0, z: 0, r: 16, main: true },
-          { name: 'OG Buda', x: -95, y: -38, z: 35, r: 10 },
-          { name: 'kai angel', x: 88, y: -44, z: -25, r: 11 },
-          { name: 'The Weeknd', x: -65, y: 55, z: -45, r: 11 },
-          { name: 'Travis Scott', x: 96, y: 42, z: 42, r: 10 },
-          { name: 'FRIENDLY THUG', x: 10, y: -68, z: -55, r: 9 },
-          { name: 'тёмный принц', x: -18, y: 66, z: 58, r: 9 }
+          { name: 'Norzify', x: 0, y: 0, z: 0, r: 22, main: true, img: null },
+          { name: 'OG Buda', query: 'OG Buda', x: -105, y: -38, z: 38, r: 16, img: null },
+          { name: 'kai angel', query: 'kai angel', x: 96, y: -44, z: -28, r: 17, img: null },
+          { name: 'The Weeknd', query: 'The Weeknd', x: -72, y: 58, z: -46, r: 17, img: null },
+          { name: 'Travis Scott', query: 'Travis Scott', x: 102, y: 44, z: 44, r: 16, img: null },
+          { name: 'FRIENDLY THUG', query: 'FRIENDLY THUG 52 NGG', x: 12, y: -74, z: -56, r: 15, img: null },
+          { name: 'тёмный принц', query: 'тёмный принц', x: -20, y: 70, z: 60, r: 15, img: null }
         ];
+
+        // Load center Norzify icon + real artist covers/avatars via iTunes Search API
+        const centerImg = new Image();
+        centerImg.src = './icon.png';
+        centerImg.onload = () => { nodes[0].img = centerImg; };
+
+        nodes.slice(1).forEach((n) => {
+          fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(n.query || n.name)}&entity=song&limit=1`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => {
+              const art = data?.results?.[0]?.artworkUrl100?.replace('100x100', '200x200');
+              if (!art) return;
+              const im = new Image();
+              im.crossOrigin = 'anonymous';
+              im.onload = () => { n.img = im; };
+              im.src = art;
+            })
+            .catch(() => {});
+        });
+
         let yaw = 0, pitch = 0.15, drag = false, lx = 0, ly = 0;
         canvas.addEventListener('pointerdown', (e) => { drag = true; lx = e.clientX; ly = e.clientY; });
         window.addEventListener('pointermove', (e) => {
@@ -2106,7 +2037,7 @@
             const z1 = n.z * cosY + n.x * sinY;
             const y2 = n.y * cosP - z1 * sinP;
             const z2 = z1 * cosP + n.y * sinP;
-            const k = 280 / (280 + z2);
+            const k = 300 / (300 + z2);
             return { ...n, sx: cx + x1 * k, sy: cy + y2 * k, z2, k };
           }).sort((a, b) => b.z2 - a.z2);
 
@@ -2115,18 +2046,33 @@
             for (const p of proj) {
               if (p.main) continue;
               ctx.beginPath(); ctx.moveTo(centerNode.sx, centerNode.sy); ctx.lineTo(p.sx, p.sy);
-              ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+              ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1; ctx.stroke();
             }
           }
           for (const p of proj) {
-            ctx.beginPath(); ctx.arc(p.sx, p.sy, p.r * p.k, 0, Math.PI * 2);
-            ctx.fillStyle = p.main ? '#ffffff' : 'rgba(255,255,255,0.14)';
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+            const rad = p.r * p.k;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy, rad, 0, Math.PI * 2);
+            ctx.clip();
+            if (p.img) {
+              ctx.drawImage(p.img, p.sx - rad, p.sy - rad, rad * 2, rad * 2);
+            } else {
+              ctx.fillStyle = p.main ? '#111116' : 'rgba(255,255,255,0.14)';
+              ctx.fillRect(p.sx - rad, p.sy - rad, rad * 2, rad * 2);
+            }
+            ctx.restore();
+
+            ctx.beginPath();
+            ctx.arc(p.sx, p.sy, rad, 0, Math.PI * 2);
+            ctx.strokeStyle = p.main ? 'rgba(255,255,255,0.85)' : 'rgba(255,255,255,0.45)';
+            ctx.lineWidth = p.main ? 1.8 : 1.1;
+            ctx.stroke();
+
             ctx.font = '600 10px Montserrat, sans-serif';
-            ctx.fillStyle = 'rgba(255,255,255,0.82)';
+            ctx.fillStyle = 'rgba(255,255,255,0.86)';
             ctx.textAlign = 'center';
-            ctx.fillText(p.name, p.sx, p.sy + p.r * p.k + 13);
+            ctx.fillText(p.name, p.sx, p.sy + rad + 13);
           }
           ctx.restore();
           requestAnimationFrame(render);
