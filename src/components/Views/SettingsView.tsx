@@ -29,6 +29,8 @@ import {
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
+import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
+import { SettingsLivePreview } from '../SettingsLivePreview';
 import {
   AVATAR_FRAMES,
   CARD_FRAMES,
@@ -269,6 +271,9 @@ export const SettingsView: React.FC = () => {
     user,
     hotkeys,
     settingsTab,
+    coverBloomColor,
+    sidebarEditMode,
+    setSidebarEditMode,
     updateSettings,
     resetDesignSettings,
     setCrossfade,
@@ -288,6 +293,13 @@ export const SettingsView: React.FC = () => {
   const tab = settingsTab;
   const setTab = setSettingsTab;
   const [subTab, setSubTab] = useState<AppearanceSubTab>('general');
+
+  // Auto-exit iOS sidebar edit mode when leaving Settings
+  useEffect(() => {
+    return () => {
+      setSidebarEditMode(false);
+    };
+  }, [setSidebarEditMode]);
   const [fontPage, setFontPage] = useState(0);
   const [recordingAction, setRecordingAction] = useState<HotkeyAction | null>(null);
 
@@ -620,7 +632,21 @@ export const SettingsView: React.FC = () => {
   const activeAccountBg = tab === 'account' ? user?.backgroundUrl || null : null;
 
   return (
-    <div className="relative h-full w-full flex flex-col py-6 min-h-0 max-w-5xl mx-auto sidebar-safe-pad-x">
+    <div className="relative h-full w-full overflow-hidden">
+      {/* Full-bleed 3D Cosmic Space Backdrop & Cover-Color Bloom (flows behind sidebar) */}
+      <CosmicParticlesBackdrop starCount={105} dustCount={32} />
+      <div
+        aria-hidden="true"
+        style={{
+          background: `radial-gradient(ellipse 68% 45% at 52% 8%, ${
+            coverBloomColor ? coverBloomColor.replace('rgb(', 'rgba(').replace(')', ', 0.22)') : 'rgba(148,163,255,0.20)'
+          } 0%, transparent 72%)`,
+          transition: 'background 0.8s ease'
+        }}
+        className="pointer-events-none absolute inset-0 z-0"
+      />
+
+      <div className="settings-3d-deck relative z-10 h-full w-full flex flex-col py-4 sm:py-5 min-h-0 max-w-5xl mx-auto sidebar-safe-pad-x">
       {/* User's Custom Profile Background when inside Account Settings */}
       <AnimatePresence>
         {activeAccountBg && (
@@ -649,35 +675,41 @@ export const SettingsView: React.FC = () => {
         )}
       </AnimatePresence>
 
-      <div className="relative z-10 shrink-0 mb-5">
-        <h1 className="text-3xl font-bold font-display text-white">Настройки</h1>
+      {/* Compact 3D Space Header: Title + Tabs in one row + Live 3D Preview Card */}
+      <div className="relative z-10 shrink-0 mb-3.5 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">Настройки</h1>
 
-        {/* Primary Settings Tabs */}
-        <div className="flex flex-wrap items-center gap-1.5 mt-4 p-1.5 rounded-2xl mono-surface w-fit">
-          {mainTabs.map((t) => {
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setTab(t.id)}
-                data-active-tab={active ? 'true' : undefined}
-                className={`relative px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${
-                  active ? 'text-black' : 'text-zinc-400 hover:text-white'
-                }`}
-              >
-                {active && (
-                  <motion.div
-                    layoutId="settings-main-tab"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 bg-white rounded-xl"
-                  />
-                )}
-                <span className="relative z-10">{t.icon}</span>
-                <span className="relative z-10">{t.label}</span>
-              </button>
-            );
-          })}
+          {/* Primary Settings Tabs */}
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl mono-surface">
+            {mainTabs.map((t) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setTab(t.id)}
+                  data-active-tab={active ? 'true' : undefined}
+                  className={`relative px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                    active ? 'text-black' : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {active && (
+                    <motion.div
+                      layoutId="settings-main-tab"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 bg-white rounded-xl"
+                    />
+                  )}
+                  <span className="relative z-10">{t.icon}</span>
+                  <span className="relative z-10">{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
+
+        {/* Live 3D Contextual Preview Card for every Settings Tab */}
+        <SettingsLivePreview tab={tab} subTab={subTab} />
       </div>
 
       {/* Scrollable Tab Body */}
@@ -1077,88 +1109,59 @@ export const SettingsView: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
-                    <div>
-                      <div className="text-sm font-medium text-white">Порядок вкладок в сайдбаре</div>
-                      <div className="text-xs text-zinc-400">
-                        Меняйте порядок разделов или скрывайте ненужные (настраивается только здесь)
+                  {/* iOS-Style Sidebar Tab Order & Visibility */}
+                  <div className="pt-3 border-t border-white/[0.06] space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <div className="text-sm font-medium text-white">Порядок вкладок в сайдбаре</div>
+                        <div className="text-xs text-zinc-400">
+                          Включите режим редактирования (как на iOS) и перетаскивайте вкладки прямо в сайдбаре
+                        </div>
                       </div>
+                      <button
+                        type="button"
+                        onClick={() => setSidebarEditMode(!sidebarEditMode)}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all border ${
+                          sidebarEditMode
+                            ? 'bg-white text-black border-white shadow-[0_0_24px_rgba(255,255,255,0.35)]'
+                            : 'bg-white/[0.07] text-white border-white/[0.14] hover:bg-white/[0.14]'
+                        }`}
+                      >
+                        {sidebarEditMode ? 'Готово (выкл. дрожание)' : 'Редактировать на сайдбаре'}
+                      </button>
                     </div>
-                    <div className="space-y-1.5">
-                      {(settings.sidebarOrder?.length
-                        ? settings.sidebarOrder
-                        : ['home', 'discover', 'search', 'taste-map', 'library', 'friends']
-                      ).map((tabId, idx, arr) => {
-                        const TAB_LABELS: Record<string, string> = {
-                          home: 'Главная',
-                          discover: 'Обзор (Чарты)',
-                          search: 'Поиск',
-                          'taste-map': 'Карта вкуса',
-                          library: 'Медиатека',
-                          friends: 'Друзья'
-                        };
+
+                    {/* Compact 1-click Tab Visibility Chips */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {(
+                        [
+                          { id: 'discover', label: 'Обзор' },
+                          { id: 'search', label: 'Поиск' },
+                          { id: 'taste-map', label: 'Карта вкуса' },
+                          { id: 'library', label: 'Медиатека' },
+                          { id: 'friends', label: 'Друзья' }
+                        ] as const
+                      ).map((t) => {
                         const hiddenTabs = settings.hiddenSidebarTabs || [];
-                        const isHidden = tabId !== 'home' && hiddenTabs.includes(tabId);
-                        const moveTab = (dir: -1 | 1) => {
-                          const next = [...arr];
-                          const target = idx + dir;
-                          if (target < 0 || target >= next.length) return;
-                          [next[idx], next[target]] = [next[target], next[idx]];
-                          updateSettings({ sidebarOrder: next });
-                        };
-                        const toggleHide = () => {
-                          if (tabId === 'home') return;
-                          const next = isHidden
-                            ? hiddenTabs.filter((id) => id !== tabId)
-                            : [...hiddenTabs, tabId];
-                          updateSettings({ hiddenSidebarTabs: next });
-                        };
+                        const isHidden = hiddenTabs.includes(t.id);
                         return (
-                          <div
-                            key={tabId}
-                            className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08]"
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => {
+                              const next = isHidden
+                                ? hiddenTabs.filter((id) => id !== t.id)
+                                : [...hiddenTabs, t.id];
+                              updateSettings({ hiddenSidebarTabs: next });
+                            }}
+                            className={`px-3 py-1 rounded-full text-[11px] font-medium border transition-all ${
+                              isHidden
+                                ? 'bg-white/[0.03] text-zinc-500 border-white/[0.06] line-through hover:text-zinc-300'
+                                : 'bg-white/[0.10] text-white border-white/[0.18] hover:bg-white/[0.16]'
+                            }`}
                           >
-                            <span
-                              className={`text-xs font-medium ${
-                                isHidden ? 'text-zinc-500 line-through' : 'text-white'
-                              }`}
-                            >
-                              {TAB_LABELS[tabId] || tabId}
-                            </span>
-                            <div className="flex items-center gap-1">
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => moveTab(-1)}
-                                className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-[11px] text-zinc-300 disabled:opacity-30 transition-colors"
-                                title="Выше"
-                              >
-                                ↑
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === arr.length - 1}
-                                onClick={() => moveTab(1)}
-                                className="px-2 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] text-[11px] text-zinc-300 disabled:opacity-30 transition-colors"
-                                title="Ниже"
-                              >
-                                ↓
-                              </button>
-                              {tabId !== 'home' && (
-                                <button
-                                  type="button"
-                                  onClick={toggleHide}
-                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors ${
-                                    isHidden
-                                      ? 'bg-white/[0.06] text-zinc-400 hover:text-white'
-                                      : 'bg-white text-black hover:bg-zinc-200'
-                                  }`}
-                                >
-                                  {isHidden ? 'Скрыто' : 'Видно'}
-                                </button>
-                              )}
-                            </div>
-                          </div>
+                            {t.label}
+                          </button>
                         );
                       })}
                     </div>
@@ -3890,6 +3893,7 @@ export const SettingsView: React.FC = () => {
             </motion.div>
           )}
         </AnimatePresence>
+      </div>
       </div>
     </div>
   );

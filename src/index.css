@@ -1675,3 +1675,56 @@ main,
   padding-left: calc(1.75rem + var(--sidebar-inset-left, 0px));
   padding-right: calc(1.75rem + var(--sidebar-inset-right, 0px));
 }
+
+/* ==================== iOS-STYLE SIDEBAR TAB JIGGLE ==================== */
+@keyframes ios-jiggle-a {
+  0%,
+  100% {
+    transform: rotate(-1.9deg) translate3d(-0.5px, 0.4px, 0);
+  }
+  50% {
+    transform: rotate(1.9deg) translate3d(0.5px, -0.4px, 0);
+  }
+}
+
+@keyframes ios-jiggle-b {
+  0%,
+  100% {
+    transform: rotate(2.1deg) translate3d(0.4px, 0.5px, 0);
+  }
+  50% {
+    transform: rotate(-2.1deg) translate3d(-0.4px, -0.5px, 0);
+  }
+}
+
+.ios-jiggle-odd {
+  animation: ios-jiggle-a 0.27s ease-in-out infinite;
+  transform-origin: center center;
+}
+
+.ios-jiggle-even {
+  animation: ios-jiggle-b 0.29s ease-in-out infinite;
+  transform-origin: center center;
+}
+
+/* ==================== 3D COSMIC COMPACT SETTINGS DECK ==================== */
+.settings-3d-deck section.mono-surface {
+  padding: 1.1rem 1.25rem !important;
+  border-radius: 1.35rem !important;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.055) 0%, rgba(10, 10, 16, 0.58) 100%);
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.28s ease;
+}
+
+:is([data-theme='pure-white'], [data-theme^='white-']) .settings-3d-deck section.mono-surface {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.88) 0%, rgba(244, 244, 248, 0.72) 100%);
+  box-shadow:
+    0 14px 36px rgba(0, 0, 0, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.settings-3d-deck .space-y-5 {
+  row-gap: 0.85rem;
+}

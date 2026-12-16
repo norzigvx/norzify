@@ -135,40 +135,150 @@ export const DiscoverView: React.FC = () => {
   const [viralLoading, setViralLoading] = useState(true);
   const [viralRefreshing, setViralRefreshing] = useState(false);
 
-  // Live beat-reactive kinetic refs for the "Сейчас играет" sphere
+  // Live beat-reactive kinetic refs for the "Сейчас играет" sphere (same engine as Моя волна!)
+  const ringCanvasRef = useRef<HTMLCanvasElement>(null);
   const sphereGlowRef = useRef<HTMLDivElement>(null);
-  const sphereRingRef = useRef<HTMLDivElement>(null);
   const isPlayingRef = useRef(isPlaying);
+  const isLightThemeRef = useRef(isLightTheme);
+  const bloomColorRef = useRef(coverBloomColor);
+  const styleRef = useRef(nowPlayingStyle);
   isPlayingRef.current = isPlaying;
+  isLightThemeRef.current = isLightTheme;
+  bloomColorRef.current = coverBloomColor;
+  styleRef.current = nowPlayingStyle;
 
   useEffect(() => {
     if (settings.gameMode) return;
     let rafId = 0;
+    let phase = 0;
     let smoothBass = 0;
-    const tick = () => {
-      let bass = 0;
-      if (isPlayingRef.current) {
-        const freq = audioEngine.getFrequencyData();
-        if (freq && freq.length >= 16) {
-          let sum = 0;
-          for (let i = 0; i < 10; i++) sum += freq[i];
-          bass = sum / (10 * 255);
+    let prevBass = 0;
+    let beatImpulse = 0;
+    let activeBlend = 0;
+    const shockwaves: Array<{ r: number; alpha: number; width: number }> = [];
+
+    const draw = () => {
+      const anyPlay = isPlayingRef.current;
+      const style = styleRef.current;
+      const intensity = settings.waveBeatIntensity ?? 1.2;
+
+      activeBlend += ((anyPlay ? 1 : 0) - activeBlend) * (anyPlay ? 0.06 : 0.045);
+
+      const freq = audioEngine.getFrequencyData();
+      let bassSum = 0;
+      for (let i = 0; i < 8; i++) bassSum += freq[i] || 0;
+      const rawBass = anyPlay ? Math.min(1, bassSum / (8 * 195)) : 0;
+
+      const attack = rawBass > smoothBass ? 0.30 : 0.065;
+      smoothBass += (rawBass - smoothBass) * attack;
+
+      const delta = rawBass - prevBass;
+      prevBass = rawBass;
+      if (anyPlay && delta > 0.06 && rawBass > 0.30) {
+        beatImpulse = Math.min(1, beatImpulse + delta * 2.5);
+        if (style === 'pulse') {
+          shockwaves.push({ r: 82, alpha: Math.min(0.75, 0.30 + rawBass * 0.48), width: 2.0 });
+          if (shockwaves.length > 6) shockwaves.shift();
         }
       }
-      smoothBass += (bass - smoothBass) * 0.16;
+      beatImpulse *= 0.89;
+      phase += 0.008 + (0.011 + smoothBass * 0.025) * activeBlend;
+
       if (sphereGlowRef.current) {
-        const s = 1 + smoothBass * 0.22;
-        sphereGlowRef.current.style.transform = `scale(${s.toFixed(3)})`;
+        const s = 1 + (smoothBass * 0.16 + beatImpulse * 0.11) * intensity * activeBlend;
+        sphereGlowRef.current.style.transform = `scale(${s.toFixed(4)})`;
       }
-      if (sphereRingRef.current) {
-        const s = 1 + smoothBass * 0.12;
-        sphereRingRef.current.style.transform = `scale(${s.toFixed(3)})`;
+
+      const canvas = ringCanvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const w = canvas.width;
+          const h = canvas.height;
+          const cx = w / 2;
+          const cy = h / 2;
+          ctx.clearRect(0, 0, w, h);
+
+          const baseColor = bloomColorRef.current;
+          const light = isLightThemeRef.current;
+
+          // Update & draw beat shockwaves
+          for (let i = shockwaves.length - 1; i >= 0; i--) {
+            const sw = shockwaves[i];
+            sw.r += 2.3 + smoothBass * 2.8;
+            sw.alpha *= 0.948;
+            if (sw.alpha < 0.015 || sw.r > w * 0.49) {
+              shockwaves.splice(i, 1);
+              continue;
+            }
+            ctx.beginPath();
+            ctx.arc(cx, cy, sw.r, 0, Math.PI * 2);
+            ctx.strokeStyle = light
+              ? bloomRgba(baseColor, sw.alpha * 0.88)
+              : `rgba(255, 255, 255, ${(sw.alpha * 0.78).toFixed(3)})`;
+            ctx.lineWidth = sw.width;
+            ctx.stroke();
+          }
+
+          if (style === 'nebula') {
+            // Fluid harmonic orbital waves (exact My Wave Nebula effect)
+            for (let r = 0; r < 3; r++) {
+              const baseR = 108 + r * 30 + smoothBass * (13 + r * 5) * intensity;
+              ctx.beginPath();
+              const steps = 96;
+              for (let s = 0; s <= steps; s++) {
+                const ang = (s / steps) * Math.PI * 2;
+                const wobble =
+                  Math.sin(ang * (3 + r) + phase * (r % 2 === 0 ? 1 : -1)) * (3 + smoothBass * 12 * intensity) +
+                  Math.cos(ang * 2 - phase * 0.7) * (1.8 + beatImpulse * 7 * intensity);
+                const rad = baseR + wobble;
+                const x = cx + Math.cos(ang) * rad;
+                const y = cy + Math.sin(ang) * rad;
+                if (s === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+              }
+              ctx.closePath();
+              ctx.strokeStyle = light
+                ? bloomRgba(baseColor, 0.28 + r * 0.08)
+                : r === 0
+                  ? `rgba(255, 255, 255, ${(0.24 + smoothBass * 0.28).toFixed(3)})`
+                  : bloomRgba(baseColor, 0.34 + (3 - r) * 0.10);
+              ctx.lineWidth = r === 0 ? 1.8 : 1.3;
+              ctx.stroke();
+            }
+          } else if (style === 'pulse') {
+            // Crisp concentric kinetic rings that breathe & flash on bass hits + shockwaves
+            for (let r = 0; r < 3; r++) {
+              const rad = 104 + r * 34 + (smoothBass * 18 + beatImpulse * 12) * intensity * (0.7 + r * 0.2);
+              ctx.beginPath();
+              ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+              ctx.strokeStyle = light
+                ? bloomRgba(baseColor, 0.25 + (2 - r) * 0.12 + beatImpulse * 0.22)
+                : r === 0
+                  ? `rgba(255, 255, 255, ${(0.26 + beatImpulse * 0.38).toFixed(3)})`
+                  : bloomRgba(baseColor, 0.32 + (2 - r) * 0.10 + beatImpulse * 0.24);
+              ctx.lineWidth = r === 0 ? 2.0 : 1.25;
+              ctx.stroke();
+            }
+          } else {
+            // Minimal: one ultra-clean breathing halo ring
+            const rad = 122 + (smoothBass * 14 + beatImpulse * 9) * intensity;
+            ctx.beginPath();
+            ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+            ctx.strokeStyle = light
+              ? bloomRgba(baseColor, 0.32 + beatImpulse * 0.22)
+              : `rgba(255, 255, 255, ${(0.22 + beatImpulse * 0.26).toFixed(3)})`;
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+          }
+        }
       }
-      rafId = requestAnimationFrame(tick);
+
+      rafId = requestAnimationFrame(draw);
     };
-    rafId = requestAnimationFrame(tick);
+    rafId = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(rafId);
-  }, [settings.gameMode]);
+  }, [settings.gameMode, settings.waveBeatIntensity]);
 
   const loadViralTracks = async (force = false) => {
     if (!window.norzi?.getViralTiktokTracks) {
@@ -391,7 +501,7 @@ export const DiscoverView: React.FC = () => {
             <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-8 sm:gap-10 my-auto">
               {/* Left: Cosmic Sphere + Cover + Title/Artist */}
               <div className="flex items-center gap-7 sm:gap-9 min-w-0 w-full sm:w-auto">
-                <div className="relative shrink-0 w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center">
+                <div className="relative shrink-0 w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center">
                   {/* Beat-reactive glowing cosmic sphere behind cover */}
                   <div
                     ref={sphereGlowRef}
@@ -405,51 +515,16 @@ export const DiscoverView: React.FC = () => {
                       )} 48%, transparent 74%)`,
                       transition: 'background 0.8s ease'
                     }}
-                    className="pointer-events-none absolute -inset-8 rounded-full blur-[32px] will-change-transform"
+                    className="pointer-events-none absolute -inset-8 rounded-full blur-[34px] will-change-transform"
                   />
 
-                  {nowPlayingStyle !== 'minimal' && (
-                    <div
-                      ref={sphereRingRef}
-                      style={{
-                        borderColor: bloomRgba(coverBloomColor, isLightTheme ? 0.58 : 0.50),
-                        boxShadow: `0 0 44px ${bloomRgba(coverBloomColor, 0.42)}, inset 0 0 32px ${bloomRgba(
-                          coverBloomColor,
-                          0.26
-                        )}`
-                      }}
-                      className="pointer-events-none absolute -inset-3 rounded-full border will-change-transform"
-                    />
-                  )}
-
-                  {nowPlayingStyle === 'pulse' && currentTrack && isPlaying && (
-                    <>
-                      <motion.div
-                        animate={{ scale: [0.96, 1.38], opacity: [0.55, 0] }}
-                        transition={{ duration: 2.2, repeat: Infinity, ease: 'easeOut' }}
-                        style={{ borderColor: bloomRgba(coverBloomColor, 0.6) }}
-                        className="pointer-events-none absolute -inset-2 rounded-full border"
-                      />
-                      <motion.div
-                        animate={{ scale: [0.96, 1.55], opacity: [0.4, 0] }}
-                        transition={{ duration: 2.2, delay: 1.1, repeat: Infinity, ease: 'easeOut' }}
-                        style={{ borderColor: bloomRgba(coverBloomColor, 0.45) }}
-                        className="pointer-events-none absolute -inset-2 rounded-full border"
-                      />
-                    </>
-                  )}
-
-                  {nowPlayingStyle === 'nebula' && (
-                    <motion.div
-                      animate={{ rotate: [0, -360] }}
-                      transition={{ duration: 28, repeat: Infinity, ease: 'linear' }}
-                      style={{
-                        borderColor: bloomRgba(coverBloomColor, 0.32),
-                        borderStyle: 'dashed'
-                      }}
-                      className="pointer-events-none absolute -inset-6 rounded-full border"
-                    />
-                  )}
+                  {/* Live Kinetic Waves / Shockwaves Canvas (exact My Wave Nebula/Pulse/Minimal engine) */}
+                  <canvas
+                    ref={ringCanvasRef}
+                    width={440}
+                    height={440}
+                    className="pointer-events-none absolute w-[360px] h-[360px] sm:w-[400px] sm:h-[400px] left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[1]"
+                  />
 
                   {/* Crisp Track Cover */}
                   <AnimatePresence mode="wait">

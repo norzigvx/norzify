@@ -63,6 +63,7 @@ interface PlayerState {
   tasteMapUserId: string | null;
   sidebarWidth: number;
   sidebarCollapsed: boolean;
+  sidebarEditMode: boolean;
   isOnline: boolean;
   immersiveOpen: boolean;
   eqModalOpen: boolean;
@@ -169,6 +170,7 @@ interface PlayerState {
   setActiveView: (view: NavView, playlistId?: string | null) => Promise<void>;
   setSidebarWidth: (w: number) => void;
   toggleSidebarCollapsed: () => void;
+  setSidebarEditMode: (editing: boolean) => void;
   setToast: (msg: string | null) => void;
 
   startWave: (mood?: WaveMood) => Promise<void>;
@@ -599,6 +601,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     tasteMapUserId: null,
     sidebarWidth: 256,
     sidebarCollapsed: false,
+    sidebarEditMode: false,
     isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
     immersiveOpen: false,
     eqModalOpen: false,
@@ -991,6 +994,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     setSidebarWidth: (w) => set({ sidebarWidth: Math.max(200, Math.min(360, w)) }),
     toggleSidebarCollapsed: () => set((s) => ({ sidebarCollapsed: !s.sidebarCollapsed })),
+    setSidebarEditMode: (editing) => set({ sidebarEditMode: editing }),
     setToast: (toastMessage) => {
       set({ toastMessage });
       if (toastMessage) {
