@@ -53,6 +53,7 @@ export interface NorziBridge {
   setGameMode: (enabled: boolean) => void;
   getHomeRecommendations: () => Promise<{ tracks: any[]; albums: any[] }>;
   getCharts: (region: 'global' | 'ru', period: 'month' | 'year', force?: boolean) => Promise<any>;
+  getViralTiktokTracks: (force?: boolean) => Promise<any[]>;
   getLyrics: (title: string, artist: string, duration: number) => Promise<any>;
   importSpotifyUrl: (url: string, accountId?: string) => Promise<{ playlistId: string; playlistName: string; total: number; matched: number }>;
   importSpotifyText: (
@@ -214,6 +215,7 @@ const api: NorziBridge = {
   setGameMode: (enabled) => ipcRenderer.send('settings:setGameMode', enabled),
   getHomeRecommendations: () => ipcRenderer.invoke('home:recommendations'),
   getCharts: (region, period, force = false) => ipcRenderer.invoke('charts:get', region, period, force),
+  getViralTiktokTracks: (force = false) => ipcRenderer.invoke('charts:viral-tiktok', force),
   getLyrics: (title, artist, duration) => ipcRenderer.invoke('lyrics:get', title, artist, duration),
   importSpotifyUrl: (url, accountId) => ipcRenderer.invoke('spotify:importUrl', url, accountId),
   importSpotifyText: (playlistName, rawList, accountId) =>

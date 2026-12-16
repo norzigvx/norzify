@@ -12,6 +12,7 @@ import { TasteMapView } from './components/Views/TasteMapView';
 import { LibraryView } from './components/Views/LibraryView';
 import { OfflineVaultView } from './components/Views/OfflineVaultView';
 import { PlaylistView } from './components/Views/PlaylistView';
+import { PlaylistsHubView } from './components/Views/PlaylistsHubView';
 import { StatsView } from './components/Views/StatsView';
 import { SettingsView } from './components/Views/SettingsView';
 import { ArtistView } from './components/Views/ArtistView';
@@ -91,6 +92,8 @@ export const App: React.FC = () => {
     duration,
     coverBloomColor,
     coverPalette,
+    sidebarWidth,
+    sidebarCollapsed,
     settings,
     toastMessage,
     initApp,
@@ -599,12 +602,26 @@ export const App: React.FC = () => {
       </motion.div>
 
       <div
+        style={(() => {
+          const st = settings.sidebarStyle || 'classic';
+          const isTop = settings.sidebarPosition === 'top';
+          const isRight = settings.sidebarPosition === 'right';
+          const effW = isTop
+            ? 0
+            : st === 'zen-rail'
+              ? 82
+              : st === 'floating'
+                ? (sidebarCollapsed ? 76 : sidebarWidth) + 20
+                : sidebarCollapsed
+                  ? 76
+                  : sidebarWidth;
+          return {
+            '--sidebar-inset-left': !isTop && !isRight ? `${effW}px` : '0px',
+            '--sidebar-inset-right': !isTop && isRight ? `${effW}px` : '0px'
+          } as React.CSSProperties;
+        })()}
         className={`flex-1 flex min-h-0 relative overflow-hidden z-10 ${
-          settings.sidebarPosition === 'top'
-            ? 'flex-col'
-            : settings.sidebarPosition === 'right'
-              ? 'flex-row-reverse'
-              : 'flex-row'
+          settings.sidebarPosition === 'top' ? 'flex-col' : 'flex-row'
         }`}
       >
         <motion.div
@@ -623,7 +640,11 @@ export const App: React.FC = () => {
               : { opacity: 1, x: 0, y: 0 }
           }
           transition={{ duration: 0.5, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-          className={settings.sidebarPosition === 'top' ? 'w-full shrink-0 z-20' : 'h-full shrink-0 z-20'}
+          className={
+            settings.sidebarPosition === 'top'
+              ? 'w-full shrink-0 z-20'
+              : `absolute top-0 bottom-0 z-20 ${settings.sidebarPosition === 'right' ? 'right-0' : 'left-0'}`
+          }
         >
           <Sidebar />
         </motion.div>
@@ -632,7 +653,7 @@ export const App: React.FC = () => {
           initial={{ opacity: 0, y: 20, scale: 0.985 }}
           animate={showSplash ? { opacity: 0, y: 20, scale: 0.985 } : { opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.55, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="flex-1 min-w-0 relative overflow-hidden flex flex-col"
+          className="flex-1 w-full min-w-0 relative overflow-hidden flex flex-col"
         >
           <motion.div
             key={viewKey}
@@ -649,6 +670,7 @@ export const App: React.FC = () => {
               {activeView === 'library' && <LibraryView />}
               {activeView === 'offline' && <OfflineVaultView />}
               {activeView === 'playlist' && <PlaylistView />}
+              {activeView === 'playlists-hub' && <PlaylistsHubView />}
               {activeView === 'stats' && <StatsView />}
               {activeView === 'settings' && <SettingsView />}
               {activeView === 'artist' && <ArtistView />}

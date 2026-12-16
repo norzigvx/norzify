@@ -246,6 +246,8 @@ export interface AppSettings {
   sidebarPosition: SidebarPosition;
   sidebarStyle: SidebarStyle;
   sidebarOpacity: number;
+  zenRailBloom?: number;
+  zenRailOpacity?: number;
   animatedBg: boolean;
   parallaxGrid: boolean;
   notifications: boolean;
@@ -299,7 +301,7 @@ export interface AppSettings {
 
 export type RepeatMode = 'off' | 'all' | 'one';
 export type SearchTab = 'all' | 'local' | 'youtube' | 'soundcloud';
-export type NavView = 'home' | 'discover' | 'search' | 'taste-map' | 'library' | 'offline' | 'playlist' | 'stats' | 'settings' | 'artist' | 'profile' | 'friends' | 'friend-profile';
+export type NavView = 'home' | 'discover' | 'search' | 'taste-map' | 'library' | 'offline' | 'playlist' | 'playlists-hub' | 'stats' | 'settings' | 'artist' | 'profile' | 'friends' | 'friend-profile';
 
 export interface NorziAPI {
   windowControl: (action: 'minimize' | 'maximize' | 'close') => Promise<void>;
@@ -367,6 +369,7 @@ export interface NorziAPI {
     artists?: Array<{ id: string; name: string; avatarUrl: string | null; followers: number }>;
     albums?: Array<{ id: string; title: string; artist: string; coverUrl: string | null; year?: string }>;
   }>;
+  getViralTiktokTracks: (force?: boolean) => Promise<Track[]>;
   getLyrics: (title: string, artist: string, duration: number) => Promise<LyricsResult>;
   importSpotifyUrl: (
     url: string,

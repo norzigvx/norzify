@@ -19,7 +19,7 @@ export const OfflineVaultView: React.FC = () => {
   }, [offlineTracks, filter]);
 
   return (
-    <div className="h-full flex flex-col px-8 py-6 min-h-0">
+    <div className="h-full flex flex-col py-6 min-h-0 sidebar-safe-pad-x">
       <div className="flex items-center justify-between mb-5">
         <div className="flex items-center gap-4">
           <div className="w-14 h-14 rounded-2xl bg-white text-black flex items-center justify-center">

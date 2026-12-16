@@ -383,6 +383,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   sidebarPosition: 'left',
   sidebarStyle: 'classic',
   sidebarOpacity: 0.85,
+  zenRailBloom: 0.65,
+  zenRailOpacity: 0.92,
   animatedBg: true,
   parallaxGrid: true,
   notifications: true,

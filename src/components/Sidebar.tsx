@@ -426,7 +426,21 @@ export const Sidebar: React.FC = () => {
 
   if (sidebarStyle === 'zen-rail' && !isTop) {
     const isHomeActive = activeView === 'home';
+    const isPlaylistsActive = activeView === 'playlists-hub' || activeView === 'playlist';
     const zenAvatarFrame = decodeProfileFrames(user?.badge).avatarFrame;
+    const zenOpacity = settings.zenRailOpacity ?? 0.92;
+    const zenBloom = settings.zenRailBloom ?? 0.65;
+    const zenBloomRgb = (() => {
+      const c = coverBloomColor || '';
+      const rgb = c.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+      if (rgb) return `${rgb[1]}, ${rgb[2]}, ${rgb[3]}`;
+      const hex = c.replace('#', '').trim();
+      if (/^[0-9a-f]{6}$/i.test(hex)) {
+        return `${parseInt(hex.slice(0, 2), 16)}, ${parseInt(hex.slice(2, 4), 16)}, ${parseInt(hex.slice(4, 6), 16)}`;
+      }
+      return '148, 163, 255';
+    })();
+
     const renderZenIcon = (id: NavView, active: boolean) => {
       if (id === 'discover') {
         return (
@@ -462,10 +476,37 @@ export const Sidebar: React.FC = () => {
     return (
       <aside
         data-sidebar-style="zen-rail"
-        className="relative w-[62px] m-2.5 h-[calc(100%-20px)] rounded-[28px] bg-[#0a0a0d]/95 backdrop-blur-2xl border border-white/[0.08] shadow-[0_20px_50px_rgba(0,0,0,0.75)] flex flex-col items-center justify-between py-4 shrink-0 select-none z-20"
+        style={{
+          boxShadow:
+            zenBloom > 0.01
+              ? `0 20px 50px rgba(0,0,0,0.72), 0 0 ${Math.round(18 + zenBloom * 44)}px rgba(${zenBloomRgb}, ${(zenBloom * 0.42).toFixed(2)})`
+              : '0 20px 50px rgba(0,0,0,0.72)'
+        }}
+        className="relative w-[62px] m-2.5 h-[calc(100%-20px)] rounded-[28px] backdrop-blur-2xl border border-white/[0.09] flex flex-col items-center justify-between py-4 shrink-0 select-none z-20 overflow-visible"
       >
+        {/* Adjustable Glass Opacity Background Layer */}
+        <div
+          aria-hidden="true"
+          style={{
+            background: 'var(--sidebar-bg)',
+            opacity: zenOpacity
+          }}
+          className="pointer-events-none absolute inset-0 rounded-[28px] z-0 transition-opacity duration-300"
+        />
+        {/* Adjustable Inner Cover-Color Bloom Layer */}
+        {zenBloom > 0.01 && (
+          <div
+            aria-hidden="true"
+            style={{
+              background: `radial-gradient(circle at 50% 18%, rgba(${zenBloomRgb}, ${(zenBloom * 0.44).toFixed(2)}) 0%, transparent 62%), radial-gradient(circle at 50% 82%, rgba(${zenBloomRgb}, ${(zenBloom * 0.34).toFixed(2)}) 0%, transparent 62%)`,
+              transition: 'background 0.8s ease'
+            }}
+            className="pointer-events-none absolute inset-0 rounded-[28px] z-0"
+          />
+        )}
+
         {/* Top: Minimal Brand Wave + Home */}
-        <div className="flex flex-col items-center gap-4">
+        <div className="relative z-10 flex flex-col items-center gap-4">
           <button
             type="button"
             onClick={() => setActiveView('home')}
@@ -504,8 +545,8 @@ export const Sidebar: React.FC = () => {
           </button>
         </div>
 
-        {/* Center: Vertically Centered Minimal Icons */}
-        <nav className="flex flex-col items-center gap-3.5">
+        {/* Center: Vertically Centered Minimal Icons + Playlists Hub Icon */}
+        <nav className="relative z-10 flex flex-col items-center gap-3">
           {middleNav.map((item) => {
             const active = activeView === item.id;
             return (
@@ -524,10 +565,29 @@ export const Sidebar: React.FC = () => {
               </button>
             );
           })}
+
+          {/* Dedicated 3D Cosmic Playlists Hub Button */}
+          <button
+            type="button"
+            onClick={() => setActiveView('playlists-hub')}
+            className={`relative w-10 h-10 rounded-2xl flex items-center justify-center transition-all ${
+              isPlaylistsActive
+                ? 'text-white scale-105 bg-white/[0.10] shadow-[0_0_18px_rgba(255,255,255,0.16)]'
+                : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]'
+            }`}
+            title="Ваши плейлисты"
+          >
+            <svg viewBox="0 0 24 24" className="w-[21px] h-[21px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <rect x="4" y="5" width="7" height="7" rx="2" fill={isPlaylistsActive ? 'currentColor' : 'none'} />
+              <rect x="13" y="5" width="7" height="7" rx="2" />
+              <rect x="4" y="14" width="7" height="7" rx="2" />
+              <path d="M16.5 14.5V20.5M13.5 17.5H19.5" />
+            </svg>
+          </button>
         </nav>
 
         {/* Bottom: Hex Settings + User Avatar with Green Online Dot */}
-        <div className="flex flex-col items-center gap-3.5">
+        <div className="relative z-10 flex flex-col items-center gap-3.5">
           <button
             type="button"
             onClick={() => setActiveView('settings')}

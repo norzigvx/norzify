@@ -380,7 +380,7 @@ export const FriendProfileView: React.FC = () => {
       data-theme="oled"
       data-profile-bloom={showProfileBloom ? 'on' : 'off'}
       data-profile-panel-light={panelIsLight ? 'true' : 'false'}
-      className="relative h-full overflow-y-auto text-white"
+      className="relative h-full overflow-y-auto text-white sidebar-safe-inset"
       style={
         {
           backgroundColor: '#000000',

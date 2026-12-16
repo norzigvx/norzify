@@ -374,7 +374,7 @@ export const SearchView: React.FC = () => {
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.22 }}
-        className="h-full overflow-y-auto px-8 py-5 space-y-5"
+        className="h-full overflow-y-auto py-5 space-y-5 sidebar-safe-pad-x"
       >
         <button
           onClick={() => setOpenedAlbum(null)}
@@ -569,7 +569,7 @@ export const SearchView: React.FC = () => {
   const springLayout = { type: 'spring' as const, stiffness: 250, damping: 28, mass: 0.9 };
 
   return (
-    <div className="relative h-full w-full flex flex-col px-7 py-5 min-h-0 overflow-hidden">
+    <div className="relative h-full w-full flex flex-col py-5 min-h-0 overflow-hidden sidebar-safe-pad-x">
       <CosmicParticlesBackdrop />
       {/* Wide Gemini-style Radial Bloom behind the search bar (track cover color or soft white) */}
       <motion.div

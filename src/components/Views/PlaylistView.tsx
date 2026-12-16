@@ -210,7 +210,7 @@ export const PlaylistView: React.FC = () => {
   };
 
   return (
-    <div className="relative h-full flex flex-col px-8 py-6 min-h-0 overflow-hidden">
+    <div className="relative h-full flex flex-col py-6 min-h-0 overflow-hidden sidebar-safe-pad-x">
       {/* Subtle Playlist Cover Ambient Bloom */}
       <div
         style={{

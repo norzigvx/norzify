@@ -453,6 +453,58 @@ function registerIpcHandlers(): void {
     return getSpotifyStyleCharts(region, period, Boolean(force));
   });
 
+  let viralTiktokCache: { at: number; tracks: DbTrack[] } | null = null;
+  ipcMain.handle('charts:viral-tiktok', async (_, force?: boolean) => {
+    const now = Date.now();
+    if (!force && viralTiktokCache && now - viralTiktokCache.at < 30 * 60 * 1000 && viralTiktokCache.tracks.length >= 8) {
+      return viralTiktokCache.tracks;
+    }
+    const queries = [
+      'tiktok viral 2025 soundcloud',
+      'тикток тренды 2025',
+      'tiktok hits viral sped up',
+      'зафоршенные треки тикток',
+      'viral phonk tiktok 2025',
+      'tiktok trending songs soundcloud'
+    ];
+    try {
+      const results = await Promise.all(
+        queries.map((q) => soundcloud.search(q, 10).catch(() => [] as DbTrack[]))
+      );
+      const seen = new Set<string>();
+      const artistCount = new Map<string, number>();
+      const pool: DbTrack[] = [];
+      for (const batch of results) {
+        for (const t of batch) {
+          if (!t || !t.sourceUrl || !t.title) continue;
+          if ((t.duration || 0) < 40 || (t.duration || 0) > 480) continue;
+          if (soundcloud.isUrlKnownSnipped(t.sourceUrl)) continue;
+          const normTitle = t.title.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '').slice(0, 26);
+          const normArtist = (t.artist || '').toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '').slice(0, 20);
+          const key = `${normArtist}::${normTitle}`;
+          if (!normTitle || seen.has(key)) continue;
+          if ((artistCount.get(normArtist) || 0) >= 2) continue;
+          seen.add(key);
+          artistCount.set(normArtist, (artistCount.get(normArtist) || 0) + 1);
+          pool.push(t);
+        }
+      }
+      // Prioritize tracks with high SoundCloud playback count & real cover artwork
+      pool.sort((a, b) => {
+        const aScore = (a.coverUrl ? 1_000_000 : 0) + (a.playbackCount || a.popularity || 0);
+        const bScore = (b.coverUrl ? 1_000_000 : 0) + (b.playbackCount || b.popularity || 0);
+        return bScore - aScore;
+      });
+      const finalTracks = pool.slice(0, 20);
+      if (finalTracks.length > 0) {
+        viralTiktokCache = { at: now, tracks: finalTracks };
+      }
+      return finalTracks;
+    } catch {
+      return viralTiktokCache?.tracks || [];
+    }
+  });
+
   ipcMain.handle('stream:resolve', async (_, track: DbTrack) => {
     const stored = db.getTrackById(track.id);
     const localPath = stored?.localPath || track.localPath;

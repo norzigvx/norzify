@@ -92,7 +92,7 @@ export const LibraryView: React.FC = () => {
       {/* Live Cosmic Stars & Dust Canvas */}
       <CosmicParticlesBackdrop starCount={110} dustCount={38} />
 
-      <div className="relative z-10 h-full flex flex-col px-6 sm:px-8 pt-6 pb-4 min-h-0 max-w-[1440px] w-full mx-auto">
+      <div className="relative z-10 h-full flex flex-col pt-6 pb-4 min-h-0 max-w-[1440px] w-full mx-auto sidebar-safe-pad-x">
         {/* Top Cosmic 3D Hero Bar */}
         <motion.div
           initial={{ opacity: 0, y: 12 }}

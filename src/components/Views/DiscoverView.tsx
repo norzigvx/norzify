@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Play,
@@ -15,9 +15,10 @@ import {
   ListMusic,
   User,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  Sparkles
 } from 'lucide-react';
-import { usePlayerStore } from '../../store/usePlayerStore';
+import { audioEngine, usePlayerStore } from '../../store/usePlayerStore';
 import { Track } from '../../types';
 import { formatDuration, isTrackExplicit } from '../../utils/format';
 import { TiltCard3D } from '../TiltCard3D';
@@ -83,10 +84,27 @@ const TrendIndicator: React.FC<{ trend: 'up' | 'down' | 'same' }> = ({ trend }) 
   return <span className="w-1 h-1 rounded-full bg-white/20" />;
 };
 
+function bloomRgba(color: string | null | undefined, alpha: number): string {
+  const a = Math.max(0, Math.min(1, alpha));
+  if (!color) return `rgba(148, 163, 255, ${a})`;
+  const rgb = color.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgb) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${a})`;
+  const hex = color.replace('#', '').trim();
+  if (/^[0-9a-f]{6}$/i.test(hex)) {
+    const r = parseInt(hex.slice(0, 2), 16);
+    const g = parseInt(hex.slice(2, 4), 16);
+    const b = parseInt(hex.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
+  }
+  return `rgba(148, 163, 255, ${a})`;
+}
+
 export const DiscoverView: React.FC = () => {
   const {
     currentTrack,
     isPlaying,
+    coverBloomColor,
+    settings,
     playTrack,
     togglePlay,
     toggleLike,
@@ -95,9 +113,11 @@ export const DiscoverView: React.FC = () => {
     setActiveView,
     setSearch,
     runSearch,
+    startWave,
     setToast
   } = usePlayerStore();
 
+  const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
   const [region, setRegion] = useState<ChartRegion>('ru');
   const [period, setPeriod] = useState<ChartPeriod>('month');
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -107,6 +127,69 @@ export const DiscoverView: React.FC = () => {
   const [showAllTracks, setShowAllTracks] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
+  // "Возможно, вы слышали" — Viral TikTok songs from SoundCloud
+  const [viralTracks, setViralTracks] = useState<Track[]>([]);
+  const [viralLoading, setViralLoading] = useState(true);
+  const [viralRefreshing, setViralRefreshing] = useState(false);
+
+  // Live beat-reactive kinetic refs for the "Сейчас играет" sphere
+  const sphereGlowRef = useRef<HTMLDivElement>(null);
+  const sphereRingRef = useRef<HTMLDivElement>(null);
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+
+  useEffect(() => {
+    if (settings.gameMode) return;
+    let rafId = 0;
+    let smoothBass = 0;
+    const tick = () => {
+      let bass = 0;
+      if (isPlayingRef.current) {
+        const freq = audioEngine.getFrequencyData();
+        if (freq && freq.length >= 16) {
+          let sum = 0;
+          for (let i = 0; i < 10; i++) sum += freq[i];
+          bass = sum / (10 * 255);
+        }
+      }
+      smoothBass += (bass - smoothBass) * 0.16;
+      if (sphereGlowRef.current) {
+        const s = 1 + smoothBass * 0.22;
+        sphereGlowRef.current.style.transform = `scale(${s.toFixed(3)})`;
+      }
+      if (sphereRingRef.current) {
+        const s = 1 + smoothBass * 0.12;
+        sphereRingRef.current.style.transform = `scale(${s.toFixed(3)})`;
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [settings.gameMode]);
+
+  const loadViralTracks = async (force = false) => {
+    if (!window.norzi?.getViralTiktokTracks) {
+      setViralLoading(false);
+      return;
+    }
+    if (force) setViralRefreshing(true);
+    else setViralLoading(true);
+    try {
+      const list = await window.norzi.getViralTiktokTracks(force);
+      setViralTracks(Array.isArray(list) ? list : []);
+      if (force) setToast('Подборка «Возможно, вы слышали» обновлена');
+    } catch {
+      // keep existing
+    } finally {
+      setViralLoading(false);
+      setViralRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    loadViralTracks(false);
+  }, []);
 
   const loadCharts = async (r: ChartRegion, p: ChartPeriod, force = false) => {
     if (!window.norzi?.getCharts) return;
@@ -162,8 +245,323 @@ export const DiscoverView: React.FC = () => {
   return (
     <div className="relative h-full overflow-hidden">
       <CosmicParticlesBackdrop />
-      <div className="relative z-10 h-full overflow-y-auto overflow-x-hidden">
-      <div className="px-6 sm:px-8 pt-6 pb-24 max-w-[1440px] mx-auto space-y-6">
+      <div className="relative z-10 h-full overflow-y-auto overflow-x-hidden sidebar-safe-inset">
+      <div className="px-6 sm:px-8 pt-6 pb-24 max-w-[1440px] mx-auto space-y-10">
+
+        {/* ==================== 1. СЕЙЧАС ИГРАЕТ (В стиле «Моя волна») ==================== */}
+        <section>
+          <TiltCard3D
+            maxTilt={3.5}
+            lift={2}
+            glowColor={bloomRgba(coverBloomColor, 0.14)}
+            borderGlowColor={bloomRgba(coverBloomColor, 0.55)}
+            style={{
+              boxShadow: isLightTheme
+                ? `0 22px 60px rgba(0,0,0,0.08), 0 0 60px ${bloomRgba(coverBloomColor, 0.16)}`
+                : `0 28px 75px rgba(0,0,0,0.65), 0 0 80px ${bloomRgba(coverBloomColor, 0.22)}`
+            }}
+            className={`relative rounded-[34px] overflow-hidden border p-6 sm:p-8 min-h-[250px] flex flex-col justify-between ${
+              isLightTheme
+                ? 'bg-white/75 border-black/[0.08] backdrop-blur-2xl'
+                : 'bg-[#07070c]/80 border-white/[0.10] backdrop-blur-2xl'
+            }`}
+          >
+            {/* Dynamic Cover-Color Cosmic Bloom */}
+            <div
+              style={{
+                background: `radial-gradient(ellipse 68% 85% at 22% 55%, ${bloomRgba(
+                  coverBloomColor,
+                  isLightTheme ? 0.34 : 0.42
+                )} 0%, ${bloomRgba(coverBloomColor, isLightTheme ? 0.12 : 0.16)} 46%, transparent 76%)`,
+                transition: 'background 0.9s ease'
+              }}
+              className="pointer-events-none absolute inset-0 z-0"
+            />
+            <div
+              style={{
+                background: `radial-gradient(circle at 86% 52%, ${bloomRgba(
+                  coverBloomColor,
+                  isLightTheme ? 0.18 : 0.24
+                )} 0%, transparent 56%)`,
+                transition: 'background 0.9s ease'
+              }}
+              className="pointer-events-none absolute inset-0 z-0"
+            />
+
+            {/* Top-left Title in Druk Wide */}
+            <div className="relative z-10 flex items-center justify-between gap-4 mb-5">
+              <h2
+                style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
+                className={`text-2xl sm:text-3xl tracking-tight ${
+                  isLightTheme ? 'text-zinc-950' : 'text-white'
+                }`}
+              >
+                Сейчас играет
+              </h2>
+            </div>
+
+            {/* Main Row: Left (Sphere + Cover + Track Info) | Right (Big Play/Pause Button) */}
+            <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-6 sm:gap-8">
+              {/* Left: Cosmic Sphere + Cover + Title/Artist */}
+              <div className="flex items-center gap-6 sm:gap-7 min-w-0 w-full sm:w-auto">
+                <div className="relative shrink-0 w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center">
+                  {/* Beat-reactive glowing cosmic sphere behind cover */}
+                  <div
+                    ref={sphereGlowRef}
+                    style={{
+                      background: `radial-gradient(circle, ${bloomRgba(coverBloomColor, 0.78)} 0%, ${bloomRgba(
+                        coverBloomColor,
+                        0.28
+                      )} 48%, transparent 74%)`,
+                      transition: 'background 0.8s ease'
+                    }}
+                    className="pointer-events-none absolute -inset-6 rounded-full blur-[26px] will-change-transform"
+                  />
+                  <div
+                    ref={sphereRingRef}
+                    style={{
+                      borderColor: bloomRgba(coverBloomColor, isLightTheme ? 0.55 : 0.45),
+                      boxShadow: `0 0 36px ${bloomRgba(coverBloomColor, 0.38)}, inset 0 0 28px ${bloomRgba(
+                        coverBloomColor,
+                        0.22
+                      )}`
+                    }}
+                    className="pointer-events-none absolute -inset-2.5 rounded-full border will-change-transform"
+                  />
+
+                  {/* Crisp Track Cover */}
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={currentTrack?.id || 'idle-now-playing'}
+                      initial={{ opacity: 0, scale: 0.9 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.92 }}
+                      transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                      style={{
+                        boxShadow: `0 18px 46px rgba(0,0,0,0.58), 0 0 30px ${bloomRgba(coverBloomColor, 0.35)}`
+                      }}
+                      className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-[26px] overflow-hidden border border-white/20 bg-zinc-900 flex items-center justify-center"
+                    >
+                      {currentTrack?.coverUrl ? (
+                        <img
+                          src={currentTrack.coverUrl}
+                          alt={currentTrack.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Music2 className="w-10 h-10 text-zinc-500" />
+                      )}
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div
+                    className={`text-xl sm:text-2xl font-bold truncate leading-tight ${
+                      isLightTheme ? 'text-zinc-950' : 'text-white'
+                    }`}
+                  >
+                    {currentTrack ? currentTrack.title : 'Музыка на паузе'}
+                  </div>
+                  {currentTrack ? (
+                    <button
+                      type="button"
+                      onClick={() => openArtistProfile(currentTrack.artist)}
+                      className={`text-sm sm:text-base font-medium truncate block text-left transition-colors ${
+                        isLightTheme ? 'text-zinc-600 hover:text-black' : 'text-zinc-300 hover:text-white'
+                      }`}
+                    >
+                      {currentTrack.artist}
+                    </button>
+                  ) : (
+                    <p className={`text-xs sm:text-sm ${isLightTheme ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                      Нажмите кнопку справа, чтобы запустить «Мою волну»
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Right: Big Theme-Adaptive Play / Pause Button */}
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={() => {
+                  if (currentTrack) {
+                    togglePlay();
+                  } else {
+                    startWave();
+                  }
+                }}
+                style={{
+                  boxShadow: isLightTheme
+                    ? `0 16px 42px rgba(0,0,0,0.22), 0 0 36px ${bloomRgba(coverBloomColor, 0.35)}`
+                    : `0 16px 46px rgba(0,0,0,0.6), 0 0 44px ${bloomRgba(coverBloomColor, 0.45)}`
+                }}
+                className={`shrink-0 w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center transition-colors ${
+                  isLightTheme
+                    ? 'bg-zinc-950 text-white hover:bg-zinc-800'
+                    : 'bg-white text-black hover:bg-zinc-100'
+                }`}
+                title={currentTrack ? (isPlaying ? 'Пауза' : 'Воспроизвести') : 'Запустить Мою волну'}
+              >
+                {currentTrack && isPlaying ? (
+                  <Pause className="w-8 h-8 sm:w-9 sm:h-9 fill-current" />
+                ) : (
+                  <Play className="w-8 h-8 sm:w-9 sm:h-9 fill-current ml-1" />
+                )}
+              </motion.button>
+            </div>
+          </TiltCard3D>
+        </section>
+
+        {/* ==================== 2. ВОЗМОЖНО, ВЫ СЛЫШАЛИ (TikTok хиты из SoundCloud) ==================== */}
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-baseline gap-3">
+              <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
+                Возможно, вы слышали
+              </h2>
+              <span className="text-[11px] font-medium text-zinc-500 flex items-center gap-1">
+                <Sparkles className="w-3 h-3" />
+                Зафоршенные треки из TikTok · SoundCloud
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {viralTracks.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => playTrack(viralTracks[0], viralTracks)}
+                  className="px-3.5 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-lg"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current" />
+                  Слушать все
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => loadViralTracks(true)}
+                disabled={viralRefreshing}
+                className="p-2 rounded-xl mono-surface text-zinc-300 hover:text-white transition-colors"
+                title="Обновить подборку"
+              >
+                <RefreshCw className={`w-4 h-4 ${viralRefreshing ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {viralLoading && viralTracks.length === 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+              {Array.from({ length: 10 }).map((_, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-2xl mono-surface p-3 space-y-2.5 animate-pulse"
+                >
+                  <div className="aspect-square rounded-xl bg-white/[0.06]" />
+                  <div className="h-3.5 w-3/4 rounded bg-white/[0.06]" />
+                  <div className="h-2.5 w-1/2 rounded bg-white/[0.04]" />
+                </div>
+              ))}
+            </div>
+          ) : viralTracks.length > 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+              {viralTracks.slice(0, 10).map((t) => {
+                const isCur = currentTrack?.id === t.id;
+                return (
+                  <TiltCard3D
+                    key={t.id}
+                    maxTilt={8}
+                    lift={4}
+                    glowColor="rgba(255,255,255,0.10)"
+                    borderGlowColor="rgba(255,255,255,0.42)"
+                    onClick={() => {
+                      if (isCur) togglePlay();
+                      else playTrack(t, viralTracks);
+                    }}
+                    className={`group rounded-2xl mono-surface p-3 cursor-pointer transition-colors ${
+                      isCur ? 'ring-1 ring-white/40 bg-white/[0.08]' : ''
+                    }`}
+                  >
+                    <div className="relative aspect-square rounded-xl overflow-hidden bg-zinc-900 mb-3 border border-white/[0.08]">
+                      {t.coverUrl ? (
+                        <img
+                          src={t.coverUrl}
+                          alt={t.title}
+                          loading="lazy"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          <Music2 className="w-8 h-8 text-zinc-600" />
+                        </div>
+                      )}
+                      <div
+                        className={`absolute inset-0 bg-black/40 flex items-center justify-center transition-opacity ${
+                          isCur ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        }`}
+                      >
+                        <div className="w-11 h-11 rounded-full bg-white text-black flex items-center justify-center shadow-xl">
+                          {isCur && isPlaying ? (
+                            <Pause className="w-5 h-5 fill-current" />
+                          ) : (
+                            <Play className="w-5 h-5 fill-current ml-0.5" />
+                          )}
+                        </div>
+                      </div>
+                      <span className="absolute bottom-2 right-2 px-1.5 py-0.5 rounded-md bg-black/70 backdrop-blur-md text-[10px] font-mono text-zinc-200">
+                        {formatDuration(t.duration)}
+                      </span>
+                    </div>
+
+                    <div className="flex items-start justify-between gap-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-white truncate">{t.title}</div>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openArtistProfile(t.artist);
+                          }}
+                          className="text-[11px] text-zinc-400 hover:text-white truncate block mt-0.5 text-left"
+                        >
+                          {t.artist}
+                        </button>
+                      </div>
+                      <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            toggleLike(t);
+                          }}
+                          className={`p-1 rounded-lg hover:bg-white/10 ${t.isLiked ? 'text-rose-400' : 'text-zinc-400 hover:text-white'}`}
+                          title="Нравится"
+                        >
+                          <Heart className={`w-3.5 h-3.5 ${t.isLiked ? 'fill-current' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            addToQueue(t);
+                          }}
+                          className="p-1 rounded-lg hover:bg-white/10 text-zinc-400 hover:text-white"
+                          title="В очередь"
+                        >
+                          <ListPlus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </TiltCard3D>
+                );
+              })}
+            </div>
+          ) : null}
+        </section>
+
+        {/* ==================== 3. ЧАРТЫ ==================== */}
+        <div className="space-y-6">
         {/* Header + Controls */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-baseline gap-3.5">
@@ -706,6 +1104,7 @@ export const DiscoverView: React.FC = () => {
             </motion.div>
           </AnimatePresence>
         )}
+        </div>
       </div>
       </div>
     </div>

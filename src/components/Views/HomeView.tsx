@@ -494,7 +494,7 @@ export const HomeView: React.FC = () => {
   return (
     <div className="relative h-full overflow-hidden">
       <CosmicParticlesBackdrop />
-      <div className="relative z-10 h-full overflow-y-auto px-6 sm:px-8 py-6 space-y-12">
+      <div className="relative z-10 h-full overflow-y-auto py-6 space-y-12 sidebar-safe-pad-x">
       {/* ==================== EXPANDED COSMIC «МОЯ ВОЛНА» PANEL ==================== */}
       <section className="relative rounded-[34px] overflow-visible">
         <div

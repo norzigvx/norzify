@@ -211,7 +211,7 @@ export const StatsView: React.FC = () => {
   ).slice(0, 4);
 
   return (
-    <div className="relative h-full overflow-y-auto px-7 sm:px-8 py-6 pb-14">
+    <div className="relative h-full overflow-y-auto py-6 pb-14 sidebar-safe-pad-x">
       {/* Ambient Bloom Orbs */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
         <div

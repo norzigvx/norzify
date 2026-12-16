@@ -620,7 +620,7 @@ export const SettingsView: React.FC = () => {
   const activeAccountBg = tab === 'account' ? user?.backgroundUrl || null : null;
 
   return (
-    <div className="relative h-full w-full flex flex-col px-8 py-6 min-h-0 max-w-5xl mx-auto">
+    <div className="relative h-full w-full flex flex-col py-6 min-h-0 max-w-5xl mx-auto sidebar-safe-pad-x">
       {/* User's Custom Profile Background when inside Account Settings */}
       <AnimatePresence>
         {activeAccountBg && (
@@ -997,6 +997,61 @@ export const SettingsView: React.FC = () => {
                         );
                       })}
                     </div>
+
+                    {/* Exclusive settings for "Узкий док" — shown ONLY when zen-rail is active */}
+                    {(settings.sidebarStyle || 'classic') === 'zen-rail' && (
+                      <div className="mt-3 p-4 rounded-2xl bg-white/[0.04] border border-white/[0.10] space-y-3.5">
+                        <div className="text-xs font-bold uppercase tracking-wider text-zinc-300">
+                          Настройки стиля «Узкий док»
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <div className="text-sm font-medium text-white">Блум «Узкого дока»</div>
+                            <div className="text-xs text-zinc-400">
+                              Свечение капсулы цветом обложки ({Math.round((settings.zenRailBloom ?? 0.65) * 100)}%)
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3 w-52">
+                            <input
+                              type="range"
+                              min={0}
+                              max={1}
+                              step={0.05}
+                              value={settings.zenRailBloom ?? 0.65}
+                              onChange={(e) => updateSettings({ zenRailBloom: parseFloat(e.target.value) })}
+                              className="flex-1 accent-white cursor-pointer"
+                            />
+                            <span className="text-xs font-mono text-white w-10 text-right">
+                              {Math.round((settings.zenRailBloom ?? 0.65) * 100)}%
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/[0.06]">
+                          <div>
+                            <div className="text-sm font-medium text-white">Прозрачность «Узкого дока»</div>
+                            <div className="text-xs text-zinc-400">
+                              Плотность стекла док-панели ({Math.round((settings.zenRailOpacity ?? 0.92) * 100)}%)
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-3 w-52">
+                            <input
+                              type="range"
+                              min={0.2}
+                              max={1}
+                              step={0.05}
+                              value={settings.zenRailOpacity ?? 0.92}
+                              onChange={(e) => updateSettings({ zenRailOpacity: parseFloat(e.target.value) })}
+                              className="flex-1 accent-white cursor-pointer"
+                            />
+                            <span className="text-xs font-mono text-white w-10 text-right">
+                              {Math.round((settings.zenRailOpacity ?? 0.92) * 100)}%
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">

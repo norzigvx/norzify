@@ -47,7 +47,7 @@ export const ArtistView: React.FC = () => {
   const shownTracks = selectedAlbum ? selectedAlbum.tracks : profile.tracks;
 
   return (
-    <div className="h-full overflow-y-auto px-8 py-6 space-y-6">
+    <div className="h-full overflow-y-auto py-6 space-y-6 sidebar-safe-pad-x">
       {/* Artist Cinematic Hero */}
       <section className="relative rounded-3xl mono-surface overflow-hidden p-7 shrink-0">
         {profile.bannerUrl && (
