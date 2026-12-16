@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Play, Pause, SkipBack, SkipForward, X, Music2 } from 'lucide-react';
 
 interface MiniWidgetState {
@@ -44,7 +45,6 @@ export const MiniWidgetView: React.FC = () => {
     const unsub = window.norzi?.onMiniWidgetState?.((s: MiniWidgetState) => {
       if (s) setState(s);
     });
-    // Immediately request fresh track state as soon as the widget React tree mounts
     window.norzi?.sendMiniWidgetCommand?.('sync' as any);
     return () => unsub?.();
   }, []);
@@ -54,71 +54,146 @@ export const MiniWidgetView: React.FC = () => {
       ? Math.max(0, Math.min(100, (state.currentTime / state.duration) * 100))
       : 0;
 
+  const trackKey = `${state.title}::${state.artist}`;
+
   return (
-    <div className="w-screen h-screen p-2 bg-transparent select-none overflow-hidden">
+    <div className="w-screen h-screen bg-transparent select-none overflow-hidden">
       <div
-        className="relative w-full h-full rounded-[22px] bg-[#0a0a0f]/92 border border-white/[0.14] overflow-hidden flex items-center gap-3 px-3 shadow-[0_14px_38px_rgba(0,0,0,0.75)] app-drag"
+        className="relative w-full h-full rounded-[28px] bg-[#09090d] overflow-hidden flex flex-col justify-between app-drag border border-white/[0.14]"
         style={{
-          boxShadow: `0 12px 32px rgba(0,0,0,0.72), 0 0 28px ${bloomRgba(state.bloomColor, 0.28)}`
+          boxShadow: `inset 0 0 0 1px ${bloomRgba(state.bloomColor, 0.22)}`
         }}
       >
-        {/* Smooth Cover-Color Bloom inside Mini-Widget */}
+        {/* Full-Bleed Animated Artwork (Zero black bars!) */}
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={state.coverUrl || 'no-cover'}
+            initial={{ opacity: 0, scale: 1.09, filter: 'blur(6px)' }}
+            animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
+            exit={{ opacity: 0, scale: 0.96, filter: 'blur(4px)' }}
+            transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+            className="absolute inset-0 z-0"
+          >
+            {state.coverUrl ? (
+              <img
+                src={state.coverUrl}
+                alt={state.title}
+                className="w-full h-full object-cover"
+                draggable={false}
+              />
+            ) : (
+              <div
+                className="w-full h-full flex items-center justify-center"
+                style={{
+                  background: `radial-gradient(circle at 30% 25%, ${bloomRgba(state.bloomColor, 0.45)}, #0b0b12 72%)`
+                }}
+              >
+                <Music2 className="w-12 h-12 text-white/30" />
+              </div>
+            )}
+          </motion.div>
+        </AnimatePresence>
+
+        {/* Smooth Cover-Color Vignette & Atmospheric Bottom Gradient */}
         <div
-          className="pointer-events-none absolute -left-8 -top-10 w-44 h-44 rounded-full blur-[46px]"
+          className="pointer-events-none absolute inset-0 z-[1]"
           style={{
-            background: bloomRgba(state.bloomColor, 0.52),
-            transition: 'background 1.2s ease'
+            background: `linear-gradient(180deg, rgba(0,0,0,0.34) 0%, rgba(0,0,0,0.08) 38%, rgba(5,5,10,0.72) 72%, rgba(5,5,10,0.92) 100%)`
           }}
         />
         <div
-          className="pointer-events-none absolute -right-6 -bottom-10 w-36 h-36 rounded-full blur-[48px]"
+          className="pointer-events-none absolute -bottom-10 left-1/2 -translate-x-1/2 w-56 h-32 rounded-full blur-[42px] z-[1]"
           style={{
-            background: bloomRgba(state.bloomColor, 0.28),
-            transition: 'background 1.2s ease'
+            background: bloomRgba(state.bloomColor, 0.55),
+            transition: 'background 0.9s ease'
           }}
         />
 
-        {/* Cover */}
-        <div className="relative z-10 w-14 h-14 rounded-2xl overflow-hidden bg-zinc-900 border border-white/15 shrink-0 flex items-center justify-center shadow-lg">
-          {state.coverUrl ? (
-            <img src={state.coverUrl} alt={state.title} className="w-full h-full object-cover" />
-          ) : (
-            <Music2 className="w-6 h-6 text-zinc-500" />
-          )}
+        {/* Top Bar: Subtle Drag Handle + Close Button */}
+        <div className="relative z-10 flex items-center justify-between px-3 pt-2.5">
+          <div className="px-2 py-0.5 rounded-full bg-black/35 backdrop-blur-md border border-white/10 text-[9px] font-druk tracking-widest uppercase text-white/85">
+            NORZIFY
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              window.norzi?.closeMiniWidget?.();
+            }}
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            className="app-no-drag w-6 h-6 rounded-full bg-black/45 hover:bg-black/75 backdrop-blur-md border border-white/15 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            title="Закрыть виджет"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
 
-        {/* Info + Controls */}
-        <div className="relative z-10 min-w-0 flex-1 flex flex-col justify-center gap-1.5">
-          <div className="pr-5">
-            <div className="text-xs font-bold text-white truncate leading-tight">{state.title}</div>
-            <div className="text-[10.5px] text-zinc-400 truncate leading-tight mt-0.5">{state.artist}</div>
-          </div>
+        {/* Bottom Overlay: Animated Track Info + Controls */}
+        <div className="relative z-10 px-3.5 pb-3.5 space-y-2.5">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={trackKey}
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              className="min-w-0 text-center"
+            >
+              <div className="text-[13px] font-bold text-white truncate leading-tight drop-shadow">
+                {state.title}
+              </div>
+              <div className="text-[11px] text-zinc-300 truncate leading-tight mt-0.5 drop-shadow">
+                {state.artist}
+              </div>
+            </motion.div>
+          </AnimatePresence>
 
-          <div className="flex items-center gap-1.5 app-no-drag">
+          {/* Controls (explicitly no-drag so clicks ALWAYS register!) */}
+          <div
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            className="app-no-drag flex items-center justify-center gap-3"
+          >
             <button
               type="button"
-              onClick={() => window.norzi?.sendMiniWidgetCommand('prev')}
-              className="w-7 h-7 rounded-full hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center transition-colors"
+              onClick={(e) => {
+                e.stopPropagation();
+                window.norzi?.sendMiniWidgetCommand('prev');
+              }}
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              className="app-no-drag w-8 h-8 rounded-full bg-white/[0.12] hover:bg-white/[0.24] backdrop-blur-md border border-white/15 text-white flex items-center justify-center transition-all active:scale-90 cursor-pointer"
               title="Предыдущий"
             >
               <SkipBack className="w-3.5 h-3.5 fill-current" />
             </button>
+
             <button
               type="button"
-              onClick={() => window.norzi?.sendMiniWidgetCommand('toggle')}
-              className="w-7 h-7 rounded-full bg-white text-black hover:bg-zinc-200 flex items-center justify-center transition-colors shadow"
-              title={state.isPlaying ? 'Пауза' : 'Играть'}
+              onClick={(e) => {
+                e.stopPropagation();
+                window.norzi?.sendMiniWidgetCommand('toggle');
+              }}
+              style={{
+                WebkitAppRegion: 'no-drag',
+                boxShadow: `0 6px 20px ${bloomRgba(state.bloomColor, 0.5)}`
+              } as React.CSSProperties}
+              className="app-no-drag w-10 h-10 rounded-full bg-white text-black hover:scale-105 active:scale-95 flex items-center justify-center transition-transform cursor-pointer"
+              title={state.isPlaying ? 'Пауза' : 'Воспроизвести'}
             >
               {state.isPlaying ? (
-                <Pause className="w-3.5 h-3.5 fill-current" />
+                <Pause className="w-4 h-4 fill-current" />
               ) : (
-                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                <Play className="w-4 h-4 fill-current ml-0.5" />
               )}
             </button>
+
             <button
               type="button"
-              onClick={() => window.norzi?.sendMiniWidgetCommand('next')}
-              className="w-7 h-7 rounded-full hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center justify-center transition-colors"
+              onClick={(e) => {
+                e.stopPropagation();
+                window.norzi?.sendMiniWidgetCommand('next');
+              }}
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              className="app-no-drag w-8 h-8 rounded-full bg-white/[0.12] hover:bg-white/[0.24] backdrop-blur-md border border-white/15 text-white flex items-center justify-center transition-all active:scale-90 cursor-pointer"
               title="Следующий"
             >
               <SkipForward className="w-3.5 h-3.5 fill-current" />
@@ -126,23 +201,14 @@ export const MiniWidgetView: React.FC = () => {
           </div>
         </div>
 
-        {/* Close Button */}
-        <button
-          type="button"
-          onClick={() => window.norzi?.closeMiniWidget()}
-          className="app-no-drag absolute top-2 right-2 z-20 w-6 h-6 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.12] flex items-center justify-center transition-colors"
-          title="Закрыть мини-виджет"
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
-
-        {/* Bottom Progress Line */}
-        <div className="absolute left-3 right-3 bottom-1.5 h-[2.5px] rounded-full bg-white/[0.10] overflow-hidden z-10">
+        {/* Sleek Edge-to-Edge Progress Glow Line */}
+        <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/10 z-20">
           <div
-            className="h-full rounded-full transition-[width] duration-300"
+            className="h-full transition-[width] duration-300"
             style={{
               width: `${pct}%`,
-              background: `linear-gradient(90deg, ${bloomRgba(state.bloomColor, 0.95)}, #ffffff)`
+              background: '#ffffff',
+              boxShadow: `0 0 10px ${bloomRgba(state.bloomColor, 0.95)}`
             }}
           />
         </div>

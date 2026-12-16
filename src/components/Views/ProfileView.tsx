@@ -33,7 +33,12 @@ import { getNickGradientStyle } from '../NickGradients';
 import { TasteShelfSection } from '../TasteShelfSection';
 import { TiltCard3D } from '../TiltCard3D';
 import { Track } from '../../types';
-import { AvatarFrameOverlay, ProfileCardFrameOverlay, decodeProfileFrames } from '../ProfileFrames';
+import {
+  AvatarFrameOverlay,
+  ProfileCardFrameOverlay,
+  decodeProfileFrames,
+  isProfilePanelLight
+} from '../ProfileFrames';
 
 function formatRegDate(ts: number): string {
   try {
@@ -307,12 +312,6 @@ export const ProfileView: React.FC = () => {
       : statsBloomMode === 'custom'
         ? settings.profileStatsBloomColor || accentColor
         : accentColor;
-  const hollowNumStyle: React.CSSProperties = {
-    fontFamily: "'Druk Wide Bold', sans-serif",
-    color: 'transparent',
-    WebkitTextStroke: '1.8px rgba(255, 255, 255, 0.94)',
-    paintOrder: 'stroke fill'
-  };
   const isLightAccent =
     accentColor.toLowerCase() === '#ffffff' || accentColor.toLowerCase() === '#e4e4e7';
   const hoursListened = (stats.totalSeconds / 3600).toFixed(1);
@@ -321,6 +320,13 @@ export const ProfileView: React.FC = () => {
   const topArtist = stats.topArtists?.[0] || null;
   const uniqueArtistsCount = stats.topArtists?.length || 0;
   const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(user.badge);
+  const panelIsLight = isProfilePanelLight(panelTheme);
+  const hollowNumStyle: React.CSSProperties = {
+    fontFamily: "'Druk Wide Bold', sans-serif",
+    color: 'transparent',
+    WebkitTextStroke: panelIsLight ? '1.8px rgba(9, 9, 11, 0.92)' : '1.8px rgba(255, 255, 255, 0.94)',
+    paintOrder: 'stroke fill'
+  };
   const customSurfaceBg =
     panelTheme.mode === 'solid'
       ? panelTheme.c1
@@ -344,6 +350,7 @@ export const ProfileView: React.FC = () => {
     <div
       data-theme="oled"
       data-profile-bloom={showProfileBloom ? 'on' : 'off'}
+      data-profile-panel-light={panelIsLight ? 'true' : 'false'}
       className="relative h-full overflow-y-auto text-white"
       style={
         {

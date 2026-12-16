@@ -34,7 +34,12 @@ import {
 } from '../../services/cloudService';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { Track } from '../../types';
-import { AvatarFrameOverlay, ProfileCardFrameOverlay, decodeProfileFrames } from '../ProfileFrames';
+import {
+  AvatarFrameOverlay,
+  ProfileCardFrameOverlay,
+  decodeProfileFrames,
+  isProfilePanelLight
+} from '../ProfileFrames';
 import { getNickGradientStyle } from '../NickGradients';
 import { TasteShelfSection } from '../TasteShelfSection';
 import { TiltCard3D } from '../TiltCard3D';
@@ -313,22 +318,23 @@ export const FriendProfileView: React.FC = () => {
   const friendBorderGlow = `${accentColor}E8`;
   // Friend profiles are strictly isolated to OLED so app theme never tints them
   const isLightTheme = false;
+  const hoursValue = (details.totalSeconds / 3600).toFixed(1);
+  const compatLabel = getCompatibilityStatus(compatibility.pct);
+  const friendOnline = isOnline(profile.last_seen);
+  const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(profile.badge);
+  const panelIsLight = isProfilePanelLight(panelTheme);
   const hollowNumStyle: React.CSSProperties = {
     fontFamily: "'Druk Wide Bold', sans-serif",
     color: 'transparent',
-    WebkitTextStroke: '1.8px rgba(255, 255, 255, 0.94)',
+    WebkitTextStroke: panelIsLight ? '1.8px rgba(9, 9, 11, 0.92)' : '1.8px rgba(255, 255, 255, 0.94)',
     paintOrder: 'stroke fill'
   };
   const hollowPctStyle: React.CSSProperties = {
     fontFamily: "'Druk Wide Bold', sans-serif",
     color: 'transparent',
-    WebkitTextStroke: '2.4px rgba(255, 255, 255, 0.96)',
+    WebkitTextStroke: panelIsLight ? '2.4px rgba(9, 9, 11, 0.94)' : '2.4px rgba(255, 255, 255, 0.96)',
     paintOrder: 'stroke fill'
   };
-  const hoursValue = (details.totalSeconds / 3600).toFixed(1);
-  const compatLabel = getCompatibilityStatus(compatibility.pct);
-  const friendOnline = isOnline(profile.last_seen);
-  const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(profile.badge);
   const customSurfaceBg =
     panelTheme.mode === 'solid'
       ? panelTheme.c1
@@ -373,6 +379,7 @@ export const FriendProfileView: React.FC = () => {
     <div
       data-theme="oled"
       data-profile-bloom={showProfileBloom ? 'on' : 'off'}
+      data-profile-panel-light={panelIsLight ? 'true' : 'false'}
       className="relative h-full overflow-y-auto text-white"
       style={
         {

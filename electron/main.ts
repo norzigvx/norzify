@@ -334,6 +334,20 @@ function registerIpcHandlers(): void {
     return library.addFolder(res.filePaths[0]);
   });
 
+  ipcMain.handle('library:pickAudioFiles', async () => {
+    if (!mainWindow) return [];
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: 'Выберите аудиофайлы',
+      filters: [
+        { name: 'Аудиофайлы', extensions: ['mp3', 'flac', 'wav', 'ogg', 'm4a', 'opus', 'aac', 'wma', 'alac'] },
+        { name: 'Все файлы', extensions: ['*'] }
+      ],
+      properties: ['openFile', 'multiSelections']
+    });
+    if (res.canceled || !res.filePaths.length) return [];
+    return library.importFiles(res.filePaths);
+  });
+
   ipcMain.handle('library:removeFolder', (_, folderPath: string) => {
     library.removeFolder(folderPath);
   });
@@ -772,8 +786,8 @@ function registerIpcHandlers(): void {
       return false;
     }
     miniWidgetWindow = new BrowserWindow({
-      width: 344,
-      height: 108,
+      width: 236,
+      height: 236,
       frame: false,
       transparent: true,
       alwaysOnTop: true,
@@ -827,6 +841,16 @@ function registerIpcHandlers(): void {
   });
   ipcMain.on('settings:setAutoCacheOnExit', (_, enabled: boolean) => {
     autoCacheOnExit = Boolean(enabled);
+  });
+  ipcMain.on('settings:setGameMode', (_, enabled: boolean) => {
+    try {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.setFrameRate(enabled ? 20 : 60);
+        mainWindow.webContents.setBackgroundThrottling(true);
+      }
+    } catch {
+      // ignore
+    }
   });
   ipcMain.handle('home:recommendations', () => waveService.getHomeRecommendations());
   ipcMain.handle('lyrics:get', (_, title: string, artist: string, duration: number) =>

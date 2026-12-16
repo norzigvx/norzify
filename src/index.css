@@ -7,6 +7,9 @@ html[data-game-mode="true"] *::before,
 html[data-game-mode="true"] *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+  will-change: auto !important;
   animation-duration: 0.01ms !important;
   transition-duration: 0.01ms !important;
 }
@@ -34,6 +37,62 @@ html[data-game-mode="true"] *::after {
 
 [data-profile-bloom="off"] [style*="radial-gradient"] {
   opacity: 0 !important;
+}
+
+/* Automatic high-contrast black text on bright/light custom profile panels ONLY */
+[data-profile-panel-light="true"] .mono-surface {
+  color: #09090b !important;
+  border-color: rgba(0, 0, 0, 0.14) !important;
+}
+[data-profile-panel-light="true"] .mono-surface .text-white,
+[data-profile-panel-light="true"] .mono-surface .text-zinc-100,
+[data-profile-panel-light="true"] .mono-surface .text-zinc-200 {
+  color: #09090b !important;
+}
+[data-profile-panel-light="true"] .mono-surface .text-zinc-300 {
+  color: #18181b !important;
+}
+[data-profile-panel-light="true"] .mono-surface .text-zinc-400,
+[data-profile-panel-light="true"] .mono-surface .text-zinc-500 {
+  color: #3f3f46 !important;
+}
+[data-profile-panel-light="true"] .mono-surface .bg-black\/35,
+[data-profile-panel-light="true"] .mono-surface .bg-black\/40,
+[data-profile-panel-light="true"] .mono-surface .bg-black\/30 {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+  border-color: rgba(0, 0, 0, 0.12) !important;
+}
+[data-profile-panel-light="true"] .mono-surface .bg-white\/\[0\.03\],
+[data-profile-panel-light="true"] .mono-surface .bg-white\/\[0\.04\],
+[data-profile-panel-light="true"] .mono-surface .bg-white\/\[0\.05\],
+[data-profile-panel-light="true"] .mono-surface .bg-white\/\[0\.06\] {
+  background-color: rgba(0, 0, 0, 0.06) !important;
+  border-color: rgba(0, 0, 0, 0.10) !important;
+}
+
+/* 6 Sidebar Styles Customizations */
+aside[data-sidebar-style="cards"] nav button {
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  margin-bottom: 4px;
+}
+aside[data-sidebar-style="cards"] nav button:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+aside[data-sidebar-style="archive"] nav button {
+  border-radius: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+aside[data-sidebar-style="neon-rail"] nav button[data-active-tab="true"] {
+  box-shadow: inset 3px 0 0 #ffffff, 0 0 18px rgba(255, 255, 255, 0.14);
+}
+aside[data-sidebar-style="floating"] nav button {
+  border-radius: 14px;
 }
 
 @font-face {

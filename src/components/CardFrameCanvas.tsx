@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import type { CardFrameId } from './ProfileFrames';
 import { DELUXE_CARD_FRAME_IDS, renderDeluxeCardFrame } from './CardFrameDeluxe';
+import { usePlayerStore } from '../store/usePlayerStore';
 
 const ANIMATED_CARD_IDS = new Set<string>([
   'angel-wings-white',
@@ -1635,6 +1636,7 @@ function renderCardFrameToCanvas(
  * to pause off-screen animations so the Settings catalog stays 60fps.
  */
 export const CardFrameCanvas: React.FC<{ frameId: CardFrameId }> = ({ frameId }) => {
+  const gameMode = usePlayerStore((s) => s.settings.gameMode);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -1643,7 +1645,7 @@ export const CardFrameCanvas: React.FC<{ frameId: CardFrameId }> = ({ frameId })
     const canvas = canvasRef.current;
     if (!host || !canvas) return;
 
-    const isAnim = ANIMATED_CARD_IDS.has(frameId);
+    const isAnim = !gameMode && ANIMATED_CARD_IDS.has(frameId);
     let rafId = 0;
     let visible = true;
     let startTs = performance.now();
@@ -1727,7 +1729,7 @@ export const CardFrameCanvas: React.FC<{ frameId: CardFrameId }> = ({ frameId })
       ro.disconnect();
       io.disconnect();
     };
-  }, [frameId]);
+  }, [frameId, gameMode]);
 
   return (
     <div ref={hostRef} className="pointer-events-none select-none absolute inset-0 rounded-[inherit] z-20">

@@ -295,6 +295,71 @@ let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
 let roomUnsub: (() => void) | null = null;
 let sharedPlUnsub: (() => void) | null = null;
 let applyingRemoteRoom = false;
+let restoredPendingLoad = false;
+let restoredSeekSec = 0;
+
+const LAST_PLAYBACK_KEY = 'norzify_last_playback_v1';
+
+function saveLastPlaybackState(
+  track: Track | null,
+  queue: Track[],
+  queueIndex: number,
+  currentTime: number,
+  duration: number
+) {
+  if (!track) return;
+  try {
+    const compact = (t: Track): Track => ({
+      id: t.id,
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      duration: t.duration,
+      source: t.source,
+      sourceUrl: t.sourceUrl,
+      localPath: t.localPath,
+      coverUrl: t.coverUrl,
+      isOfflineReady: t.isOfflineReady,
+      isLiked: t.isLiked,
+      replayGainDb: t.replayGainDb,
+      addedAt: t.addedAt,
+      lastPlayedAt: t.lastPlayedAt,
+      playCount: t.playCount
+    });
+    const safeQueue = (queue.length > 0 ? queue : [track]).slice(0, 60).map(compact);
+    const safeIdx = Math.max(0, Math.min(safeQueue.length - 1, queueIndex));
+    localStorage.setItem(
+      LAST_PLAYBACK_KEY,
+      JSON.stringify({
+        track: compact(track),
+        queue: safeQueue,
+        queueIndex: safeIdx,
+        currentTime: Math.max(0, Number(currentTime) || 0),
+        duration: Math.max(0, Number(duration) || track.duration || 0)
+      })
+    );
+  } catch {
+    // ignore quota errors
+  }
+}
+
+function loadLastPlaybackState(): {
+  track: Track;
+  queue: Track[];
+  queueIndex: number;
+  currentTime: number;
+  duration: number;
+} | null {
+  try {
+    const raw = localStorage.getItem(LAST_PLAYBACK_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed?.track?.id || !parsed?.track?.title) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'oled',
@@ -316,6 +381,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   tabStyle: 'pill',
   searchPosition: 'sidebar',
   sidebarPosition: 'left',
+  sidebarStyle: 'classic',
   sidebarOpacity: 0.85,
   animatedBg: true,
   parallaxGrid: true,
@@ -704,7 +770,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         await get().refreshLibrary();
       }
 
-      // Online presence heartbeat (45s) + immediate offline signal on app close
+      // Restore last played track & exact pause position from previous session
+      const savedPb = loadLastPlaybackState();
+      if (savedPb?.track && !get().currentTrack) {
+        restoredPendingLoad = true;
+        restoredSeekSec = Math.max(0, Number(savedPb.currentTime) || 0);
+        set({
+          currentTrack: savedPb.track,
+          queue: Array.isArray(savedPb.queue) && savedPb.queue.length > 0 ? savedPb.queue : [savedPb.track],
+          queueIndex: typeof savedPb.queueIndex === 'number' ? savedPb.queueIndex : 0,
+          currentTime: restoredSeekSec,
+          duration: Math.max(0, Number(savedPb.duration) || savedPb.track.duration || 0),
+          isPlaying: false
+        });
+        if (savedPb.track.coverUrl) {
+          extractCoverPalette(savedPb.track.coverUrl)
+            .then((pal) => {
+              if (get().currentTrack?.id === savedPb.track.id) {
+                set({ coverBloomColor: pal.cssPrimary, coverPalette: pal });
+              }
+            })
+            .catch(() => {});
+        }
+      }
+
+      // Online presence heartbeat (45s) + playback position checkpoint (3s) + immediate save on app close
       if (!(window as any).__norziPresenceBound) {
         (window as any).__norziPresenceBound = true;
         window.setInterval(() => {
@@ -713,7 +803,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             updateCloudPresence(s.currentTrack, s.isPlaying, s.activeRoom?.id).catch(() => {});
           }
         }, 45_000);
+        window.setInterval(() => {
+          const s = get();
+          if (s.currentTrack) {
+            const ct = restoredPendingLoad ? s.currentTime : audioEngine.getCurrentTime() || s.currentTime;
+            saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration);
+          }
+        }, 3_000);
         window.addEventListener('beforeunload', () => {
+          const s = get();
+          if (s.currentTrack) {
+            const ct = restoredPendingLoad ? s.currentTime : audioEngine.getCurrentTime() || s.currentTime;
+            saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration);
+          }
           markCloudOfflineBeacon();
         });
       }
@@ -981,6 +1083,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     playTrack: async (track, contextQueue, useCrossfade = false, fromWave = false) => {
+      restoredPendingLoad = false;
+      restoredSeekSec = 0;
       const { isOnline, crossfadeSec, activeRoom, isRoomHost } = get();
       if (activeRoom && !isRoomHost && !applyingRemoteRoom) {
         get().setToast('Только хост может менять треки в комнате. Выйдите из комнаты, чтобы включить свой трек.');
@@ -1120,8 +1224,29 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         else await get().startWave();
         return;
       }
+
+      // If this track was restored paused from the previous session, load & seek to exact saved timestamp!
+      if (restoredPendingLoad) {
+        const resumeAt = Math.max(0, get().currentTime || restoredSeekSec);
+        restoredPendingLoad = false;
+        restoredSeekSec = 0;
+        await get().playTrack(currentTrack, get().queue.length > 0 ? get().queue : [currentTrack], false, false);
+        if (resumeAt > 0.5) {
+          audioEngine.seek(resumeAt);
+          set({ currentTime: resumeAt });
+        }
+        return;
+      }
+
       const targetPlaying = !get().isPlaying;
       await audioEngine.togglePlay();
+      saveLastPlaybackState(
+        currentTrack,
+        get().queue,
+        get().queueIndex,
+        audioEngine.getCurrentTime() || get().currentTime,
+        get().duration
+      );
       const { user: u, activeRoom: rm, isRoomHost: host, currentTrack: ct } = get();
       if (u && ct) {
         updateCloudPresence(ct, targetPlaying, rm?.id).catch(() => {});
@@ -1189,8 +1314,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         get().setToast('Перемоткой в комнате управляет только хост');
         return;
       }
+      if (restoredPendingLoad) {
+        restoredSeekSec = sec;
+        set({ currentTime: sec });
+        saveLastPlaybackState(get().currentTrack, get().queue, get().queueIndex, sec, get().duration);
+        return;
+      }
       audioEngine.seek(sec);
       set({ currentTime: sec });
+      saveLastPlaybackState(get().currentTrack, get().queue, get().queueIndex, sec, get().duration);
       lastSmtcPosUpdate = 0;
       syncMediaSessionPosition(sec, get().duration);
       const { currentTrack, isPlaying, duration, user: u, activeRoom: rm, isRoomHost: host } = get();

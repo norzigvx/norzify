@@ -129,7 +129,7 @@ export const AnimatedBackground: React.FC = () => {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
-    if (!settings.parallaxGrid || !settings.animatedBg) {
+    if (settings.gameMode || !settings.parallaxGrid || !settings.animatedBg) {
       setOffset({ x: 0, y: 0 });
       return;
     }
@@ -140,7 +140,7 @@ export const AnimatedBackground: React.FC = () => {
     };
     window.addEventListener('mousemove', onMove, { passive: true });
     return () => window.removeEventListener('mousemove', onMove);
-  }, [settings.parallaxGrid, settings.animatedBg]);
+  }, [settings.gameMode, settings.parallaxGrid, settings.animatedBg]);
 
   const isGlowActive = settings.theme === 'glow' && Boolean(currentTrack);
   const isNoBloomTheme =
@@ -178,6 +178,10 @@ export const AnimatedBackground: React.FC = () => {
   const coverBloomBaseOpacity = showCoverBloom
     ? Math.min(0.95, (isPlaying ? 0.54 : 0.4) * coverBloomStrength * (settings.theme === 'oled' ? 1.18 : 1.0))
     : 0;
+
+  if (settings.gameMode) {
+    return <div className="pointer-events-none fixed inset-0 z-0" style={{ background: 'var(--bg-base)' }} />;
+  }
 
   return (
     <div

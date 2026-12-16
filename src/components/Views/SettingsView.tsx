@@ -959,6 +959,45 @@ export const SettingsView: React.FC = () => {
                     />
                   </div>
 
+                  {/* 6 Sidebar Visual Styles */}
+                  <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
+                    <div>
+                      <div className="text-sm font-medium text-white">Стиль боковой панели</div>
+                      <div className="text-xs text-zinc-400">6 дизайнерских стилей сайдбара</div>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: 'classic', label: 'Классика', desc: 'По умолчанию' },
+                          { id: 'floating', label: 'Парящий док', desc: 'Скруглённая капсула' },
+                          { id: 'glass-bloom', label: 'Кристальный блум', desc: 'Свечение обложки' },
+                          { id: 'neon-rail', label: 'Неоновая линия', desc: 'Светящаяся грань' },
+                          { id: 'archive', label: 'Архивный', desc: 'Строгий минимализм' },
+                          { id: 'cards', label: 'Карточный', desc: 'Отдельные плашки' }
+                        ] as const
+                      ).map((st) => {
+                        const active = (settings.sidebarStyle || 'classic') === st.id;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => updateSettings({ sidebarStyle: st.id })}
+                            className={`p-3 rounded-xl border text-left transition-all ${
+                              active
+                                ? 'bg-white text-black border-white shadow-lg'
+                                : 'bg-white/[0.04] text-white border-white/[0.08] hover:bg-white/[0.09]'
+                            }`}
+                          >
+                            <div className="text-xs font-bold leading-tight">{st.label}</div>
+                            <div className={`text-[10px] mt-0.5 ${active ? 'text-zinc-700' : 'text-zinc-400'}`}>
+                              {st.desc}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
                     <div>
                       <div className="text-sm font-medium text-white">Прозрачность боковой панели</div>

@@ -236,12 +236,6 @@ export const TitleBar: React.FC = () => {
         )}
 
         <div className="flex items-center gap-2 app-no-drag shrink-0">
-          {/* Online Pill */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border bg-white/[0.04] text-zinc-300 border-white/[0.10]">
-            {isOnline ? <Wifi className="w-3 h-3 text-white" /> : <WifiOff className="w-3 h-3 text-zinc-500" />}
-            <span>{isOnline ? 'Онлайн' : 'Оффлайн'}</span>
-          </div>
-
           {/* Minimalist Top-Right Notifications Bell */}
           {user && (
             <div className="relative" onClick={(e) => e.stopPropagation()}>

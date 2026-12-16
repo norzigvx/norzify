@@ -426,6 +426,21 @@ export function getProfilePanelStyle(theme?: ProfilePanelTheme | null): React.CS
   };
 }
 
+function hexLuminance(hex: string): number {
+  const clean = (hex || '').replace('#', '').trim();
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return 0;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+}
+
+export function isProfilePanelLight(theme?: ProfilePanelTheme | null): boolean {
+  if (!theme || theme.mode === 'default') return false;
+  if (theme.mode === 'solid') return hexLuminance(theme.c1) > 0.55;
+  return (hexLuminance(theme.c1) + hexLuminance(theme.c2)) * 0.5 > 0.55;
+}
+
 export function encodeProfileFrames(
   avatarFrame: AvatarFrameId,
   cardFrame: CardFrameId,

@@ -8,6 +8,7 @@ export interface NorziBridge {
   getRecentTracks: () => Promise<any[]>;
   getWatchedFolders: () => Promise<string[]>;
   pickAndAddFolder: () => Promise<any[]>;
+  pickAndAddAudioFiles: () => Promise<any[]>;
   removeWatchedFolder: (folderPath: string) => Promise<void>;
   importFiles: (filePaths: string[]) => Promise<any[]>;
   pickImageFile: () => Promise<string | null>;
@@ -49,6 +50,7 @@ export interface NorziBridge {
   sendMiniWidgetCommand: (cmd: 'prev' | 'toggle' | 'next' | 'close') => void;
   onMiniWidgetCommand: (cb: (cmd: 'prev' | 'toggle' | 'next' | 'close') => void) => () => void;
   setAutoCacheOnExit: (enabled: boolean) => void;
+  setGameMode: (enabled: boolean) => void;
   getHomeRecommendations: () => Promise<{ tracks: any[]; albums: any[] }>;
   getCharts: (region: 'global' | 'ru', period: 'month' | 'year', force?: boolean) => Promise<any>;
   getLyrics: (title: string, artist: string, duration: number) => Promise<any>;
@@ -155,6 +157,7 @@ const api: NorziBridge = {
   getRecentTracks: () => ipcRenderer.invoke('library:getRecent'),
   getWatchedFolders: () => ipcRenderer.invoke('library:getFolders'),
   pickAndAddFolder: () => ipcRenderer.invoke('library:pickFolder'),
+  pickAndAddAudioFiles: () => ipcRenderer.invoke('library:pickAudioFiles'),
   removeWatchedFolder: (folderPath) => ipcRenderer.invoke('library:removeFolder', folderPath),
   importFiles: (filePaths) => ipcRenderer.invoke('library:importFiles', filePaths),
   pickImageFile: () => ipcRenderer.invoke('dialog:pickImage'),
@@ -208,6 +211,7 @@ const api: NorziBridge = {
     return () => ipcRenderer.removeListener('miniwidget:cmd', listener);
   },
   setAutoCacheOnExit: (enabled) => ipcRenderer.send('settings:setAutoCacheOnExit', enabled),
+  setGameMode: (enabled) => ipcRenderer.send('settings:setGameMode', enabled),
   getHomeRecommendations: () => ipcRenderer.invoke('home:recommendations'),
   getCharts: (region, period, force = false) => ipcRenderer.invoke('charts:get', region, period, force),
   getLyrics: (title, artist, duration) => ipcRenderer.invoke('lyrics:get', title, artist, duration),

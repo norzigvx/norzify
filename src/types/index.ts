@@ -40,6 +40,7 @@ export type ThemeId =
 export type TabStyle = 'pill' | 'minimal' | 'glass';
 export type SearchPosition = 'sidebar' | 'topbar';
 export type SidebarPosition = 'left' | 'right' | 'top';
+export type SidebarStyle = 'classic' | 'floating' | 'glass-bloom' | 'neon-rail' | 'archive' | 'cards';
 export type FontSizeOption = 'sm' | 'md' | 'lg';
 export type FontFamilyOption =
   | 'montserrat'
@@ -243,6 +244,7 @@ export interface AppSettings {
   tabStyle: TabStyle;
   searchPosition: SearchPosition;
   sidebarPosition: SidebarPosition;
+  sidebarStyle: SidebarStyle;
   sidebarOpacity: number;
   animatedBg: boolean;
   parallaxGrid: boolean;
@@ -302,6 +304,7 @@ export interface NorziAPI {
   getRecentTracks: () => Promise<Track[]>;
   getWatchedFolders: () => Promise<string[]>;
   pickAndAddFolder: () => Promise<Track[]>;
+  pickAndAddAudioFiles: () => Promise<Track[]>;
   removeWatchedFolder: (folderPath: string) => Promise<void>;
   importFiles: (filePaths: string[]) => Promise<Track[]>;
   pickImageFile: () => Promise<string | null>;
@@ -343,6 +346,7 @@ export interface NorziAPI {
   sendMiniWidgetCommand: (cmd: 'prev' | 'toggle' | 'next' | 'close') => void;
   onMiniWidgetCommand: (cb: (cmd: 'prev' | 'toggle' | 'next' | 'close') => void) => () => void;
   setAutoCacheOnExit: (enabled: boolean) => void;
+  setGameMode: (enabled: boolean) => void;
   getHomeRecommendations: () => Promise<HomeRecommendations>;
   getCharts: (
     region: 'global' | 'ru',

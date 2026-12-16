@@ -25,8 +25,19 @@ export const LibraryView: React.FC = () => {
     addFolder,
     removeFolder,
     importDroppedFiles,
+    refreshLibrary,
+    setToast,
     playTrack
   } = usePlayerStore();
+
+  const handlePickAudioFiles = async () => {
+    if (!window.norzi?.pickAndAddAudioFiles) return;
+    const added = await window.norzi.pickAndAddAudioFiles();
+    if (added && added.length > 0) {
+      await refreshLibrary();
+      setToast(`Добавлено треков: ${added.length}`);
+    }
+  };
   const [filter, setFilter] = useState('');
   const [libTab, setLibTab] = useState<'all' | 'offline' | 'local'>('all');
   const [isDragOver, setIsDragOver] = useState(false);
@@ -161,7 +172,7 @@ export const LibraryView: React.FC = () => {
             lift={3}
             glowColor={isDragOver ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'}
             borderGlowColor="rgba(255,255,255,0.45)"
-            onClick={() => addFolder()}
+            onClick={handlePickAudioFiles}
             className={`lg:col-span-5 rounded-[26px] border border-dashed backdrop-blur-2xl p-5 sm:p-6 flex flex-col justify-center cursor-pointer transition-all ${
               isDragOver
                 ? 'border-white bg-white/[0.12] shadow-[0_0_45px_rgba(255,255,255,0.18)]'
@@ -174,10 +185,10 @@ export const LibraryView: React.FC = () => {
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-white">
-                  {isDragOver ? 'Отпустите файлы для импорта' : 'Перетащите треки или папки сюда'}
+                  {isDragOver ? 'Отпустите файлы для импорта' : 'Перетащите или выберите аудиофайлы'}
                 </div>
                 <div className="text-[11px] text-zinc-400 mt-1 leading-relaxed">
-                  MP3, FLAC, WAV, OGG, M4A, OPUS — автоматическое чтение тегов и обложек
+                  MP3, FLAC, WAV, OGG, M4A, OPUS, AAC — кликните для выбора файлов или перетащите папки
                 </div>
               </div>
             </div>

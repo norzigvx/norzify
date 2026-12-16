@@ -176,6 +176,8 @@ export const Sidebar: React.FC = () => {
 
   const width = sidebarCollapsed ? 76 : sidebarWidth;
   const sidebarOpacity = settings.sidebarOpacity ?? 0.85;
+  const sidebarStyle = settings.sidebarStyle || 'classic';
+  const coverBloomColor = usePlayerStore((s) => s.coverBloomColor);
 
   const playlistContextMenu =
     plMenu &&
@@ -409,24 +411,68 @@ export const Sidebar: React.FC = () => {
     );
   }
 
+  const asideStyleClass =
+    sidebarStyle === 'floating'
+      ? 'm-2.5 h-[calc(100%-20px)] rounded-[24px] border border-white/[0.12] shadow-[0_18px_50px_rgba(0,0,0,0.65)]'
+      : sidebarStyle === 'glass-bloom'
+        ? 'h-full border-white/[0.12]'
+        : sidebarStyle === 'neon-rail'
+          ? 'h-full'
+          : sidebarStyle === 'archive'
+            ? 'h-full tracking-wide'
+            : sidebarStyle === 'cards'
+              ? 'h-full'
+              : 'h-full';
+
   return (
     <aside
+      data-sidebar-style={sidebarStyle}
       style={{
         width,
-        ...(isRight
-          ? { borderLeft: '1px solid var(--surface-border)' }
-          : { borderRight: '1px solid var(--surface-border)' })
+        ...(sidebarStyle === 'floating'
+          ? {}
+          : isRight
+            ? { borderLeft: '1px solid var(--surface-border)' }
+            : { borderRight: '1px solid var(--surface-border)' })
       }}
-      className="relative h-full backdrop-blur-2xl flex flex-col shrink-0 transition-[width] duration-300 select-none z-20 overflow-hidden"
+      className={`relative backdrop-blur-2xl flex flex-col shrink-0 transition-[width] duration-300 select-none z-20 overflow-hidden ${asideStyleClass}`}
     >
       {/* Theme-Adaptive Opacity Background Layer (keeps text/icons 100% crisp at any opacity) */}
       <div
         style={{
-          background: 'var(--sidebar-bg)',
+          background:
+            sidebarStyle === 'archive'
+              ? '#050507'
+              : sidebarStyle === 'glass-bloom'
+                ? 'rgba(10, 10, 16, 0.58)'
+                : 'var(--sidebar-bg)',
           opacity: sidebarOpacity
         }}
         className="absolute inset-0 pointer-events-none z-0 transition-opacity duration-300"
       />
+      {/* Glass-Bloom Live Cover Glow inside Sidebar */}
+      {sidebarStyle === 'glass-bloom' && (
+        <div
+          aria-hidden="true"
+          style={{
+            background: `radial-gradient(circle at 20% 15%, ${coverBloomColor || '#8B5CF6'}44 0%, transparent 60%), radial-gradient(circle at 80% 85%, ${coverBloomColor || '#8B5CF6'}33 0%, transparent 60%)`
+          }}
+          className="absolute inset-0 pointer-events-none z-0 transition-[background] duration-700"
+        />
+      )}
+      {/* Neon-Rail Luminous Vertical Edge Accent */}
+      {sidebarStyle === 'neon-rail' && (
+        <div
+          aria-hidden="true"
+          style={{
+            background: `linear-gradient(180deg, transparent 5%, ${coverBloomColor || '#ffffff'} 50%, transparent 95%)`,
+            boxShadow: `0 0 18px ${coverBloomColor || '#ffffff'}`
+          }}
+          className={`absolute top-0 bottom-0 w-[2px] pointer-events-none z-30 opacity-85 ${
+            isRight ? 'left-0' : 'right-0'
+          }`}
+        />
+      )}
       {/* Soft Bloom Glow inside Sidebar */}
       {settings.bloom !== 'off' && (
         <div className="absolute inset-0 pointer-events-none overflow-hidden z-0">

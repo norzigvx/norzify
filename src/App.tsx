@@ -101,44 +101,15 @@ export const App: React.FC = () => {
     importDroppedFiles
   } = usePlayerStore();
 
-  // Sync Mini-Widget state & handle widget playback commands
-  useEffect(() => {
-    window.norzi?.sendMiniWidgetState?.({
-      title: currentTrack?.title || 'Norzify',
-      artist: currentTrack?.artist || 'Выберите трек',
-      coverUrl: currentTrack?.coverUrl || null,
-      isPlaying,
-      bloomColor: coverBloomColor,
-      currentTime,
-      duration
-    });
-  }, [currentTrack?.id, isPlaying, coverBloomColor, Math.floor(currentTime), duration]);
-
-  useEffect(() => {
-    const unsub = window.norzi?.onMiniWidgetCommand?.((cmd: any) => {
-      if (cmd === 'toggle') togglePlay();
-      else if (cmd === 'next') nextTrack();
-      else if (cmd === 'prev') prevTrack();
-      else if (cmd === 'close') window.norzi?.closeMiniWidget?.();
-      else if (cmd === 'sync') {
-        const st = usePlayerStore.getState();
-        window.norzi?.sendMiniWidgetState?.({
-          title: st.currentTrack?.title || 'Norzify',
-          artist: st.currentTrack?.artist || 'Выберите трек',
-          coverUrl: st.currentTrack?.coverUrl || null,
-          isPlaying: st.isPlaying,
-          bloomColor: st.coverBloomColor,
-          currentTime: st.currentTime,
-          duration: st.duration
-        });
-      }
-    });
-    return () => unsub?.();
-  }, []);
+  // Sync Mini-Widget state is handled by the single store-subscribed effect below
 
   useEffect(() => {
     window.norzi?.setAutoCacheOnExit?.(settings.autoCacheOnExit ?? true);
   }, [settings.autoCacheOnExit]);
+
+  useEffect(() => {
+    window.norzi?.setGameMode?.(Boolean(settings.gameMode));
+  }, [settings.gameMode]);
 
   // Play soft, modern spatial chime when a new participant joins the room
   const prevRoomIdsRef = useRef<Set<string>>(new Set());
@@ -580,6 +551,7 @@ export const App: React.FC = () => {
       else if (cmd === 'toggle') s.togglePlay();
       else if (cmd === 'next') s.nextTrack(false);
       else if (cmd === 'prev') s.prevTrack();
+      else if (cmd === 'close') window.norzi?.closeMiniWidget?.();
     });
     return () => {
       unsubStore();
