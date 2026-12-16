@@ -2566,21 +2566,18 @@
 
       const updateScroll3D = () => {
         const vh = window.innerHeight;
-        for (const el of panels) {
-          const r = el.getBoundingClientRect();
+        // Batch-read rects first to prevent layout thrashing
+        const rects = panels.map((el) => el.getBoundingClientRect());
+        for (let i = 0; i < panels.length; i++) {
+          const el = panels[i];
+          const r = rects[i];
+          // Skip offscreen panels for maximum scroll FPS
+          if (r.bottom < -180 || r.top > vh + 180) continue;
           const norm = Math.max(-1.2, Math.min(1.2, (r.top + r.height / 2 - vh * 0.52) / (vh * 0.74)));
           const dist = Math.abs(norm);
           const hs = hoverState.get(el) || { rx: 0, ry: 0 };
           el.style.opacity = Math.max(0.08, Math.min(1, 1.15 - dist * 0.85)).toFixed(3);
           el.style.transform = `translate3d(0, ${(norm * 24).toFixed(1)}px, ${(-dist * 90).toFixed(1)}px) rotateX(${(norm * 15 + hs.rx).toFixed(2)}deg) rotateY(${hs.ry.toFixed(2)}deg) scale(${Math.max(0.88, 1 - dist * 0.08).toFixed(3)})`;
-
-          // Layered 3D Depth Parallax for inner titles, descriptions & media
-          const titleEl = el.querySelector('.panel-title');
-          const descEl = el.querySelector('.panel-desc');
-          const idxEl = el.querySelector('.panel-index');
-          if (idxEl) idxEl.style.transform = `translate3d(${(pointer.sx * 5).toFixed(1)}px, ${(norm * -8).toFixed(1)}px, 14px)`;
-          if (titleEl) titleEl.style.transform = `translate3d(${(pointer.sx * 10).toFixed(1)}px, ${(norm * -14).toFixed(1)}px, 26px)`;
-          if (descEl) descEl.style.transform = `translate3d(${(pointer.sx * 6).toFixed(1)}px, ${(norm * -6).toFixed(1)}px, 16px)`;
         }
         requestAnimationFrame(updateScroll3D);
       };
@@ -2609,39 +2606,6 @@
         }, { threshold: 0.35 });
         metricEls.forEach((m) => io.observe(m));
       }
-
-      // Smooth Momentum Wheel Scroll (desktop)
-      let targetScroll = window.scrollY;
-      let currentSmoothScroll = window.scrollY;
-      let isSmoothTicking = false;
-      const onWheel = (e) => {
-        if (e.ctrlKey || document.querySelector('.modal-backdrop.open')) return;
-        if (Math.abs(e.deltaY) < 1) return;
-        e.preventDefault();
-        const maxS = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-        targetScroll = Math.max(0, Math.min(maxS, targetScroll + e.deltaY * 1.05));
-        if (!isSmoothTicking) {
-          isSmoothTicking = true;
-          const glide = () => {
-            currentSmoothScroll += (targetScroll - currentSmoothScroll) * 0.11;
-            window.scrollTo(0, currentSmoothScroll);
-            if (Math.abs(targetScroll - currentSmoothScroll) > 0.6) {
-              requestAnimationFrame(glide);
-            } else {
-              window.scrollTo(0, targetScroll);
-              isSmoothTicking = false;
-            }
-          };
-          requestAnimationFrame(glide);
-        }
-      };
-      window.addEventListener('wheel', onWheel, { passive: false });
-      window.addEventListener('scroll', () => {
-        if (!isSmoothTicking) {
-          targetScroll = window.scrollY;
-          currentSmoothScroll = window.scrollY;
-        }
-      }, { passive: true });
     })();
 
     // ==================== 6. LIVE GITHUB RELEASES (DOWNLOAD URL, VERSION, TOTAL DOWNLOADS, CHANGELOG) ====================
