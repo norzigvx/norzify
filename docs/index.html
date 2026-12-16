@@ -67,7 +67,6 @@
       --text: #ffffff;
       --muted: #9ca3af;
       --dim: #52525b;
-      --accent-rgb: 255, 255, 255;
     }
 
     * {
@@ -91,59 +90,118 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    ::-webkit-scrollbar {
-      width: 5px;
-    }
-    ::-webkit-scrollbar:horizontal {
-      display: none !important;
-      height: 0 !important;
-    }
-    ::-webkit-scrollbar-track {
-      background: #000000;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: rgba(255, 255, 255, 0.16);
-      border-radius: 9999px;
-    }
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar:horizontal { display: none !important; height: 0 !important; }
+    ::-webkit-scrollbar-track { background: #000000; }
+    ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 9999px; }
 
     .font-druk {
       font-family: 'Druk Wide Bold', 'Montserrat', sans-serif;
       letter-spacing: -0.02em;
     }
 
-    /* ==================== TOP SCROLL PROGRESS LINE ==================== */
+    /* ==================== CINEMATIC PRELOADER ==================== */
+    #preloader {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: #000000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.55s ease;
+    }
+
+    #preloader.done {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .pre-logo {
+      font-family: 'Druk Wide Bold', sans-serif;
+      font-size: 24px;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: #ffffff;
+      text-shadow: 0 0 40px rgba(255, 255, 255, 0.65);
+      animation: pre-pulse 0.65s ease-out forwards;
+    }
+
+    @keyframes pre-pulse {
+      0% { opacity: 0; transform: scale(0.92); filter: blur(10px); }
+      60% { opacity: 1; transform: scale(1.02); filter: blur(0); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    /* ==================== ADAPTIVE RING CURSOR + GRAIN + VIGNETTE ==================== */
     #scroll-progress {
       position: fixed;
       top: 0;
       left: 0;
       height: 2px;
       width: 0%;
-      z-index: 100;
-      background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.28), rgb(var(--accent-rgb)));
-      box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.85);
+      z-index: 120;
+      background: linear-gradient(90deg, rgba(255,255,255,0.25), #ffffff);
+      box-shadow: 0 0 14px rgba(255, 255, 255, 0.85);
       pointer-events: none;
     }
 
-    /* ==================== 3D STARFIELD + 3D WHITE WAVES CANVAS ==================== */
-    #stars-canvas {
+    #ring-cursor {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 24px;
+      height: 24px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(255, 255, 255, 0.45);
+      pointer-events: none;
+      z-index: 9990;
+      transform: translate(-50%, -50%);
+      transition: width 0.2s ease, height 0.2s ease, border-color 0.2s ease, background 0.2s ease, opacity 0.3s ease;
+      opacity: 0;
+      mix-blend-mode: difference;
+    }
+
+    #ring-cursor.hovering {
+      width: 44px;
+      height: 44px;
+      border-color: rgba(255, 255, 255, 0.85);
+      background: rgba(255, 255, 255, 0.08);
+    }
+
+    @media (hover: none), (pointer: coarse) {
+      #ring-cursor { display: none !important; }
+    }
+
+    .film-grain {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      opacity: 0.024;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 160 160' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    .edge-vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 4;
+      background: radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.72) 100%);
+    }
+
+    /* ==================== 3D CANVASES & WHITE BLOOM ==================== */
+    #stars-canvas, #waves-canvas {
       position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
       pointer-events: none;
-      z-index: 0;
     }
+    #stars-canvas { z-index: 0; }
+    #waves-canvas { z-index: 1; }
 
-    #waves-canvas {
-      position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-      z-index: 1;
-    }
-
-    /* ==================== WHITE COSMIC BLOOM + CURSOR AURA ==================== */
     .white-bloom-layer {
       position: fixed;
       inset: 0;
@@ -162,14 +220,13 @@
       border-radius: 9999px;
       background: radial-gradient(
         circle,
-        rgba(var(--accent-rgb), 0.20) 0%,
-        rgba(var(--accent-rgb), 0.085) 32%,
-        rgba(var(--accent-rgb), 0.025) 58%,
+        rgba(255, 255, 255, 0.17) 0%,
+        rgba(255, 255, 255, 0.075) 32%,
+        rgba(255, 255, 255, 0.02) 58%,
         transparent 74%
       );
       filter: blur(44px);
       animation: bloom-breathe 7.5s ease-in-out infinite;
-      transition: background 0.7s ease;
       will-change: transform, opacity;
     }
 
@@ -183,12 +240,11 @@
       border-radius: 9999px;
       background: radial-gradient(
         ellipse at center,
-        rgba(var(--accent-rgb), 0.13) 0%,
-        rgba(var(--accent-rgb), 0.03) 52%,
+        rgba(255, 255, 255, 0.11) 0%,
+        rgba(255, 255, 255, 0.025) 52%,
         transparent 75%
       );
       filter: blur(55px);
-      transition: background 0.7s ease;
     }
 
     #cursor-aura {
@@ -200,7 +256,7 @@
       border-radius: 9999px;
       pointer-events: none;
       z-index: 3;
-      background: radial-gradient(circle, rgba(var(--accent-rgb), 0.085) 0%, transparent 68%);
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.07) 0%, transparent 68%);
       filter: blur(26px);
       transform: translate(-50%, -50%);
       opacity: 0;
@@ -209,167 +265,11 @@
     }
 
     @keyframes bloom-breathe {
-      0%, 100% {
-        opacity: 0.78;
-        scale: 1;
-      }
-      50% {
-        opacity: 1;
-        scale: 1.07;
-      }
+      0%, 100% { opacity: 0.78; scale: 1; }
+      50% { opacity: 1; scale: 1.07; }
     }
 
-    /* ==================== FLOATING PARALLAX TOP TABS ==================== */
-    .top-nav-stage {
-      position: fixed;
-      top: 20px;
-      left: 0;
-      right: 0;
-      z-index: 60;
-      display: flex;
-      justify-content: center;
-      pointer-events: none;
-      perspective: 1000px;
-      padding: 0 16px;
-    }
-
-    .top-nav-pill {
-      pointer-events: auto;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      padding: 6px;
-      border-radius: 9999px;
-      background: rgba(10, 10, 14, 0.58);
-      backdrop-filter: blur(26px);
-      -webkit-backdrop-filter: blur(26px);
-      border: 1px solid rgba(255, 255, 255, 0.11);
-      box-shadow:
-        0 18px 46px rgba(0, 0, 0, 0.65),
-        0 0 36px rgba(255, 255, 255, 0.06),
-        inset 0 1px 0 rgba(255, 255, 255, 0.14);
-      transform-style: preserve-3d;
-      will-change: transform;
-      opacity: 0;
-      animation: nav-enter 0.95s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards;
-    }
-
-    @keyframes nav-enter {
-      from {
-        opacity: 0;
-        transform: translate3d(0, -18px, 0) scale(0.95);
-        filter: blur(8px);
-      }
-      to {
-        opacity: 1;
-        transform: translate3d(0, 0, 0) scale(1);
-        filter: blur(0);
-      }
-    }
-
-    .nav-tab {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      gap: 7px;
-      padding: 9px 18px;
-      border-radius: 9999px;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      color: rgba(255, 255, 255, 0.68);
-      text-decoration: none;
-      transition:
-        color 0.24s ease,
-        background 0.24s ease,
-        transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-        box-shadow 0.28s ease;
-    }
-
-    .nav-tab:hover {
-      color: #ffffff;
-      background: rgba(255, 255, 255, 0.09);
-      transform: translateY(-1px);
-    }
-
-    .nav-tab.primary-tab {
-      background: rgba(255, 255, 255, 0.95);
-      color: #000000;
-      box-shadow: 0 0 22px rgba(255, 255, 255, 0.28);
-    }
-
-    .nav-tab.primary-tab:hover {
-      background: #ffffff;
-      color: #000000;
-      box-shadow: 0 0 32px rgba(255, 255, 255, 0.5);
-    }
-
-    .nav-tab svg {
-      width: 14px;
-      height: 14px;
-    }
-
-    /* ==================== MINIMALIST 100VH HERO ==================== */
-    .hero-screen {
-      position: relative;
-      z-index: 10;
-      min-height: 100vh;
-      width: 100%;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: space-between;
-      padding: clamp(92px, 12vh, 130px) 24px clamp(26px, 4.5vh, 44px);
-      perspective: 1400px;
-    }
-
-    .hero-brand {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 12px;
-      transform-style: preserve-3d;
-      will-change: transform;
-      opacity: 0;
-      animation: hero-fade 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.14s forwards;
-    }
-
-    .hero-brand-name {
-      font-size: clamp(28px, 4vw, 48px);
-      color: #ffffff;
-      letter-spacing: 0.16em;
-      text-transform: uppercase;
-      text-shadow:
-        0 0 48px rgba(255, 255, 255, 0.42),
-        0 12px 40px rgba(0, 0, 0, 0.8);
-      user-select: none;
-      will-change: transform;
-    }
-
-    .hero-brand-tagline {
-      font-size: clamp(13px, 1.65vw, 21px);
-      color: rgba(255, 255, 255, 0.78);
-      letter-spacing: 0.02em;
-      text-align: center;
-      text-shadow: 0 0 32px rgba(255, 255, 255, 0.28);
-      user-select: none;
-      will-change: transform;
-      opacity: 0;
-      animation: hero-fade 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.24s forwards;
-    }
-
-    .hero-middle-stack {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: space-evenly;
-      flex: 1;
-      width: 100%;
-      max-height: 58vh;
-      perspective: 1200px;
-    }
-
-    /* ==================== 3D FLOATING BACKGROUND WORDS (20% OPACITY + CAMERA BLUR + BLOOM) ==================== */
+    /* ==================== 3D FLOATING BACKGROUND WORDS (ETUDE NOIRE ITALIC) ==================== */
     .bg-words-layer {
       position: fixed;
       inset: 0;
@@ -398,32 +298,163 @@
       will-change: transform;
     }
 
-    .hero-center {
+    /* ==================== FLOATING PARALLAX TOP TABS ==================== */
+    .top-nav-stage {
+      position: fixed;
+      top: 18px;
+      left: 0;
+      right: 0;
+      z-index: 60;
+      display: flex;
+      justify-content: center;
+      pointer-events: none;
+      perspective: 1000px;
+      padding: 0 16px;
+    }
+
+    .top-nav-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 5px;
+      border-radius: 9999px;
+      background: rgba(10, 10, 14, 0.62);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      border: 1px solid rgba(255, 255, 255, 0.11);
+      box-shadow:
+        0 18px 46px rgba(0, 0, 0, 0.65),
+        0 0 36px rgba(255, 255, 255, 0.06),
+        inset 0 1px 0 rgba(255, 255, 255, 0.14);
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+
+    .nav-tab {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 15px;
+      border-radius: 9999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      color: rgba(255, 255, 255, 0.68);
+      text-decoration: none;
+      border: none;
+      background: none;
+      font-family: inherit;
+      cursor: pointer;
+      transition: color 0.22s ease, background 0.22s ease, transform 0.2s ease;
+    }
+
+    .nav-tab:hover {
+      color: #ffffff;
+      background: rgba(255, 255, 255, 0.09);
+    }
+
+    .nav-tab.primary-tab {
+      background: rgba(255, 255, 255, 0.96);
+      color: #000000;
+      box-shadow: 0 0 22px rgba(255, 255, 255, 0.28);
+    }
+
+    .nav-tab.primary-tab:hover {
+      background: #ffffff;
+      color: #000000;
+      box-shadow: 0 0 32px rgba(255, 255, 255, 0.5);
+    }
+
+    .nav-tab svg { width: 13px; height: 13px; }
+
+    .nav-sep {
+      width: 1px;
+      height: 16px;
+      background: rgba(255, 255, 255, 0.12);
+      margin: 0 2px;
+    }
+
+    @media (max-width: 640px) {
+      .nav-hide-sm { display: none; }
+    }
+
+    /* ==================== MINIMALIST 100VH SPLIT HERO ==================== */
+    .hero-screen {
+      position: relative;
+      z-index: 10;
+      min-height: 100vh;
+      width: 100%;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: center;
-      position: relative;
-      perspective: 1000px;
-      opacity: 0;
-      animation: hero-fade 1.25s cubic-bezier(0.16, 1, 0.3, 1) 0.32s forwards;
+      justify-content: space-between;
+      padding: clamp(88px, 11vh, 122px) 24px clamp(24px, 4vh, 40px);
+      perspective: 1400px;
     }
 
-    @keyframes hero-fade {
-      from {
-        opacity: 0;
-        filter: blur(14px);
+    .hero-brand {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      transform-style: preserve-3d;
+      will-change: transform;
+    }
+
+    .hero-brand-name {
+      font-size: clamp(28px, 3.8vw, 46px);
+      color: #ffffff;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      text-shadow: 0 0 48px rgba(255, 255, 255, 0.42), 0 12px 40px rgba(0, 0, 0, 0.8);
+      user-select: none;
+      will-change: transform;
+    }
+
+    .hero-brand-tagline {
+      font-size: clamp(13px, 1.55vw, 20px);
+      color: rgba(255, 255, 255, 0.78);
+      letter-spacing: 0.02em;
+      text-align: center;
+      text-shadow: 0 0 30px rgba(255, 255, 255, 0.28);
+      user-select: none;
+      will-change: transform;
+    }
+
+    .hero-split {
+      display: grid;
+      grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.12fr);
+      align-items: center;
+      gap: clamp(32px, 5vw, 70px);
+      width: 100%;
+      max-width: 1120px;
+      margin: auto 0;
+      perspective: 1400px;
+    }
+
+    @media (max-width: 900px) {
+      .hero-split {
+        grid-template-columns: 1fr;
+        text-align: center;
+        gap: 38px;
       }
-      to {
-        opacity: 1;
-        filter: blur(0);
-      }
+      .hero-left { align-items: center !important; }
+      .hero-meta-row { justify-content: center !important; }
+    }
+
+    .hero-left {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 20px;
     }
 
     /* Animated halo rings behind the big white Download button */
     .btn-orbit-wrap {
       position: relative;
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
     }
@@ -432,111 +463,148 @@
       position: absolute;
       inset: -38px -56px;
       border-radius: 9999px;
-      background: radial-gradient(
-        ellipse at center,
-        rgba(var(--accent-rgb), 0.40) 0%,
-        rgba(var(--accent-rgb), 0.12) 45%,
-        transparent 72%
-      );
+      background: radial-gradient(ellipse at center, rgba(255, 255, 255, 0.36) 0%, rgba(255, 255, 255, 0.11) 45%, transparent 72%);
       filter: blur(28px);
       pointer-events: none;
       animation: halo-pulse 4.4s ease-in-out infinite;
-      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease, background 0.6s ease;
     }
 
     .btn-ring {
       position: absolute;
       inset: -14px;
       border-radius: 9999px;
-      border: 1px solid rgba(var(--accent-rgb), 0.24);
+      border: 1px solid rgba(255, 255, 255, 0.20);
       pointer-events: none;
       animation: ring-breathe 4.4s ease-in-out infinite;
-      transition: border-color 0.6s ease;
     }
 
     .btn-ring-2 {
       position: absolute;
       inset: -30px;
       border-radius: 9999px;
-      border: 1px dashed rgba(var(--accent-rgb), 0.14);
+      border: 1px dashed rgba(255, 255, 255, 0.12);
       pointer-events: none;
-      animation: ring-spin 24s linear infinite;
-      transition: border-color 0.6s ease;
+      animation: ring-spin 26s linear infinite;
     }
 
     @keyframes ring-spin {
-      from { transform: rotate(0deg) scale(1); }
-      to { transform: rotate(360deg) scale(1); }
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
     }
 
-    /* Remove theme dock; add sleek Split Hero (Left: Download, Right: Interactive 3D Showcase) */
-    .hero-split {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    @keyframes halo-pulse {
+      0%, 100% { opacity: 0.72; transform: scale(0.97); }
+      50% { opacity: 1; transform: scale(1.06); }
+    }
+
+    @keyframes ring-breathe {
+      0%, 100% { opacity: 0.42; transform: scale(0.985); }
+      50% { opacity: 0.92; transform: scale(1.035); }
+    }
+
+    .download-hero-btn {
+      position: relative;
+      z-index: 2;
+      display: inline-flex;
       align-items: center;
-      gap: clamp(32px, 5vw, 72px);
-      width: 100%;
-      max-width: 1080px;
-      margin: auto 0;
-      perspective: 1400px;
+      justify-content: center;
+      gap: 14px;
+      min-width: clamp(235px, 28vw, 315px);
+      height: clamp(66px, 9vh, 80px);
+      padding: 0 44px;
+      border-radius: 9999px;
+      background: #ffffff;
+      color: #000000;
+      text-decoration: none;
+      font-family: 'Druk Wide Bold', 'Montserrat', sans-serif;
+      font-size: clamp(16px, 1.9vw, 20px);
+      letter-spacing: 0.04em;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow:
+        0 0 42px rgba(255, 255, 255, 0.40),
+        0 0 115px rgba(255, 255, 255, 0.17),
+        0 24px 60px rgba(0, 0, 0, 0.85);
+      transform-style: preserve-3d;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease;
+      will-change: transform;
     }
 
-    @media (max-width: 880px) {
-      .hero-split {
-        grid-template-columns: 1fr;
-        text-align: center;
-        gap: 40px;
-      }
-      .hero-left {
-        align-items: center !important;
-      }
-      .hero-pills {
-        justify-content: center !important;
-      }
+    .download-hero-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(112deg, transparent 22%, rgba(0,0,0,0.06) 46%, rgba(255,255,255,0.92) 50%, rgba(0,0,0,0.04) 54%, transparent 78%);
+      transform: translateX(-125%);
+      animation: btn-sheen 4.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      pointer-events: none;
     }
 
-    .hero-left {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 22px;
-      opacity: 0;
-      animation: hero-fade 1.2s cubic-bezier(0.16, 1, 0.3, 1) 0.28s forwards;
+    @keyframes btn-sheen {
+      0%, 55% { transform: translateX(-125%); }
+      100% { transform: translateX(130%); }
     }
+
+    .download-hero-btn:hover {
+      box-shadow: 0 0 64px rgba(255,255,255,0.65), 0 0 155px rgba(255,255,255,0.30), 0 28px 70px rgba(0,0,0,0.9);
+    }
+
+    .download-hero-btn svg {
+      width: 22px;
+      height: 22px;
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .download-hero-btn:hover svg { transform: translateY(3px); }
 
     .os-compat {
       display: inline-flex;
+      flex-wrap: wrap;
       align-items: center;
       gap: 9px;
       font-size: 12px;
       font-weight: 500;
-      color: rgba(255, 255, 255, 0.56);
-      letter-spacing: 0.02em;
+      color: rgba(255, 255, 255, 0.60);
       user-select: none;
     }
 
-    .os-compat svg {
-      width: 15px;
-      height: 15px;
-      color: rgba(255, 255, 255, 0.85);
+    .os-compat svg { width: 15px; height: 15px; color: rgba(255, 255, 255, 0.88); }
+    .os-compat-sep { width: 3px; height: 3px; border-radius: 9999px; background: rgba(255, 255, 255, 0.25); }
+
+    .hero-meta-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.48);
     }
 
-    .os-compat-sep {
-      width: 3px;
-      height: 3px;
+    .status-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 11px;
       border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.25);
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.09);
     }
 
-    /* Right Side: 3D Floating Real App Window Stack (Linear / Arc style) */
+    .green-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: #34d399;
+      box-shadow: 0 0 10px #34d399;
+    }
+
+    /* Right Side: 3D Floating Real App Window Stack */
     .hero-right {
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 16px;
       perspective: 1400px;
-      opacity: 0;
-      animation: hero-fade 1.3s cubic-bezier(0.16, 1, 0.3, 1) 0.38s forwards;
     }
 
     .window-stack-stage {
@@ -567,53 +635,29 @@
       overflow: hidden;
       border: 1px solid rgba(255, 255, 255, 0.16);
       background: #060609;
-      box-shadow:
-        0 34px 90px rgba(0, 0, 0, 0.88),
-        0 0 44px rgba(255, 255, 255, 0.06);
-      transition:
-        transform 0.65s cubic-bezier(0.22, 1, 0.36, 1),
-        opacity 0.55s ease,
-        filter 0.55s ease;
+      box-shadow: 0 34px 90px rgba(0, 0, 0, 0.88), 0 0 44px rgba(255, 255, 255, 0.06);
+      transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease, filter 0.55s ease;
       will-change: transform, opacity;
     }
 
-    .app-win-card img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      display: block;
-    }
-
-    .app-win-card[data-pos="0"] {
-      z-index: 4;
-      opacity: 1;
-      transform: translate3d(0, 0, 28px) scale(1);
-    }
-
-    .app-win-card[data-pos="1"] {
-      z-index: 3;
-      opacity: 0.62;
-      filter: brightness(0.68);
-      transform: translate3d(18px, -18px, -36px) scale(0.95);
-    }
-
-    .app-win-card[data-pos="2"] {
-      z-index: 2;
-      opacity: 0.32;
-      filter: brightness(0.45);
-      transform: translate3d(34px, -34px, -96px) scale(0.90);
-    }
-
-    .app-win-card[data-pos="hidden"] {
-      z-index: 1;
-      opacity: 0;
+    .app-win-card::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(125deg, rgba(255,255,255,0.09) 0%, transparent 38%);
       pointer-events: none;
-      transform: translate3d(-24px, 16px, -120px) scale(0.88);
     }
+
+    .app-win-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .app-win-card[data-pos="0"] { z-index: 4; opacity: 1; transform: translate3d(0, 0, 28px) scale(1); }
+    .app-win-card[data-pos="1"] { z-index: 3; opacity: 0.62; filter: brightness(0.68); transform: translate3d(18px, -18px, -36px) scale(0.95); }
+    .app-win-card[data-pos="2"] { z-index: 2; opacity: 0.32; filter: brightness(0.45); transform: translate3d(34px, -34px, -96px) scale(0.90); }
+    .app-win-card[data-pos="hidden"] { z-index: 1; opacity: 0; pointer-events: none; transform: translate3d(-24px, 16px, -120px) scale(0.88); }
 
     .stack-switcher {
       display: inline-flex;
-      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
       gap: 4px;
       padding: 4px;
       border-radius: 9999px;
@@ -635,154 +679,27 @@
       transition: all 0.22s ease;
     }
 
-    .stack-tab:hover {
-      color: #ffffff;
-    }
-
-    .stack-tab.active {
-      background: #ffffff;
-      color: #000000;
-    }
-
-    @keyframes halo-pulse {
-      0%, 100% {
-        opacity: 0.72;
-        transform: scale(0.97);
-      }
-      50% {
-        opacity: 1;
-        transform: scale(1.06);
-      }
-    }
-
-    @keyframes ring-breathe {
-      0%, 100% {
-        opacity: 0.42;
-        transform: scale(0.985);
-      }
-      50% {
-        opacity: 0.92;
-        transform: scale(1.035);
-      }
-    }
-
-    /* THE ONE BIG WHITE ANIMATED DOWNLOAD BUTTON */
-    .download-hero-btn {
-      position: relative;
-      z-index: 2;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-      min-width: clamp(235px, 32vw, 325px);
-      height: clamp(68px, 9.5vh, 84px);
-      padding: 0 46px;
-      border-radius: 9999px;
-      background: #ffffff;
-      color: #000000;
-      text-decoration: none;
-      font-family: 'Druk Wide Bold', 'Montserrat', sans-serif;
-      font-size: clamp(16px, 2vw, 21px);
-      letter-spacing: 0.04em;
-      overflow: hidden;
-      cursor: pointer;
-      box-shadow:
-        0 0 42px rgba(255, 255, 255, 0.40),
-        0 0 115px rgba(255, 255, 255, 0.17),
-        0 24px 60px rgba(0, 0, 0, 0.85);
-      transform-style: preserve-3d;
-      transition:
-        transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
-        box-shadow 0.35s ease,
-        background 0.25s ease;
-      will-change: transform;
-    }
-
-    .download-hero-btn::before {
-      content: '';
-      position: absolute;
-      inset: 0;
-      background: linear-gradient(
-        112deg,
-        transparent 22%,
-        rgba(0, 0, 0, 0.06) 46%,
-        rgba(255, 255, 255, 0.92) 50%,
-        rgba(0, 0, 0, 0.04) 54%,
-        transparent 78%
-      );
-      transform: translateX(-125%);
-      animation: btn-sheen 4.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-      pointer-events: none;
-    }
-
-    @keyframes btn-sheen {
-      0%, 55% {
-        transform: translateX(-125%);
-      }
-      100% {
-        transform: translateX(130%);
-      }
-    }
-
-    .download-hero-btn:hover {
-      box-shadow:
-        0 0 64px rgba(255, 255, 255, 0.65),
-        0 0 155px rgba(255, 255, 255, 0.30),
-        0 28px 70px rgba(0, 0, 0, 0.9);
-    }
-
-    .btn-orbit-wrap:hover .btn-halo {
-      transform: scale(1.2);
-      opacity: 1;
-    }
-
-    .download-hero-btn svg {
-      width: 22px;
-      height: 22px;
-      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .download-hero-btn:hover svg {
-      transform: translateY(3px);
-    }
-
-    .hero-version {
-      margin-top: 22px;
-      font-size: 11px;
-      font-weight: 500;
-      letter-spacing: 0.2em;
-      text-transform: uppercase;
-      color: rgba(255, 255, 255, 0.40);
-      user-select: none;
-    }
+    .stack-tab:hover { color: #ffffff; }
+    .stack-tab.active { background: #ffffff; color: #000000; }
 
     .scroll-cue {
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 10px;
-      opacity: 0;
-      animation: hero-fade 1s ease 0.9s forwards;
       cursor: pointer;
       text-decoration: none;
     }
 
     .scroll-line {
       width: 1px;
-      height: 36px;
-      background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.58) 100%);
+      height: 34px;
+      background: linear-gradient(180deg, rgba(255,255,255,0) 0%, rgba(255,255,255,0.58) 100%);
       animation: scroll-pulse 2.2s ease-in-out infinite;
     }
 
     @keyframes scroll-pulse {
-      0%, 100% {
-        transform: translateY(0) scaleY(0.75);
-        opacity: 0.35;
-      }
-      50% {
-        transform: translateY(7px) scaleY(1);
-        opacity: 0.95;
-      }
+      0%, 100% { transform: translateY(0) scaleY(0.75); opacity: 0.35; }
+      50% { transform: translateY(7px) scaleY(1); opacity: 0.95; }
     }
 
     /* ==================== 3D SCROLL SECTIONS ==================== */
@@ -791,13 +708,13 @@
       z-index: 10;
       max-width: 1120px;
       margin: 0 auto;
-      padding: 60px 24px 120px;
+      padding: 50px 24px 100px;
       perspective: 1400px;
     }
 
     .scroll-3d-wrap {
       perspective: 1300px;
-      margin-bottom: 28px;
+      margin-bottom: 26px;
     }
 
     .scroll-3d-panel {
@@ -807,14 +724,11 @@
       border: 1px solid var(--border);
       backdrop-filter: blur(26px);
       -webkit-backdrop-filter: blur(26px);
-      padding: clamp(26px, 4vw, 44px);
+      padding: clamp(24px, 3.8vw, 42px);
       overflow: hidden;
       transform-style: preserve-3d;
       will-change: transform, opacity;
-      box-shadow:
-        0 28px 80px rgba(0, 0, 0, 0.72),
-        inset 0 1px 0 rgba(255, 255, 255, 0.11);
-      transition: border-color 0.3s ease;
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.11);
     }
 
     .scroll-3d-panel::before {
@@ -823,14 +737,8 @@
       inset: 0;
       border-radius: inherit;
       padding: 1px;
-      background: radial-gradient(
-        420px circle at var(--mx, 50%) var(--my, 50%),
-        rgba(255, 255, 255, 0.58),
-        transparent 62%
-      );
-      -webkit-mask:
-        linear-gradient(#fff 0 0) content-box,
-        linear-gradient(#fff 0 0);
+      background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.58), transparent 62%);
+      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
       -webkit-mask-composite: xor;
       mask-composite: exclude;
       opacity: var(--hover, 0);
@@ -842,100 +750,10 @@
       content: '';
       position: absolute;
       inset: 0;
-      background: radial-gradient(
-        480px circle at var(--mx, 50%) var(--my, 50%),
-        rgba(255, 255, 255, 0.08),
-        transparent 65%
-      );
+      background: radial-gradient(480px circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, 0.08), transparent 65%);
       opacity: var(--hover, 0);
       transition: opacity 0.32s ease;
       pointer-events: none;
-    }
-
-    /* Minimalist 4-Metric Strip */
-    .metrics-grid {
-      display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 16px;
-    }
-
-    @media (max-width: 780px) {
-      .metrics-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-      }
-    }
-
-    .metric-box {
-      padding: 20px 18px;
-      border-radius: 22px;
-      background: rgba(255, 255, 255, 0.03);
-      border: 1px solid rgba(255, 255, 255, 0.07);
-      text-align: center;
-    }
-
-    .metric-val {
-      font-size: clamp(22px, 2.6vw, 32px);
-      color: #ffffff;
-      text-shadow: 0 0 28px rgba(255, 255, 255, 0.25);
-    }
-
-    .metric-label {
-      margin-top: 6px;
-      font-size: 11px;
-      color: var(--muted);
-      letter-spacing: 0.04em;
-    }
-
-    .panel-grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 24px;
-    }
-
-    @media (max-width: 820px) {
-      .panel-grid-2 {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    .panel-index {
-      font-size: 10px;
-      font-weight: 700;
-      letter-spacing: 0.28em;
-      text-transform: uppercase;
-      color: rgba(255, 255, 255, 0.35);
-      margin-bottom: 14px;
-    }
-
-    .panel-title {
-      font-size: clamp(20px, 2.5vw, 30px);
-      line-height: 1.18;
-      color: #ffffff;
-      margin-bottom: 12px;
-    }
-
-    .panel-desc {
-      font-size: 14px;
-      line-height: 1.68;
-      color: var(--muted);
-      max-width: 58ch;
-    }
-
-    .panel-tags {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-top: 22px;
-    }
-
-    .panel-tag {
-      padding: 6px 12px;
-      border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.05);
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      font-size: 11px;
-      font-weight: 600;
-      color: rgba(255, 255, 255, 0.82);
     }
 
     .panel-bloom-accent {
@@ -950,23 +768,238 @@
       pointer-events: none;
     }
 
-    /* ==================== 3D SCREENSHOT SHOWCASE ==================== */
-    .showcase-heading {
-      text-align: center;
-      margin: 76px 0 38px;
+    .panel-index {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.35);
+      margin-bottom: 12px;
     }
 
-    .showcase-heading h2 {
-      font-size: clamp(22px, 3vw, 34px);
+    .panel-title {
+      font-size: clamp(20px, 2.4vw, 29px);
+      line-height: 1.18;
       color: #ffffff;
-      text-shadow: 0 0 36px rgba(255, 255, 255, 0.25);
+      margin-bottom: 10px;
     }
 
-    .showcase-heading p {
-      margin-top: 10px;
-      font-size: 13px;
+    .panel-desc {
+      font-size: 14px;
+      line-height: 1.66;
+      color: var(--muted);
+      max-width: 60ch;
+    }
+
+    .panel-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 20px;
+    }
+
+    .panel-tag {
+      padding: 6px 12px;
+      border-radius: 9999px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      font-size: 11px;
+      font-weight: 600;
+      color: rgba(255, 255, 255, 0.82);
+    }
+
+    .panel-grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    @media (max-width: 820px) {
+      .panel-grid-2 { grid-template-columns: 1fr; }
+    }
+
+    /* Metrics Strip */
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 780px) {
+      .metrics-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .metric-box {
+      padding: 18px 14px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.07);
+      text-align: center;
+    }
+    .metric-val {
+      font-size: clamp(22px, 2.5vw, 32px);
+      color: #ffffff;
+      text-shadow: 0 0 28px rgba(255, 255, 255, 0.25);
+    }
+    .metric-label {
+      margin-top: 6px;
+      font-size: 11px;
       color: var(--muted);
     }
+
+    /* Interactive Demo Lab Grid */
+    .audio-demo-bar {
+      margin-top: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 18px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+    }
+
+    .audio-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 9999px;
+      border: none;
+      background: #ffffff;
+      color: #000000;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 0 22px rgba(255, 255, 255, 0.35);
+      transition: transform 0.2s ease;
+      flex-shrink: 0;
+    }
+    .audio-btn:hover { transform: scale(1.08); }
+
+    /* Before/After OLED Slider */
+    .compare-wrap {
+      position: relative;
+      border-radius: 18px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      margin-top: 18px;
+      user-select: none;
+      cursor: ew-resize;
+    }
+
+    .compare-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .compare-before {
+      filter: grayscale(0.75) brightness(0.78) contrast(0.85);
+    }
+
+    .compare-after-clip {
+      position: absolute;
+      inset: 0;
+      clip-path: inset(0 0 0 50%);
+    }
+
+    .compare-divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 2px;
+      background: #ffffff;
+      box-shadow: 0 0 14px #ffffff;
+      pointer-events: none;
+    }
+
+    .compare-knob {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 34px;
+      height: 34px;
+      border-radius: 9999px;
+      background: #ffffff;
+      color: #000000;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 12px;
+      font-weight: 800;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65);
+    }
+
+    /* Interactive Mini 3D Taste Map */
+    #mini-tastemap-canvas {
+      width: 100%;
+      height: 240px;
+      display: block;
+      border-radius: 18px;
+      background: radial-gradient(circle at center, rgba(255, 255, 255, 0.04) 0%, rgba(0, 0, 0, 0.45) 75%);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      margin-top: 16px;
+      cursor: grab;
+    }
+    #mini-tastemap-canvas:active { cursor: grabbing; }
+
+    /* Comparison Table */
+    .vs-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 18px;
+      font-size: 13px;
+    }
+    .vs-table th, .vs-table td {
+      padding: 12px 14px;
+      text-align: left;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .vs-table th {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: rgba(255, 255, 255, 0.45);
+    }
+    .vs-yes { color: #ffffff; font-weight: 700; }
+    .vs-no { color: rgba(255, 255, 255, 0.32); }
+
+    /* Import Steps */
+    .import-flow {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-top: 20px;
+    }
+    @media (max-width: 700px) {
+      .import-flow { grid-template-columns: 1fr; }
+    }
+    .import-step {
+      padding: 18px;
+      border-radius: 20px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+    .import-step-num {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.2em;
+      color: rgba(255, 255, 255, 0.4);
+      margin-bottom: 6px;
+    }
+
+    /* Screenshots Showcase */
+    .showcase-heading {
+      text-align: center;
+      margin: 70px 0 34px;
+    }
+    .showcase-heading h2 { font-size: clamp(22px, 3vw, 34px); color: #ffffff; }
+    .showcase-heading p { margin-top: 8px; font-size: 13px; color: var(--muted); }
 
     .shot-panel {
       display: grid;
@@ -974,23 +1007,11 @@
       gap: clamp(22px, 3.2vw, 40px);
       align-items: center;
     }
-
-    .shot-panel.reverse {
-      grid-template-columns: 0.85fr 1.35fr;
-    }
-
-    .shot-panel.reverse .shot-frame-wrap {
-      order: 2;
-    }
-
+    .shot-panel.reverse { grid-template-columns: 0.85fr 1.35fr; }
+    .shot-panel.reverse .shot-frame-wrap { order: 2; }
     @media (max-width: 880px) {
-      .shot-panel,
-      .shot-panel.reverse {
-        grid-template-columns: 1fr;
-      }
-      .shot-panel.reverse .shot-frame-wrap {
-        order: 0;
-      }
+      .shot-panel, .shot-panel.reverse { grid-template-columns: 1fr; }
+      .shot-panel.reverse .shot-frame-wrap { order: 0; }
     }
 
     .shot-frame-wrap {
@@ -999,51 +1020,33 @@
       overflow: hidden;
       border: 1px solid rgba(255, 255, 255, 0.14);
       background: #050508;
-      box-shadow:
-        0 24px 64px rgba(0, 0, 0, 0.78),
-        0 0 42px rgba(255, 255, 255, 0.08);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78), 0 0 42px rgba(255, 255, 255, 0.08);
       cursor: zoom-in;
       transform: translateZ(18px);
     }
+    .shot-frame-wrap img { display: block; width: 100%; height: auto; transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1); }
+    .shot-frame-wrap:hover img { transform: scale(1.03); }
+    .shot-meta { display: flex; flex-direction: column; gap: 12px; transform: translateZ(12px); }
 
-    .shot-frame-wrap img {
-      display: block;
-      width: 100%;
-      height: auto;
-      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    /* Changelog Box */
+    .changelog-notes {
+      margin-top: 14px;
+      font-size: 13.5px;
+      line-height: 1.75;
+      color: rgba(255, 255, 255, 0.78);
+      white-space: pre-line;
     }
 
-    .shot-frame-wrap:hover img {
-      transform: scale(1.03);
-    }
-
-    .shot-meta {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-      transform: translateZ(12px);
-    }
-
-    /* ==================== FAQ ACCORDION ==================== */
-    .faq-list {
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
+    /* FAQ */
+    .faq-list { display: flex; flex-direction: column; gap: 10px; }
     .faq-item {
-      border-radius: 20px;
+      border-radius: 18px;
       background: rgba(255, 255, 255, 0.03);
       border: 1px solid rgba(255, 255, 255, 0.08);
       overflow: hidden;
       transition: border-color 0.25s ease, background 0.25s ease;
     }
-
-    .faq-item.open {
-      background: rgba(255, 255, 255, 0.055);
-      border-color: rgba(255, 255, 255, 0.18);
-    }
-
+    .faq-item.open { background: rgba(255, 255, 255, 0.055); border-color: rgba(255, 255, 255, 0.18); }
     .faq-q {
       width: 100%;
       background: none;
@@ -1053,14 +1056,13 @@
       font-size: 14px;
       font-weight: 600;
       text-align: left;
-      padding: 18px 22px;
+      padding: 16px 20px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
       cursor: pointer;
     }
-
     .faq-plus {
       width: 24px;
       height: 24px;
@@ -1070,88 +1072,26 @@
       align-items: center;
       justify-content: center;
       font-size: 15px;
-      font-weight: 400;
       color: rgba(255, 255, 255, 0.78);
-      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), background 0.25s ease;
+      transition: transform 0.3s ease, background 0.25s ease;
       flex-shrink: 0;
     }
+    .faq-item.open .faq-plus { transform: rotate(45deg); background: #ffffff; color: #000000; }
+    .faq-a-wrap { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 0.3s ease; }
+    .faq-item.open .faq-a-wrap { grid-template-rows: 1fr; }
+    .faq-a { overflow: hidden; padding: 0 20px; font-size: 13px; line-height: 1.65; color: var(--muted); }
+    .faq-item.open .faq-a { padding-bottom: 16px; }
 
-    .faq-item.open .faq-plus {
-      transform: rotate(45deg);
-      background: #ffffff;
-      color: #000000;
-    }
-
-    .faq-a-wrap {
-      display: grid;
-      grid-template-rows: 0fr;
-      transition: grid-template-rows 0.32s cubic-bezier(0.22, 1, 0.36, 1);
-    }
-
-    .faq-item.open .faq-a-wrap {
-      grid-template-rows: 1fr;
-    }
-
-    .faq-a {
-      overflow: hidden;
-      padding: 0 22px;
-      font-size: 13.5px;
-      line-height: 1.65;
-      color: var(--muted);
-    }
-
-    .faq-item.open .faq-a {
-      padding-bottom: 18px;
-    }
-
-    /* Lightbox */
-    .lightbox {
-      position: fixed;
-      inset: 0;
-      z-index: 999;
-      background: rgba(0, 0, 0, 0.88);
-      backdrop-filter: blur(22px);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      padding: 24px;
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.25s ease;
-    }
-
-    .lightbox.open {
-      opacity: 1;
-      pointer-events: auto;
-    }
-
-    .lightbox img {
-      max-width: min(1240px, 94vw);
-      max-height: 88vh;
-      border-radius: 20px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      box-shadow: 0 36px 100px rgba(0, 0, 0, 0.9), 0 0 60px rgba(255, 255, 255, 0.12);
-    }
-
-    /* Footer CTA + Dark GitHub Button (#191c1f with inner bloom & same 3D animation) */
+    /* Footer CTA + #191c1f GitHub button */
     .footer-cta {
-      margin-top: 84px;
+      margin-top: 76px;
       text-align: center;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 24px;
     }
-
-    .footer-actions {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: center;
-      gap: 16px;
-      perspective: 1000px;
-    }
-
+    .footer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 16px; perspective: 1000px; }
     .github-cta-btn {
       position: relative;
       z-index: 2;
@@ -1172,86 +1112,101 @@
       letter-spacing: 0.04em;
       overflow: hidden;
       cursor: pointer;
-      box-shadow:
-        inset 0 0 32px rgba(255, 255, 255, 0.14),
-        0 0 38px rgba(25, 28, 31, 0.85),
-        0 20px 55px rgba(0, 0, 0, 0.82);
+      box-shadow: inset 0 0 32px rgba(255,255,255,0.14), 0 0 38px rgba(25,28,31,0.85), 0 20px 55px rgba(0,0,0,0.82);
       transform-style: preserve-3d;
-      transition:
-        transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
-        box-shadow 0.35s ease,
-        border-color 0.25s ease;
-      will-change: transform;
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease, border-color 0.25s ease;
     }
-
-    .github-cta-btn::after {
-      content: '';
-      position: absolute;
-      inset: 0;
-      background: radial-gradient(
-        ellipse 80% 90% at 50% 50%,
-        rgba(255, 255, 255, 0.18) 0%,
-        rgba(148, 163, 255, 0.08) 45%,
-        transparent 75%
-      );
-      pointer-events: none;
-    }
-
     .github-cta-btn::before {
       content: '';
       position: absolute;
       inset: 0;
-      background: linear-gradient(
-        112deg,
-        transparent 22%,
-        rgba(255, 255, 255, 0.08) 46%,
-        rgba(255, 255, 255, 0.28) 50%,
-        rgba(255, 255, 255, 0.06) 54%,
-        transparent 78%
-      );
+      background: linear-gradient(112deg, transparent 22%, rgba(255,255,255,0.08) 46%, rgba(255,255,255,0.28) 50%, rgba(255,255,255,0.06) 54%, transparent 78%);
       transform: translateX(-125%);
       animation: btn-sheen 4.8s cubic-bezier(0.22, 1, 0.36, 1) 1.2s infinite;
       pointer-events: none;
     }
-
     .github-cta-btn:hover {
-      border-color: rgba(255, 255, 255, 0.34);
-      box-shadow:
-        inset 0 0 42px rgba(255, 255, 255, 0.24),
-        0 0 54px rgba(255, 255, 255, 0.16),
-        0 24px 66px rgba(0, 0, 0, 0.9);
+      border-color: rgba(255,255,255,0.34);
+      box-shadow: inset 0 0 42px rgba(255,255,255,0.24), 0 0 54px rgba(255,255,255,0.16), 0 24px 66px rgba(0,0,0,0.9);
     }
-
-    .github-cta-btn svg,
-    .github-cta-btn span {
-      position: relative;
-      z-index: 1;
-    }
-
-    .github-cta-btn svg {
-      width: 20px;
-      height: 20px;
-    }
+    .github-cta-btn svg, .github-cta-btn span { position: relative; z-index: 1; }
+    .github-cta-btn svg { width: 20px; height: 20px; }
 
     .footer-links {
       display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
       align-items: center;
-      gap: 22px;
+      gap: 18px;
       font-size: 12px;
       color: rgba(255, 255, 255, 0.42);
     }
-
-    .footer-links a {
+    .footer-links a, .footer-links button {
       color: rgba(255, 255, 255, 0.56);
       text-decoration: none;
+      background: none;
+      border: none;
+      font-family: inherit;
+      font-size: 12px;
+      cursor: pointer;
       transition: color 0.2s ease;
     }
+    .footer-links a:hover, .footer-links button:hover { color: #ffffff; }
 
-    .footer-links a:hover {
-      color: #ffffff;
+    /* Modals (Lightbox + Post-Download Guide) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      background: rgba(0, 0, 0, 0.86);
+      backdrop-filter: blur(22px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+    .modal-backdrop.open { opacity: 1; pointer-events: auto; }
+    .modal-backdrop img {
+      max-width: min(1240px, 94vw);
+      max-height: 88vh;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 36px 100px rgba(0, 0, 0, 0.9);
+    }
+    .dl-modal-card {
+      max-width: 480px;
+      width: 100%;
+      border-radius: 28px;
+      background: rgba(14, 14, 18, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      padding: 28px;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.9), 0 0 50px rgba(255, 255, 255, 0.08);
+      space-y: 14px;
     }
 
-    /* Back-to-top floating pill */
+    /* Toast + Back-to-top */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(18px);
+      z-index: 200;
+      padding: 10px 20px;
+      border-radius: 9999px;
+      background: rgba(18, 18, 24, 0.92);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #ffffff;
+      font-size: 12px;
+      font-weight: 600;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
     #back-to-top {
       position: fixed;
       right: 24px;
@@ -1273,67 +1228,65 @@
       transform: translateY(14px);
       transition: opacity 0.28s ease, transform 0.28s ease, background 0.2s ease;
     }
-
-    #back-to-top.visible {
-      opacity: 1;
-      pointer-events: auto;
-      transform: translateY(0);
-    }
-
-    #back-to-top:hover {
-      background: #ffffff;
-      color: #000000;
-    }
+    #back-to-top.visible { opacity: 1; pointer-events: auto; transform: translateY(0); }
+    #back-to-top:hover { background: #ffffff; color: #000000; }
   </style>
 </head>
 <body>
+  <!-- Cinematic 0.55s Preloader -->
+  <div id="preloader" aria-hidden="true">
+    <div class="pre-logo">Norzify</div>
+  </div>
+
   <div id="scroll-progress" aria-hidden="true"></div>
+  <div id="ring-cursor" aria-hidden="true"></div>
+  <div class="film-grain" aria-hidden="true"></div>
+  <div class="edge-vignette" aria-hidden="true"></div>
 
-  <!-- 3D Parallax Starfield Canvas -->
+  <!-- 3D Starfield + Interactive White Silk Waves -->
   <canvas id="stars-canvas" aria-hidden="true"></canvas>
-
-  <!-- 3D Interactive White Waves Canvas -->
   <canvas id="waves-canvas" aria-hidden="true"></canvas>
 
-  <!-- Soft White Cosmic Bloom Backdrop -->
+  <!-- White Cosmic Bloom Backdrop -->
   <div class="white-bloom-layer" aria-hidden="true">
     <div class="bloom-top"></div>
     <div id="bloom-core" class="bloom-core"></div>
   </div>
   <div id="cursor-aura" aria-hidden="true"></div>
 
-  <!-- 3D Floating Background Words (Etude Noire italic, 20% white, smooth bloom, zero pixelation) -->
+  <!-- 3D Floating Background Words (Etude Noire italic, 20% white, smooth bloom) -->
   <div id="bg-words-layer" class="bg-words-layer" aria-hidden="true">
-    <span class="bg-word" data-depth="1.35" style="left: 8%; top: 20%; font-size: clamp(13px, 1.35vw, 18px);">бесплатно</span>
-    <span class="bg-word" data-depth="0.95" style="right: 9%; top: 24%; font-size: clamp(12px, 1.25vw, 17px);">удобно</span>
-    <span class="bg-word" data-depth="1.55" style="left: 12%; top: 66%; font-size: clamp(14px, 1.45vw, 19px);">красиво</span>
-    <span class="bg-word" data-depth="1.15" style="right: 11%; top: 62%; font-size: clamp(13px, 1.35vw, 18px);">нишево</span>
-    <span class="bg-word" data-depth="0.75" style="left: 22%; top: 43%; font-size: clamp(12px, 1.15vw, 15px);">без рекламы</span>
-    <span class="bg-word" data-depth="1.25" style="right: 20%; top: 44%; font-size: clamp(12px, 1.2vw, 16px);">минимализм</span>
-    <span class="bg-word" data-depth="0.85" style="left: 18%; top: 82%; font-size: clamp(12px, 1.15vw, 15px);">твой вайб</span>
-    <span class="bg-word" data-depth="1.45" style="right: 17%; top: 80%; font-size: clamp(12px, 1.2vw, 16px);">кастомизация</span>
+    <span class="bg-word" data-depth="1.35" style="left: 7%; top: 18%; font-size: clamp(13px, 1.3vw, 17px);">бесплатно</span>
+    <span class="bg-word" data-depth="0.95" style="right: 8%; top: 21%; font-size: clamp(12px, 1.2vw, 16px);">удобно</span>
+    <span class="bg-word" data-depth="1.55" style="left: 10%; top: 70%; font-size: clamp(14px, 1.4vw, 18px);">красиво</span>
+    <span class="bg-word" data-depth="1.15" style="right: 9%; top: 66%; font-size: clamp(13px, 1.3vw, 17px);">нишево</span>
+    <span class="bg-word" data-depth="0.75" style="left: 20%; top: 44%; font-size: clamp(12px, 1.15vw, 15px);">без рекламы</span>
+    <span class="bg-word" data-depth="1.25" style="right: 19%; top: 46%; font-size: clamp(12px, 1.2vw, 16px);">минимализм</span>
+    <span class="bg-word" data-depth="0.85" style="left: 18%; top: 84%; font-size: clamp(12px, 1.15vw, 15px);">твой вайб</span>
+    <span class="bg-word" data-depth="1.45" style="right: 16%; top: 82%; font-size: clamp(12px, 1.2vw, 16px);">кастомизация</span>
   </div>
 
   <!-- ==================== FLOATING PARALLAX TOP TABS ==================== -->
   <div class="top-nav-stage">
     <nav id="top-nav-pill" class="top-nav-pill" aria-label="Навигация">
-      <a id="nav-download" href="#download-top" class="nav-tab primary-tab">
+      <a id="nav-download" href="https://github.com/norzigvx/norzify/releases/latest" class="nav-tab primary-tab" data-dl-trigger>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 3v12" />
           <path d="m7 11 5 5 5-5" />
           <path d="M5 20h14" />
         </svg>
-        <span>Download</span>
+        <span data-i18n="nav_download">Download</span>
       </a>
-      <a href="#faq" class="nav-tab">
-        <span>FAQ</span>
-      </a>
+      <a href="#changelog" class="nav-tab nav-hide-sm"><span>Changelog</span></a>
+      <a href="#faq" class="nav-tab"><span>FAQ</span></a>
       <a href="https://github.com/norzigvx/norzify" target="_blank" rel="noopener" class="nav-tab">
         <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
           <path d="M12 0.5C5.37 0.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.04-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22 0 1.6-.01 2.9-.01 3.29 0 .32.22.7.82.58C20.56 22.3 24 17.8 24 12.5 24 5.87 18.63 0.5 12 0.5z" />
         </svg>
         <span>GitHub</span>
       </a>
+      <span class="nav-sep"></span>
+      <button type="button" id="lang-toggle" class="nav-tab" title="Переключить язык">RU</button>
     </nav>
   </div>
 
@@ -1341,11 +1294,11 @@
   <header id="download-top" class="hero-screen">
     <div id="hero-brand" class="hero-brand">
       <div id="hero-brand-name" class="hero-brand-name font-druk">Norzify</div>
-      <div id="hero-brand-tagline" class="hero-brand-tagline font-druk">Всё, что нужно для Музыки.</div>
+      <div id="hero-brand-tagline" class="hero-brand-tagline font-druk" data-i18n="tagline">Всё, что нужно для Музыки.</div>
     </div>
 
     <div class="hero-split">
-      <!-- Left: Big White Animated Download Button + OS Compatibility -->
+      <!-- Left: Big White Animated Download Button + OS Compatibility + Live Stats -->
       <div class="hero-left">
         <div class="btn-orbit-wrap" id="hero-btn-wrap">
           <div class="btn-halo"></div>
@@ -1355,13 +1308,14 @@
             id="hero-download"
             href="https://github.com/norzigvx/norzify/releases/latest"
             class="download-hero-btn"
+            data-dl-trigger
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 3v12" />
               <path d="m7 11 5 5 5-5" />
               <path d="M5 20h14" />
             </svg>
-            <span>Скачать</span>
+            <span data-i18n="download">Скачать</span>
           </a>
         </div>
 
@@ -1371,13 +1325,25 @@
           </svg>
           <span>Windows 10 / 11 (64-bit)</span>
           <span class="os-compat-sep"></span>
-          <span id="version-label">Portable .exe</span>
+          <span id="version-label">v1.4.85</span>
+          <span class="os-compat-sep"></span>
+          <span>~130 MB · Portable</span>
+        </div>
+
+        <div class="hero-meta-row">
+          <span class="status-chip">
+            <span class="green-dot"></span>
+            <span data-i18n="cloud_online">Облако онлайн</span>
+          </span>
+          <span class="status-chip" id="dl-counter-chip" style="display: none;">
+            <span id="dl-counter-text">0 скачиваний</span>
+          </span>
         </div>
       </div>
 
       <!-- Right: 3D Floating Stack of Real Norzify Windows -->
       <div class="hero-right">
-        <div id="window-stack-stage" class="window-stack-stage" title="Нажмите, чтобы переключить экран">
+        <div id="window-stack-stage" class="window-stack-stage" title="Кликните или используйте ← → для переключения">
           <div class="stack-bloom"></div>
           <div class="app-win-card" data-pos="0"><img src="./screenshots/wave.jpg" alt="Norzify — Моя волна" /></div>
           <div class="app-win-card" data-pos="1"><img src="./screenshots/discover.jpg" alt="Norzify — Обзор" /></div>
@@ -1401,18 +1367,18 @@
     </a>
   </header>
 
-  <!-- ==================== 3D SCROLL INFORMATION PANELS ==================== -->
+  <!-- ==================== 3D SCROLL CONTENT STAGE ==================== -->
   <main id="details" class="content-stage">
-    <!-- Minimal 4-Metric Strip -->
+    <!-- Animated Metrics -->
     <div class="scroll-3d-wrap">
       <div class="scroll-3d-panel" data-3d-panel style="padding: 22px;">
         <div class="metrics-grid">
           <div class="metric-box">
-            <div class="metric-val font-druk">30+</div>
+            <div class="metric-val font-druk" data-count="30" data-suffix="+">30+</div>
             <div class="metric-label">Дизайнерских тем</div>
           </div>
           <div class="metric-box">
-            <div class="metric-val font-druk">7</div>
+            <div class="metric-val font-druk" data-count="7" data-suffix="">7</div>
             <div class="metric-label">Стилей сайдбара</div>
           </div>
           <div class="metric-box">
@@ -1421,46 +1387,33 @@
           </div>
           <div class="metric-box">
             <div class="metric-val font-druk">0₽</div>
-            <div class="metric-label">Полностью бесплатно</div>
+            <div class="metric-label">Без подписок и рекламы</div>
           </div>
         </div>
       </div>
     </div>
 
-    <div class="scroll-3d-wrap">
-      <article class="scroll-3d-panel" data-3d-panel>
-        <div class="panel-bloom-accent"></div>
-        <div class="panel-index">01 · Потоки и музыка</div>
-        <h2 class="panel-title font-druk">Моя волна и гибридный стриминг</h2>
-        <p class="panel-desc">
-          SoundCloud, YouTube Music и ваша локальная Hi-Res библиотека в одном OLED-плеере.
-          Космическая «Моя волна» с живой сферой, реагирующей на бит, персональная подборка
-          «Возможно, вы слышали», актуальные чарты и мгновенный импорт плейлистов.
-        </p>
-        <div class="panel-tags">
-          <span class="panel-tag">Моя волна</span>
-          <span class="panel-tag">SoundCloud</span>
-          <span class="panel-tag">YouTube Music</span>
-          <span class="panel-tag">Чарты</span>
-          <span class="panel-tag">Локальная медиатека</span>
-        </div>
-      </article>
-    </div>
-
+    <!-- Real Audio Beat-Reactive Waves Demo + Before/After OLED Compare -->
     <div class="panel-grid-2">
       <div class="scroll-3d-wrap">
         <article class="scroll-3d-panel" data-3d-panel>
           <div class="panel-bloom-accent"></div>
-          <div class="panel-index">02 · 3D-Пространство</div>
-          <h2 class="panel-title font-druk">Карта вкуса и Fullscreen</h2>
+          <div class="panel-index">01 · Живой звук</div>
+          <h2 class="panel-title font-druk">Почувствуй ритм</h2>
           <p class="panel-desc">
-            Интерактивное 3D-созвездие ваших любимых исполнителей с прогрессом изучения и сравнением с друзьями.
-            Полноэкранный 3D-космос с визуализаторами Spectrum, Mirror и Wave и живой синхронизированной лирикой.
+            Включите встроенный звуковой импульс — белые 3D-волны на фоне сайта начнут реагировать
+            на реальный бит, точно как сфера «Моей волны» внутри Norzify.
           </p>
-          <div class="panel-tags">
-            <span class="panel-tag">3D-Карта вкуса</span>
-            <span class="panel-tag">3D Fullscreen</span>
-            <span class="panel-tag">Synced Lyrics</span>
+          <div class="audio-demo-bar">
+            <button type="button" id="web-audio-btn" class="audio-btn" aria-label="Включить звуковой тест">
+              <svg id="web-audio-icon" width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M8 5.5v13l11-6.5-11-6.5z" />
+              </svg>
+            </button>
+            <div style="flex: 1; min-width: 0;">
+              <div style="font-size: 13px; font-weight: 700; color: #fff;">Norzify Space Beat</div>
+              <div id="audio-demo-status" style="font-size: 11px; color: var(--muted);">Нажмите Play — волны оживут под бас</div>
+            </div>
           </div>
         </article>
       </div>
@@ -1468,23 +1421,109 @@
       <div class="scroll-3d-wrap">
         <article class="scroll-3d-panel" data-3d-panel>
           <div class="panel-bloom-accent"></div>
-          <div class="panel-index">03 · Облако и друзья</div>
-          <h2 class="panel-title font-druk">Профили и комнаты</h2>
-          <p class="panel-desc">
-            Облачная синхронизация плейлистов, лайков, истории и статистики.
-            Комнаты «Слушать вместе» в реальном времени, совместимость вкусов, анимированные рамки,
-            кастомные градиенты ника и Discord Rich Presence.
-          </p>
-          <div class="panel-tags">
-            <span class="panel-tag">Облачные аккаунты</span>
-            <span class="panel-tag">Комнаты</span>
-            <span class="panel-tag">Discord RPC</span>
+          <div class="panel-index">02 · OLED Контраст</div>
+          <h2 class="panel-title font-druk">Обычный плеер vs Norzify</h2>
+          <p class="panel-desc">Потяните ползунок, чтобы увидеть разницу глубины чёрного и свежесть интерфейса.</p>
+          <div id="compare-wrap" class="compare-wrap">
+            <img src="./screenshots/wave.jpg" alt="Обычный серый вид" class="compare-img compare-before" draggable="false" />
+            <div id="compare-after-clip" class="compare-after-clip">
+              <img src="./screenshots/wave.jpg" alt="Norzify OLED" class="compare-img" draggable="false" />
+            </div>
+            <div id="compare-divider" class="compare-divider">
+              <div class="compare-knob">↔</div>
+            </div>
           </div>
         </article>
       </div>
     </div>
 
-    <!-- ==================== 3D SCREENSHOTS SHOWCASE ==================== -->
+    <!-- Interactive 3D Taste Map + Why Norzify Comparison -->
+    <div class="panel-grid-2">
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="panel-index">03 · Покрути мышкой</div>
+          <h2 class="panel-title font-druk">Мини 3D-Карта вкуса</h2>
+          <p class="panel-desc">
+            Потяните мышкой прямо здесь — внутри программы это созвездие строится из ваших любимых артистов.
+          </p>
+          <canvas id="mini-tastemap-canvas"></canvas>
+        </article>
+      </div>
+
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="panel-index">04 · Сравнение</div>
+          <h2 class="panel-title font-druk">Почему Norzify</h2>
+          <table class="vs-table">
+            <thead>
+              <tr>
+                <th>Фишка</th>
+                <th>Norzify</th>
+                <th>Другие</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Цена и отсутствие рекламы</td>
+                <td class="vs-yes">0₽ навсегда</td>
+                <td class="vs-no">Подписка / VPN</td>
+              </tr>
+              <tr>
+                <td>SoundCloud + YT Music + MP3</td>
+                <td class="vs-yes">Всё вместе</td>
+                <td class="vs-no">Только 1 сервис</td>
+              </tr>
+              <tr>
+                <td>3D-Карта вкуса и рамки</td>
+                <td class="vs-yes">Бесплатно</td>
+                <td class="vs-no">Нет</td>
+              </tr>
+              <tr>
+                <td>Комнаты «Слушать вместе»</td>
+                <td class="vs-yes">В реальном времени</td>
+                <td class="vs-no">Ограничено</td>
+              </tr>
+              <tr>
+                <td>Игровой режим для FPS</td>
+                <td class="vs-yes">В 1 клик</td>
+                <td class="vs-no">Нет</td>
+              </tr>
+            </tbody>
+          </table>
+        </article>
+      </div>
+    </div>
+
+    <!-- Playlist Import in 10 Seconds + For Gamers & Open Source -->
+    <div class="scroll-3d-wrap">
+      <article class="scroll-3d-panel" data-3d-panel>
+        <div class="panel-bloom-accent"></div>
+        <div class="panel-index">05 · Быстрый переезд</div>
+        <h2 class="panel-title font-druk">Импорт плейлистов за 10 секунд</h2>
+        <p class="panel-desc">Перенесите всю музыку из Spotify, Яндекс Музыки или SoundCloud без потери любимых треков.</p>
+        <div class="import-flow">
+          <div class="import-step">
+            <div class="import-step-num">ШАГ 01</div>
+            <div style="font-size: 14px; font-weight: 700; color: #fff;">Скопируйте ссылку</div>
+            <div style="font-size: 12px; color: var(--muted); margin-top: 4px;">На любой плейлист из Spotify или Яндекс Музыки</div>
+          </div>
+          <div class="import-step">
+            <div class="import-step-num">ШАГ 02</div>
+            <div style="font-size: 14px; font-weight: 700; color: #fff;">Вставьте в Norzify</div>
+            <div style="font-size: 12px; color: var(--muted); margin-top: 4px;">Умный поиск автоматически найдёт каждый трек</div>
+          </div>
+          <div class="import-step">
+            <div class="import-step-num">ШАГ 03</div>
+            <div style="font-size: 14px; font-weight: 700; color: #fff;">Готово в облаке</div>
+            <div style="font-size: 12px; color: var(--muted); margin-top: 4px;">Плейлист сразу синхронизируется с вашим аккаунтом</div>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <!-- Screenshots Showcase -->
     <section aria-label="Скриншоты интерфейса">
       <div class="showcase-heading">
         <h2 class="font-druk">Взгляните внутрь</h2>
@@ -1577,13 +1616,29 @@
       </div>
     </section>
 
-    <!-- ==================== FAQ SECTION ==================== -->
+    <!-- Live Changelog from GitHub Releases -->
+    <section id="changelog" aria-label="История обновлений">
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="panel-index">Release Notes · GitHub</div>
+          <h2 id="changelog-title" class="panel-title font-druk">Последнее обновление</h2>
+          <div id="changelog-notes" class="changelog-notes">
+            • Исправлена иконка в трее Windows (чёткий нативный PNG с блумом обложки)
+            • Живая кинетика Небула / Импульс / Минимал в панели «Сейчас играет»
+            • iOS-режим перетаскивания вкладок сайдбара во всех стилях
+            • Компактный 3D-космический редизайн Настроек с живым превью
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- FAQ -->
     <section id="faq" aria-label="Частые вопросы">
       <div class="showcase-heading">
         <h2 class="font-druk">FAQ</h2>
-        <p>Ответы на самые частые вопросы о Norzify</p>
+        <p>Ответы на частые вопросы о Norzify</p>
       </div>
-
       <div class="scroll-3d-wrap">
         <div class="scroll-3d-panel" data-3d-panel>
           <div class="panel-bloom-accent"></div>
@@ -1593,59 +1648,35 @@
                 <span>Norzify полностью бесплатный?</span>
                 <span class="faq-plus">+</span>
               </button>
-              <div class="faq-a-wrap">
-                <div class="faq-a">
-                  Да, плеер, все темы, рамки профиля, градиенты ника, «Моя волна», 3D-карта вкуса и комнаты «Слушать вместе» полностью бесплатны и без рекламы.
-                </div>
-              </div>
+              <div class="faq-a-wrap"><div class="faq-a">Да, плеер, все темы, рамки профиля, градиенты ника, «Моя волна», 3D-карта вкуса и комнаты «Слушать вместе» полностью бесплатны и без рекламы.</div></div>
             </div>
-
             <div class="faq-item">
               <button type="button" class="faq-q">
-                <span>Нужна ли сложная установка и как приходят обновления?</span>
+                <span>Как устанавливается и обновляется программа?</span>
                 <span class="faq-plus">+</span>
               </button>
-              <div class="faq-a-wrap">
-                <div class="faq-a">
-                  Просто скачайте и запустите Norzify-Setup.exe — приложение само всё настроит. Новые версии устанавливаются автоматически внутри программы в один клик.
-                </div>
-              </div>
+              <div class="faq-a-wrap"><div class="faq-a">Запустите Norzify-Setup.exe — установка пройдёт автоматически. Дальше новые версии скачиваются прямо внутри приложения в 1 клик.</div></div>
             </div>
-
             <div class="faq-item">
               <button type="button" class="faq-q">
-                <span>Сохранятся ли мои плейлисты и лайки на другом компьютере?</span>
+                <span>Сохранятся ли плейлисты и лайки на другом ПК?</span>
                 <span class="faq-plus">+</span>
               </button>
-              <div class="faq-a-wrap">
-                <div class="faq-a">
-                  Да! Войдите в облачный аккаунт (по почте или через Google), и все ваши плейлисты, лайки, статистика, история и оформление профиля автоматически синхронизируются.
-                </div>
-              </div>
+              <div class="faq-a-wrap"><div class="faq-a">Да, войдите в облачный аккаунт (Email или Google) — плейлисты, лайки, статистика, история и оформление профиля хранятся в облаке.</div></div>
             </div>
-
             <div class="faq-item">
               <button type="button" class="faq-q">
-                <span>Откуда берётся музыка и можно ли слушать локальные файлы?</span>
+                <span>Безопасен ли файл Norzify-Setup.exe?</span>
                 <span class="faq-plus">+</span>
               </button>
-              <div class="faq-a-wrap">
-                <div class="faq-a">
-                  Norzify объединяет SoundCloud, YouTube Music и вашу локальную библиотеку (MP3, FLAC, WAV, OGG). Можно также импортировать плейлисты из Spotify и Яндекс Музыки.
-                </div>
-              </div>
+              <div class="faq-a-wrap"><div class="faq-a">Исходный код открыт на GitHub (norzigvx/norzify). Если Windows SmartScreen покажет предупреждение для нового билда — нажмите «Подробнее» → «Выполнить в любом случае».</div></div>
             </div>
-
             <div class="faq-item">
               <button type="button" class="faq-q">
                 <span>Влияет ли плеер на FPS в играх?</span>
                 <span class="faq-plus">+</span>
               </button>
-              <div class="faq-a-wrap">
-                <div class="faq-a">
-                  В верхней панели есть встроенный «Игровой режим» — он отключает тяжёлые визуальные анимации и частицы, освобождая ресурсы CPU/GPU для максимального FPS.
-                </div>
-              </div>
+              <div class="faq-a-wrap"><div class="faq-a">В правом верхнем углу есть иконка «Игровой режим» — она отключает тяжёлые анимации и частицы, оставляя максимум FPS в CS2 и других играх.</div></div>
             </div>
           </div>
         </div>
@@ -1654,22 +1685,10 @@
 
     <footer class="footer-cta">
       <div class="footer-actions">
-        <a
-          id="footer-download"
-          href="https://github.com/norzigvx/norzify/releases/latest"
-          class="download-hero-btn"
-          data-magnetic-btn
-          style="min-width: 220px; height: 60px; font-size: 15px;"
-        >
-          <span>Скачать</span>
+        <a id="footer-download" href="https://github.com/norzigvx/norzify/releases/latest" class="download-hero-btn" data-magnetic-btn data-dl-trigger style="min-width: 220px; height: 60px; font-size: 15px;">
+          <span data-i18n="download">Скачать</span>
         </a>
-        <a
-          href="https://github.com/norzigvx/norzify"
-          target="_blank"
-          rel="noopener"
-          class="github-cta-btn"
-          data-magnetic-btn
-        >
+        <a href="https://github.com/norzigvx/norzify" target="_blank" rel="noopener" class="github-cta-btn" data-magnetic-btn>
           <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
             <path d="M12 0.5C5.37 0.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.04-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22 0 1.6-.01 2.9-.01 3.29 0 .32.22.7.82.58C20.56 22.3 24 17.8 24 12.5 24 5.87 18.63 0.5 12 0.5z" />
           </svg>
@@ -1677,11 +1696,13 @@
         </a>
       </div>
       <div class="footer-links">
-        <span>Norzify</span>
+        <span>Norzify © 2026</span>
         <span>·</span>
-        <a href="https://github.com/norzigvx/norzify" target="_blank" rel="noopener">GitHub</a>
+        <button type="button" id="copy-site-btn">Скопировать ссылку</button>
         <span>·</span>
-        <a href="https://github.com/norzigvx/norzify/releases" target="_blank" rel="noopener">Все релизы</a>
+        <a href="https://github.com/norzigvx/norzify/releases" target="_blank" rel="noopener">Релизы</a>
+        <span>·</span>
+        <a href="https://github.com/norzigvx/norzify/issues" target="_blank" rel="noopener">Сообщить о баге</a>
       </div>
     </footer>
   </main>
@@ -1693,73 +1714,54 @@
     </svg>
   </button>
 
+  <div id="toast"></div>
+
   <!-- Fullscreen Screenshot Lightbox -->
-  <div id="lightbox" class="lightbox" role="dialog" aria-hidden="true">
+  <div id="lightbox" class="modal-backdrop" role="dialog" aria-hidden="true">
     <img id="lightbox-img" src="" alt="Norzify Screenshot" />
   </div>
 
+  <!-- Post-Download Modal -->
+  <div id="dl-modal" class="modal-backdrop" role="dialog" aria-hidden="true">
+    <div class="dl-modal-card" onclick="event.stopPropagation()">
+      <div class="panel-index" style="margin-bottom: 8px;">Скачивание началось</div>
+      <h3 class="font-druk" style="font-size: 20px; color: #fff; margin-bottom: 12px;">Norzify-Setup.exe</h3>
+      <p style="font-size: 13px; line-height: 1.6; color: var(--muted); margin-bottom: 14px;">
+        1. Запустите скачанный файл <strong style="color:#fff;">Norzify-Setup.exe</strong>.<br/>
+        2. Если Windows SmartScreen покажет предупреждение — нажмите <strong style="color:#fff;">Подробнее → Выполнить в любом случае</strong>.
+      </p>
+      <div style="display: flex; gap: 10px; justify-content: flex-end; margin-top: 18px;">
+        <button type="button" id="dl-modal-copy" class="stack-tab" style="background: rgba(255,255,255,0.08); color: #fff;">Скопировать ссылку</button>
+        <button type="button" id="dl-modal-close" class="stack-tab active">Понятно</button>
+      </div>
+    </div>
+  </div>
+
   <script>
-    // Shared smooth mouse state for all 3D parallax & wave engines
+    // Preloader fade-out
+    window.addEventListener('DOMContentLoaded', () => {
+      setTimeout(() => document.getElementById('preloader')?.classList.add('done'), 480);
+    });
+
+    const showToast = (msg) => {
+      const t = document.getElementById('toast');
+      if (!t) return;
+      t.textContent = msg;
+      t.classList.add('show');
+      clearTimeout(t._tm);
+      t._tm = setTimeout(() => t.classList.remove('show'), 2600);
+    };
+
     const pointer = {
       x: window.innerWidth / 2,
       y: window.innerHeight / 2,
-      nx: 0,
-      ny: 0,
-      sx: 0,
-      sy: 0,
-      px: window.innerWidth / 2,
-      py: window.innerHeight / 2,
-      active: false,
-      heroBoost: 0,
-      accentRgb: '255, 255, 255'
+      nx: 0, ny: 0, sx: 0, sy: 0,
+      px: window.innerWidth / 2, py: window.innerHeight / 2,
+      active: false, heroBoost: 0, audioBeat: 0
     };
 
-    // 3D Stacked Real Norzify Window Showcase (Right Side)
-    (() => {
-      const stage = document.getElementById('window-stack-stage');
-      const cards = Array.from(document.querySelectorAll('.app-win-card'));
-      const tabs = Array.from(document.querySelectorAll('.stack-tab'));
-      let activeIdx = 0;
-
-      const setSlide = (idx) => {
-        activeIdx = ((idx % cards.length) + cards.length) % cards.length;
-        cards.forEach((c, i) => {
-          const offset = (i - activeIdx + cards.length) % cards.length;
-          c.setAttribute('data-pos', offset <= 2 ? String(offset) : 'hidden');
-        });
-        tabs.forEach((t, i) => t.classList.toggle('active', i === activeIdx));
-      };
-
-      tabs.forEach((t) => {
-        t.addEventListener('click', () => {
-          setSlide(parseInt(t.getAttribute('data-slide') || '0', 10));
-        });
-      });
-
-      if (stage) {
-        stage.addEventListener('click', () => setSlide(activeIdx + 1));
-        stage.addEventListener('mousemove', (e) => {
-          const r = stage.getBoundingClientRect();
-          const nx = (e.clientX - r.left) / r.width - 0.5;
-          const ny = (e.clientY - r.top) / r.height - 0.5;
-          stage.style.transform = `rotateX(${(-ny * 11).toFixed(2)}deg) rotateY(${(nx * 13).toFixed(2)}deg)`;
-        });
-        stage.addEventListener('mouseleave', () => {
-          stage.style.transform = '';
-        });
-      }
-
-      // Gentle auto-cycle every 5.5s unless hovered
-      let hovered = false;
-      if (stage) {
-        stage.addEventListener('mouseenter', () => { hovered = true; });
-        stage.addEventListener('mouseleave', () => { hovered = false; });
-      }
-      setInterval(() => {
-        if (!hovered) setSlide(activeIdx + 1);
-      }, 5500);
-    })();
-
+    // Adaptive ring cursor
+    const ringCursor = document.getElementById('ring-cursor');
     const cursorAura = document.getElementById('cursor-aura');
     window.addEventListener('mousemove', (e) => {
       pointer.x = e.clientX;
@@ -1767,17 +1769,20 @@
       pointer.nx = (e.clientX / window.innerWidth - 0.5) * 2;
       pointer.ny = (e.clientY / window.innerHeight - 0.5) * 2;
       pointer.active = true;
-      if (cursorAura) {
-        cursorAura.style.opacity = '1';
+      if (cursorAura) cursorAura.style.opacity = '1';
+      if (ringCursor) {
+        ringCursor.style.opacity = '1';
+        const interactive = e.target?.closest?.('a, button, .shot-frame-wrap, .window-stack-stage');
+        ringCursor.classList.toggle('hovering', Boolean(interactive));
       }
     }, { passive: true });
-
     window.addEventListener('mouseleave', () => {
       pointer.active = false;
       if (cursorAura) cursorAura.style.opacity = '0';
+      if (ringCursor) ringCursor.style.opacity = '0';
     });
 
-    // ==================== 1. 3D STARFIELD + 3D WHITE INTERACTIVE WAVES + PARALLAX TEXT & NAV ====================
+    // ==================== 1. 3D STARFIELD + 3D WHITE WAVES + PARALLAX ====================
     (() => {
       const starsCanvas = document.getElementById('stars-canvas');
       const sCtx = starsCanvas.getContext('2d');
@@ -1799,33 +1804,25 @@
         heroBtnWrap.addEventListener('mouseleave', () => { heroHovered = false; });
       }
 
-      let w = window.innerWidth;
-      let h = window.innerHeight;
-      let dpr = Math.min(window.devicePixelRatio || 1, 2);
-
+      let w = window.innerWidth, h = window.innerHeight, dpr = Math.min(window.devicePixelRatio || 1, 2);
       const resize = () => {
-        w = window.innerWidth;
-        h = window.innerHeight;
+        w = window.innerWidth; h = window.innerHeight;
         dpr = Math.min(window.devicePixelRatio || 1, 2);
-        starsCanvas.width = Math.round(w * dpr);
-        starsCanvas.height = Math.round(h * dpr);
-        wavesCanvas.width = Math.round(w * dpr);
-        wavesCanvas.height = Math.round(h * dpr);
+        starsCanvas.width = Math.round(w * dpr); starsCanvas.height = Math.round(h * dpr);
+        wavesCanvas.width = Math.round(w * dpr); wavesCanvas.height = Math.round(h * dpr);
       };
       resize();
       window.addEventListener('resize', resize);
 
-      const STAR_COUNT = 230;
-      const DEPTH = 1400;
+      const STAR_COUNT = 220, DEPTH = 1400;
       const stars = Array.from({ length: STAR_COUNT }, () => ({
         x: (Math.random() - 0.5) * 2400,
         y: (Math.random() - 0.5) * 2000,
         z: Math.random() * DEPTH + 1,
-        size: 0.7 + Math.random() * 1.45,
+        size: 0.7 + Math.random() * 1.4,
         twinkleOffset: Math.random() * Math.PI * 2
       }));
 
-      // 6 layered 3D white silk waves
       const waveLayers = [
         { yFrac: 0.44, amp: 34, freq: 0.0026, speed: 0.00075, alpha: 0.22, width: 1.4, depth: 1.0 },
         { yFrac: 0.49, amp: 44, freq: 0.0021, speed: -0.00062, alpha: 0.30, width: 1.8, depth: 1.35 },
@@ -1835,18 +1832,12 @@
         { yFrac: 0.70, amp: 42, freq: 0.0022, speed: 0.00065, alpha: 0.11, width: 1.2, depth: 1.2 }
       ];
 
-      let lastScrollY = window.scrollY;
-      let scrollVelocity = 0;
-
+      let lastScrollY = window.scrollY, scrollVelocity = 0;
       const tick = (now) => {
         const currentScroll = window.scrollY;
         const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
-        if (scrollProg) {
-          scrollProg.style.width = `${Math.min(100, (currentScroll / maxScroll) * 100).toFixed(2)}%`;
-        }
-        if (backToTop) {
-          backToTop.classList.toggle('visible', currentScroll > 420);
-        }
+        if (scrollProg) scrollProg.style.width = `${Math.min(100, (currentScroll / maxScroll) * 100).toFixed(2)}%`;
+        if (backToTop) backToTop.classList.toggle('visible', currentScroll > 420);
 
         const deltaScroll = currentScroll - lastScrollY;
         lastScrollY = currentScroll;
@@ -1854,49 +1845,31 @@
 
         pointer.sx += (pointer.nx - pointer.sx) * 0.06;
         pointer.sy += (pointer.ny - pointer.sy) * 0.06;
-        pointer.px += (pointer.x - pointer.px) * 0.10;
-        pointer.py += (pointer.y - pointer.py) * 0.10;
+        pointer.px += (pointer.x - pointer.px) * 0.12;
+        pointer.py += (pointer.y - pointer.py) * 0.12;
         pointer.heroBoost += ((heroHovered ? 1 : 0) - pointer.heroBoost) * 0.08;
 
-        // Cursor aura
-        if (cursorAura) {
-          cursorAura.style.transform = `translate3d(${(pointer.px - 170).toFixed(1)}px, ${(pointer.py - 170).toFixed(1)}px, 0)`;
-        }
+        if (ringCursor) ringCursor.style.transform = `translate3d(${pointer.px.toFixed(1)}px, ${pointer.py.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        if (cursorAura) cursorAura.style.transform = `translate3d(${(pointer.px - 170).toFixed(1)}px, ${(pointer.py - 170).toFixed(1)}px, 0)`;
 
-        // Bloom parallax
         if (bloomCore) {
           const bx = pointer.sx * 42;
           const by = pointer.sy * 30 - Math.min(currentScroll * 0.16, 160);
-          bloomCore.style.transform = `translate(calc(-50% + ${bx.toFixed(1)}px), calc(-50% + ${by.toFixed(1)}px))`;
+          bloomCore.style.transform = `translate(calc(-50% + ${bx.toFixed(1)}px), calc(-50% + ${by.toFixed(1)}px)) scale(${(1 + pointer.audioBeat * 0.14).toFixed(3)})`;
         }
 
-        // Top Navigation Tabs 3D Parallax
         if (topNavPill) {
-          const nx = pointer.sx * 10;
-          const ny = pointer.sy * 5;
-          const rx = -pointer.sy * 5.5;
-          const ry = pointer.sx * 6.5;
-          topNavPill.style.transform = `translate3d(${nx.toFixed(2)}px, ${ny.toFixed(2)}px, 0) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+          topNavPill.style.transform = `translate3d(${(pointer.sx * 10).toFixed(2)}px, ${(pointer.sy * 5).toFixed(2)}px, 0) rotateX(${(-pointer.sy * 5.5).toFixed(2)}deg) rotateY(${(pointer.sx * 6.5).toFixed(2)}deg)`;
         }
 
-        // Hero Title & Tagline Layered 3D Parallax (different Z depths!)
         const scrollFade = Math.min(currentScroll * 0.25, 110);
         if (heroBrandName) {
-          const tx = pointer.sx * -22;
-          const ty = pointer.sy * -14 - scrollFade * 0.65;
-          const rx = -pointer.sy * 9;
-          const ry = pointer.sx * 11;
-          heroBrandName.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 34px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+          heroBrandName.style.transform = `translate3d(${(pointer.sx * -22).toFixed(2)}px, ${(pointer.sy * -14 - scrollFade * 0.65).toFixed(2)}px, 34px) rotateX(${(-pointer.sy * 9).toFixed(2)}deg) rotateY(${(pointer.sx * 11).toFixed(2)}deg)`;
         }
         if (heroBrandTagline) {
-          const tx = pointer.sx * -12;
-          const ty = pointer.sy * -8 - scrollFade * 0.4;
-          const rx = -pointer.sy * 5.5;
-          const ry = pointer.sx * 6.5;
-          heroBrandTagline.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 14px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+          heroBrandTagline.style.transform = `translate3d(${(pointer.sx * -12).toFixed(2)}px, ${(pointer.sy * -8 - scrollFade * 0.4).toFixed(2)}px, 14px) rotateX(${(-pointer.sy * 5.5).toFixed(2)}deg) rotateY(${(pointer.sx * 6.5).toFixed(2)}deg)`;
         }
 
-        // 3D Floating Background Words (Etude Noire italic, 20% white, smooth bloom, zero pixelation)
         for (let wi = 0; wi < bgWords.length; wi++) {
           const wEl = bgWords[wi];
           const depth = parseFloat(wEl.getAttribute('data-depth') || '1');
@@ -1904,255 +1877,384 @@
           const driftY = Math.cos(now * 0.00038 + wi * 2.1) * 10 * depth;
           const px = pointer.sx * 36 * depth + driftX;
           const py = pointer.sy * 24 * depth + driftY - currentScroll * 0.14 * depth;
-          const rx = -pointer.sy * 8 * depth;
-          const ry = pointer.sx * 10 * depth;
-          wEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+          wEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) rotateX(${(-pointer.sy * 8 * depth).toFixed(2)}deg) rotateY(${(pointer.sx * 10 * depth).toFixed(2)}deg)`;
         }
 
-        // --- Draw 3D Stars ---
-        sCtx.save();
-        sCtx.scale(dpr, dpr);
-        sCtx.clearRect(0, 0, w, h);
-
-        const cx = w / 2;
-        const cy = h / 2;
-        const speed = 0.55 + pointer.heroBoost * 1.15 + Math.abs(scrollVelocity) * 1.45;
+        // Stars
+        sCtx.save(); sCtx.scale(dpr, dpr); sCtx.clearRect(0, 0, w, h);
+        const cx = w / 2, cy = h / 2;
+        const speed = 0.55 + pointer.heroBoost * 1.15 + pointer.audioBeat * 1.8 + Math.abs(scrollVelocity) * 1.45;
         const dir = scrollVelocity < -0.5 ? -1 : 1;
 
         for (let i = 0; i < stars.length; i++) {
           const s = stars[i];
           s.z -= speed * dir;
-          if (s.z <= 2) {
-            s.z = DEPTH;
-            s.x = (Math.random() - 0.5) * 2400;
-            s.y = (Math.random() - 0.5) * 2000;
-          } else if (s.z > DEPTH) {
-            s.z = 4;
-            s.x = (Math.random() - 0.5) * 2400;
-            s.y = (Math.random() - 0.5) * 2000;
-          }
-
+          if (s.z <= 2) { s.z = DEPTH; s.x = (Math.random() - 0.5) * 2400; s.y = (Math.random() - 0.5) * 2000; }
+          else if (s.z > DEPTH) { s.z = 4; s.x = (Math.random() - 0.5) * 2400; s.y = (Math.random() - 0.5) * 2000; }
           const k = 420 / s.z;
-          const px = cx + (s.x - pointer.sx * 220) * k;
-          const py = cy + (s.y - pointer.sy * 170) * k;
+          const px = cx + (s.x - pointer.sx * 220) * k, py = cy + (s.y - pointer.sy * 170) * k;
           if (px < -20 || px > w + 20 || py < -20 || py > h + 20) continue;
-
-          const depthAlpha = Math.max(0, Math.min(1, 1 - s.z / DEPTH));
-          const twinkle = 0.65 + 0.35 * Math.sin(now * 0.0018 + s.twinkleOffset);
-          const alpha = depthAlpha * twinkle * 0.90;
+          const alpha = Math.max(0, Math.min(1, 1 - s.z / DEPTH)) * (0.65 + 0.35 * Math.sin(now * 0.0018 + s.twinkleOffset)) * 0.9;
           const r = Math.max(0.55, s.size * k * 1.35);
-
-          if (Math.abs(scrollVelocity) > 2.2 || pointer.heroBoost > 0.35) {
-            const streak = Math.max(Math.abs(scrollVelocity) * 3.5, pointer.heroBoost * 24);
-            const kPrev = 420 / Math.min(DEPTH, s.z + Math.min(54, streak));
-            const prevX = cx + (s.x - pointer.sx * 220) * kPrev;
-            const prevY = cy + (s.y - pointer.sy * 170) * kPrev;
-            sCtx.beginPath();
-            sCtx.moveTo(prevX, prevY);
-            sCtx.lineTo(px, py);
-            sCtx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.55).toFixed(3)})`;
-            sCtx.lineWidth = r;
-            sCtx.lineCap = 'round';
-            sCtx.stroke();
-          }
-
-          sCtx.beginPath();
-          sCtx.arc(px, py, r, 0, Math.PI * 2);
+          sCtx.beginPath(); sCtx.arc(px, py, r, 0, Math.PI * 2);
           sCtx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
           sCtx.fill();
         }
         sCtx.restore();
 
-        // --- Draw 3D Interactive White Silk Waves ---
-        wCtx.save();
-        wCtx.scale(dpr, dpr);
-        wCtx.clearRect(0, 0, w, h);
-
+        // 3D Interactive White Silk Waves (boosted by cursor AND live audio beat!)
+        wCtx.save(); wCtx.scale(dpr, dpr); wCtx.clearRect(0, 0, w, h);
         const scrollWaveShift = Math.sin(currentScroll * 0.003) * 28;
-        const hoverEnergy = 1 + pointer.heroBoost * 0.65;
+        const energy = 1 + pointer.heroBoost * 0.65 + pointer.audioBeat * 1.45;
 
         for (let li = 0; li < waveLayers.length; li++) {
           const layer = waveLayers[li];
-          const baseY =
-            h * layer.yFrac +
-            pointer.sy * 36 * layer.depth +
-            scrollWaveShift * layer.depth * 0.5;
-
+          const baseY = h * layer.yFrac + pointer.sy * 36 * layer.depth + scrollWaveShift * layer.depth * 0.5;
           const grad = wCtx.createLinearGradient(0, 0, w, 0);
-          const edgeAlpha = 0;
-          const midAlpha = Math.min(0.62, layer.alpha * (1 + pointer.heroBoost * 0.55));
-          const waveRgb = pointer.accentRgb || '255, 255, 255';
-          grad.addColorStop(0, `rgba(${waveRgb}, ${edgeAlpha})`);
-          grad.addColorStop(0.18, `rgba(${waveRgb}, ${(midAlpha * 0.7).toFixed(3)})`);
-          grad.addColorStop(0.5, `rgba(${waveRgb}, ${midAlpha.toFixed(3)})`);
-          grad.addColorStop(0.82, `rgba(${waveRgb}, ${(midAlpha * 0.7).toFixed(3)})`);
-          grad.addColorStop(1, `rgba(${waveRgb}, ${edgeAlpha})`);
+          const midAlpha = Math.min(0.68, layer.alpha * (1 + pointer.heroBoost * 0.5 + pointer.audioBeat * 0.7));
+          grad.addColorStop(0, 'rgba(255,255,255,0)');
+          grad.addColorStop(0.18, `rgba(255,255,255,${(midAlpha * 0.7).toFixed(3)})`);
+          grad.addColorStop(0.5, `rgba(255,255,255,${midAlpha.toFixed(3)})`);
+          grad.addColorStop(0.82, `rgba(255,255,255,${(midAlpha * 0.7).toFixed(3)})`);
+          grad.addColorStop(1, 'rgba(255,255,255,0)');
 
           wCtx.beginPath();
-          const step = 16;
-          for (let x = -step; x <= w + step; x += step) {
+          for (let x = -16; x <= w + 16; x += 16) {
             const t = now * layer.speed;
-            // Base 3D harmonic wave
-            let y =
-              baseY +
-              Math.sin(x * layer.freq + t + li * 1.1) * layer.amp * hoverEnergy +
+            let y = baseY +
+              Math.sin(x * layer.freq + t + li * 1.1) * layer.amp * energy +
               Math.cos(x * layer.freq * 0.55 - t * 1.3 + pointer.sx * 1.4) * (layer.amp * 0.45);
-
-            // Interactive cursor ripple / repulsion in 3D space
             if (pointer.active) {
-              const dx = x - pointer.px;
-              const dy = y - pointer.py;
-              const dist = Math.hypot(dx, dy);
-              const radius = 260;
-              if (dist < radius) {
-                const influence = Math.pow(1 - dist / radius, 2);
-                const pushDir = dy >= 0 ? 1 : -1;
-                const ripple = Math.sin(dist * 0.045 - now * 0.008) * 14 * influence;
-                y += (pushDir * 52 * influence + ripple) * layer.depth;
+              const dist = Math.hypot(x - pointer.px, y - pointer.py);
+              if (dist < 260) {
+                const inf = Math.pow(1 - dist / 260, 2);
+                const pushDir = y - pointer.py >= 0 ? 1 : -1;
+                y += (pushDir * 52 * inf + Math.sin(dist * 0.045 - now * 0.008) * 14 * inf) * layer.depth;
               }
             }
-
-            if (x === -step) wCtx.moveTo(x, y);
-            else wCtx.lineTo(x, y);
+            if (x === -16) wCtx.moveTo(x, y); else wCtx.lineTo(x, y);
           }
-
           wCtx.strokeStyle = grad;
           wCtx.lineWidth = layer.width;
-          wCtx.shadowColor = `rgba(${pointer.accentRgb || '255, 255, 255'}, 0.50)`;
-          wCtx.shadowBlur = 12 + pointer.heroBoost * 10;
+          wCtx.shadowColor = 'rgba(255, 255, 255, 0.48)';
+          wCtx.shadowBlur = 12 + pointer.heroBoost * 10 + pointer.audioBeat * 14;
           wCtx.stroke();
         }
         wCtx.restore();
-
         requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
 
-      if (backToTop) {
-        backToTop.addEventListener('click', () => {
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (backToTop) backToTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    })();
+
+    // ==================== 2. 3D WINDOW STACK + KEYBOARD SHORTCUTS ====================
+    (() => {
+      const stage = document.getElementById('window-stack-stage');
+      const cards = Array.from(document.querySelectorAll('.app-win-card'));
+      const tabs = Array.from(document.querySelectorAll('.stack-tab'));
+      let activeIdx = 0;
+
+      const setSlide = (idx) => {
+        activeIdx = ((idx % cards.length) + cards.length) % cards.length;
+        cards.forEach((c, i) => {
+          const offset = (i - activeIdx + cards.length) % cards.length;
+          c.setAttribute('data-pos', offset <= 2 ? String(offset) : 'hidden');
         });
+        tabs.forEach((t, i) => t.classList.toggle('active', i === activeIdx));
+      };
+
+      tabs.forEach((t) => t.addEventListener('click', () => setSlide(parseInt(t.getAttribute('data-slide') || '0', 10))));
+      if (stage) {
+        stage.addEventListener('click', () => setSlide(activeIdx + 1));
+        stage.addEventListener('mousemove', (e) => {
+          const r = stage.getBoundingClientRect();
+          const nx = (e.clientX - r.left) / r.width - 0.5;
+          const ny = (e.clientY - r.top) / r.height - 0.5;
+          stage.style.transform = `rotateX(${(-ny * 11).toFixed(2)}deg) rotateY(${(nx * 13).toFixed(2)}deg)`;
+        });
+        stage.addEventListener('mouseleave', () => { stage.style.transform = ''; });
+      }
+      let hovered = false;
+      if (stage) {
+        stage.addEventListener('mouseenter', () => { hovered = true; });
+        stage.addEventListener('mouseleave', () => { hovered = false; });
+      }
+      setInterval(() => { if (!hovered) setSlide(activeIdx + 1); }, 5500);
+
+      // Keyboard arrows & Easter Egg
+      let typed = '';
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowRight') setSlide(activeIdx + 1);
+        else if (e.key === 'ArrowLeft') setSlide(activeIdx - 1);
+        if (e.key.length === 1) {
+          typed = (typed + e.key.toLowerCase()).slice(-6);
+          if (typed.endsWith('norzi')) {
+            pointer.audioBeat = 1.2;
+            setTimeout(() => { pointer.audioBeat = 0; }, 900);
+            showToast('Norzify Space Mode Activated');
+          }
+        }
+      });
+    })();
+
+    // ==================== 3. BUILT-IN WEBAUDIO BEAT DEMO (DRIVES BACKGROUND WAVES) ====================
+    (() => {
+      const btn = document.getElementById('web-audio-btn');
+      const icon = document.getElementById('web-audio-icon');
+      const status = document.getElementById('audio-demo-status');
+      if (!btn) return;
+      let ctx = null, playing = false, beatTimer = null;
+
+      const triggerKick = () => {
+        if (!ctx || !playing) return;
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(118, now);
+        osc.frequency.exponentialRampToValueAtTime(38, now + 0.18);
+        gain.gain.setValueAtTime(0.26, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 0.3);
+
+        pointer.audioBeat = 1.0;
+        const decay = () => {
+          pointer.audioBeat *= 0.88;
+          if (pointer.audioBeat > 0.02 && playing) requestAnimationFrame(decay);
+          else if (!playing) pointer.audioBeat = 0;
+        };
+        requestAnimationFrame(decay);
+      };
+
+      btn.addEventListener('click', () => {
+        if (!playing) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!ctx && AC) ctx = new AC();
+          if (ctx?.state === 'suspended') ctx.resume();
+          playing = true;
+          triggerKick();
+          beatTimer = setInterval(triggerKick, 520);
+          if (icon) icon.innerHTML = '<rect x="6" y="5" width="4" height="14" rx="1.2" /><rect x="14" y="5" width="4" height="14" rx="1.2" />';
+          if (status) status.textContent = 'Волны на фоне реагируют на бит';
+        } else {
+          playing = false;
+          clearInterval(beatTimer);
+          pointer.audioBeat = 0;
+          if (icon) icon.innerHTML = '<path d="M8 5.5v13l11-6.5-11-6.5z" />';
+          if (status) status.textContent = 'Нажмите Play — волны оживут под бас';
+        }
+      });
+    })();
+
+    // ==================== 4. BEFORE/AFTER SLIDER + MINI 3D TASTE MAP ====================
+    (() => {
+      const wrap = document.getElementById('compare-wrap');
+      const clip = document.getElementById('compare-after-clip');
+      const div = document.getElementById('compare-divider');
+      if (wrap && clip && div) {
+        let down = false;
+        const update = (clientX) => {
+          const r = wrap.getBoundingClientRect();
+          const pct = Math.max(5, Math.min(95, ((clientX - r.left) / r.width) * 100));
+          clip.style.clipPath = `inset(0 0 0 ${pct}%)`;
+          div.style.left = `${pct}%`;
+        };
+        wrap.addEventListener('pointerdown', (e) => { down = true; update(e.clientX); });
+        window.addEventListener('pointermove', (e) => { if (down) update(e.clientX); });
+        window.addEventListener('pointerup', () => { down = false; });
+      }
+
+      const canvas = document.getElementById('mini-tastemap-canvas');
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        const nodes = [
+          { name: 'Вы', x: 0, y: 0, z: 0, r: 16, main: true },
+          { name: 'OG Buda', x: -95, y: -38, z: 35, r: 10 },
+          { name: 'kai angel', x: 88, y: -44, z: -25, r: 11 },
+          { name: 'The Weeknd', x: -65, y: 55, z: -45, r: 11 },
+          { name: 'Travis Scott', x: 96, y: 42, z: 42, r: 10 },
+          { name: 'FRIENDLY THUG', x: 10, y: -68, z: -55, r: 9 },
+          { name: 'тёмный принц', x: -18, y: 66, z: 58, r: 9 }
+        ];
+        let yaw = 0, pitch = 0.15, drag = false, lx = 0, ly = 0;
+        canvas.addEventListener('pointerdown', (e) => { drag = true; lx = e.clientX; ly = e.clientY; });
+        window.addEventListener('pointermove', (e) => {
+          if (!drag) return;
+          yaw += (e.clientX - lx) * 0.008;
+          pitch = Math.max(-0.8, Math.min(0.8, pitch + (e.clientY - ly) * 0.006));
+          lx = e.clientX; ly = e.clientY;
+        });
+        window.addEventListener('pointerup', () => { drag = false; });
+
+        const render = () => {
+          const rect = canvas.getBoundingClientRect();
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          if (canvas.width !== Math.round(rect.width * dpr)) {
+            canvas.width = Math.round(rect.width * dpr);
+            canvas.height = Math.round(rect.height * dpr);
+          }
+          if (!drag) yaw += 0.004;
+          ctx.save(); ctx.scale(dpr, dpr); ctx.clearRect(0, 0, rect.width, rect.height);
+          const cx = rect.width / 2, cy = rect.height / 2;
+          const cosY = Math.cos(yaw), sinY = Math.sin(yaw);
+          const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+
+          const proj = nodes.map((n) => {
+            const x1 = n.x * cosY - n.z * sinY;
+            const z1 = n.z * cosY + n.x * sinY;
+            const y2 = n.y * cosP - z1 * sinP;
+            const z2 = z1 * cosP + n.y * sinP;
+            const k = 280 / (280 + z2);
+            return { ...n, sx: cx + x1 * k, sy: cy + y2 * k, z2, k };
+          }).sort((a, b) => b.z2 - a.z2);
+
+          const centerNode = proj.find((p) => p.main);
+          if (centerNode) {
+            for (const p of proj) {
+              if (p.main) continue;
+              ctx.beginPath(); ctx.moveTo(centerNode.sx, centerNode.sy); ctx.lineTo(p.sx, p.sy);
+              ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1; ctx.stroke();
+            }
+          }
+          for (const p of proj) {
+            ctx.beginPath(); ctx.arc(p.sx, p.sy, p.r * p.k, 0, Math.PI * 2);
+            ctx.fillStyle = p.main ? '#ffffff' : 'rgba(255,255,255,0.14)';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1; ctx.stroke();
+            ctx.font = '600 10px Montserrat, sans-serif';
+            ctx.fillStyle = 'rgba(255,255,255,0.82)';
+            ctx.textAlign = 'center';
+            ctx.fillText(p.name, p.sx, p.sy + p.r * p.k + 13);
+          }
+          ctx.restore();
+          requestAnimationFrame(render);
+        };
+        requestAnimationFrame(render);
       }
     })();
 
-    // ==================== 2. MAGNETIC 3D BUTTONS + LIGHTBOX + FAQ ====================
+    // ==================== 5. MAGNETIC BUTTONS, FAQ, LIGHTBOX, POST-DL MODAL, 3D SCROLL, I18N ====================
     (() => {
-      const btns = [
-        document.getElementById('hero-download'),
-        ...Array.from(document.querySelectorAll('[data-magnetic-btn]'))
-      ].filter(Boolean);
-
+      const btns = [document.getElementById('hero-download'), ...Array.from(document.querySelectorAll('[data-magnetic-btn]'))].filter(Boolean);
       btns.forEach((btn) => {
         btn.addEventListener('mousemove', (e) => {
           const r = btn.getBoundingClientRect();
-          const nx = (e.clientX - r.left) / r.width - 0.5;
-          const ny = (e.clientY - r.top) / r.height - 0.5;
+          const nx = (e.clientX - r.left) / r.width - 0.5, ny = (e.clientY - r.top) / r.height - 0.5;
           btn.style.transform = `translate3d(${(nx * 10).toFixed(1)}px, ${(ny * 8).toFixed(1)}px, 0) rotateX(${(-ny * 12).toFixed(1)}deg) rotateY(${(nx * 14).toFixed(1)}deg) scale(1.045)`;
         });
-        btn.addEventListener('mouseleave', () => {
-          btn.style.transform = '';
-        });
+        btn.addEventListener('mouseleave', () => { btn.style.transform = ''; });
       });
 
-      // FAQ Accordion
       document.querySelectorAll('.faq-item .faq-q').forEach((qBtn) => {
         qBtn.addEventListener('click', () => {
           const item = qBtn.closest('.faq-item');
-          if (!item) return;
           const wasOpen = item.classList.contains('open');
           document.querySelectorAll('.faq-item.open').forEach((el) => el.classList.remove('open'));
           if (!wasOpen) item.classList.add('open');
         });
       });
 
-      // Screenshot Lightbox
-      const lb = document.getElementById('lightbox');
-      const lbImg = document.getElementById('lightbox-img');
+      const lb = document.getElementById('lightbox'), lbImg = document.getElementById('lightbox-img');
       document.querySelectorAll('[data-lightbox]').forEach((el) => {
         el.addEventListener('click', () => {
-          const src = el.getAttribute('data-lightbox');
-          if (src && lb && lbImg) {
-            lbImg.src = src;
-            lb.classList.add('open');
-          }
+          if (lb && lbImg) { lbImg.src = el.getAttribute('data-lightbox'); lb.classList.add('open'); }
         });
       });
-      if (lb) {
-        lb.addEventListener('click', () => lb.classList.remove('open'));
-        window.addEventListener('keydown', (e) => {
-          if (e.key === 'Escape') lb.classList.remove('open');
-        });
-      }
-    })();
+      if (lb) lb.addEventListener('click', () => lb.classList.remove('open'));
 
-    // ==================== 3. 3D SCROLL PERSPECTIVE + CURSOR TILT PANELS ====================
-    (() => {
+      const dlModal = document.getElementById('dl-modal');
+      document.querySelectorAll('[data-dl-trigger]').forEach((a) => {
+        a.addEventListener('click', () => { if (dlModal) dlModal.classList.add('open'); });
+      });
+      document.getElementById('dl-modal-close')?.addEventListener('click', () => dlModal?.classList.remove('open'));
+      dlModal?.addEventListener('click', () => dlModal.classList.remove('open'));
+      document.getElementById('dl-modal-copy')?.addEventListener('click', () => {
+        navigator.clipboard?.writeText('https://norzify.xyz');
+        showToast('Ссылка https://norzify.xyz скопирована');
+      });
+      document.getElementById('copy-site-btn')?.addEventListener('click', () => {
+        navigator.clipboard?.writeText('https://norzify.xyz');
+        showToast('Ссылка https://norzify.xyz скопирована');
+      });
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { lb?.classList.remove('open'); dlModal?.classList.remove('open'); }
+      });
+
+      // RU / EN quick toggle
+      const langBtn = document.getElementById('lang-toggle');
+      const DICT = {
+        ru: { tagline: 'Всё, что нужно для Музыки.', download: 'Скачать', nav_download: 'Download', cloud_online: 'Облако онлайн' },
+        en: { tagline: 'Everything you need for Music.', download: 'Download', nav_download: 'Download', cloud_online: 'Cloud Online' }
+      };
+      let lang = 'ru';
+      langBtn?.addEventListener('click', () => {
+        lang = lang === 'ru' ? 'en' : 'ru';
+        langBtn.textContent = lang.toUpperCase();
+        document.querySelectorAll('[data-i18n]').forEach((el) => {
+          const k = el.getAttribute('data-i18n');
+          if (DICT[lang][k]) el.textContent = DICT[lang][k];
+        });
+      });
+
+      // 3D Scroll Panels
       const panels = Array.from(document.querySelectorAll('[data-3d-panel]'));
       const hoverState = new WeakMap();
-
       panels.forEach((el) => {
         hoverState.set(el, { rx: 0, ry: 0 });
         el.addEventListener('mousemove', (e) => {
           const r = el.getBoundingClientRect();
-          const px = (e.clientX - r.left) / r.width;
-          const py = (e.clientY - r.top) / r.height;
+          const px = (e.clientX - r.left) / r.width, py = (e.clientY - r.top) / r.height;
           el.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
           el.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
           el.style.setProperty('--hover', '1');
-          hoverState.set(el, {
-            rx: (0.5 - py) * 9,
-            ry: (px - 0.5) * 9
-          });
+          hoverState.set(el, { rx: (0.5 - py) * 9, ry: (px - 0.5) * 9 });
         });
-        el.addEventListener('mouseleave', () => {
-          el.style.setProperty('--hover', '0');
-          hoverState.set(el, { rx: 0, ry: 0 });
-        });
+        el.addEventListener('mouseleave', () => { el.style.setProperty('--hover', '0'); hoverState.set(el, { rx: 0, ry: 0 }); });
       });
 
       const updateScroll3D = () => {
         const vh = window.innerHeight;
         for (const el of panels) {
           const r = el.getBoundingClientRect();
-          const center = r.top + r.height / 2;
-          const norm = (center - vh * 0.52) / (vh * 0.74);
-          const clamped = Math.max(-1.2, Math.min(1.2, norm));
-          const dist = Math.abs(clamped);
-
-          const scrollRotX = clamped * 16;
-          const scrollZ = -dist * 95;
-          const scrollY = clamped * 26;
-          const scale = Math.max(0.88, 1 - dist * 0.08);
-          const opacity = Math.max(0.08, Math.min(1, 1.15 - dist * 0.85));
-
+          const norm = Math.max(-1.2, Math.min(1.2, (r.top + r.height / 2 - vh * 0.52) / (vh * 0.74)));
+          const dist = Math.abs(norm);
           const hs = hoverState.get(el) || { rx: 0, ry: 0 };
-          el.style.opacity = opacity.toFixed(3);
-          el.style.transform = `translate3d(0, ${scrollY.toFixed(1)}px, ${scrollZ.toFixed(1)}px) rotateX(${(scrollRotX + hs.rx).toFixed(2)}deg) rotateY(${hs.ry.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+          el.style.opacity = Math.max(0.08, Math.min(1, 1.15 - dist * 0.85)).toFixed(3);
+          el.style.transform = `translate3d(0, ${(norm * 24).toFixed(1)}px, ${(-dist * 90).toFixed(1)}px) rotateX(${(norm * 15 + hs.rx).toFixed(2)}deg) rotateY(${hs.ry.toFixed(2)}deg) scale(${Math.max(0.88, 1 - dist * 0.08).toFixed(3)})`;
         }
         requestAnimationFrame(updateScroll3D);
       };
       requestAnimationFrame(updateScroll3D);
     })();
 
-    // ==================== 4. LIVE LATEST GITHUB RELEASE LINK ====================
-    fetch('https://api.github.com/repos/norzigvx/norzify/releases/latest')
+    // ==================== 6. LIVE GITHUB RELEASES (DOWNLOAD URL, VERSION, TOTAL DOWNLOADS, CHANGELOG) ====================
+    fetch('https://api.github.com/repos/norzigvx/norzify/releases')
       .then((r) => (r.ok ? r.json() : null))
-      .then((rel) => {
-        if (!rel) return;
-        const exe = (rel.assets || []).find((a) => /\.exe$/i.test(a.name || ''));
-        const url = exe ? exe.browser_download_url : rel.html_url;
+      .then((releases) => {
+        if (!Array.isArray(releases) || releases.length === 0) return;
+        const latest = releases[0];
+        const exe = (latest.assets || []).find((a) => /\.exe$/i.test(a.name || ''));
+        const url = exe ? exe.browser_download_url : latest.html_url;
         if (url) {
-          const hBtn = document.getElementById('hero-download');
-          const fBtn = document.getElementById('footer-download');
-          const nBtn = document.getElementById('nav-download');
-          if (hBtn) hBtn.href = url;
-          if (fBtn) fBtn.href = url;
-          if (nBtn) nBtn.href = url;
+          document.querySelectorAll('[data-dl-trigger]').forEach((a) => { a.href = url; });
         }
         const ver = document.getElementById('version-label');
-        if (ver && rel.tag_name) {
-          ver.textContent = `${rel.tag_name} · Windows`;
+        if (ver && latest.tag_name) ver.textContent = latest.tag_name;
+
+        const totalDl = releases.reduce((sum, rel) => sum + (rel.assets || []).reduce((s, a) => s + (a.download_count || 0), 0), 0);
+        const dlChip = document.getElementById('dl-counter-chip');
+        const dlText = document.getElementById('dl-counter-text');
+        if (dlChip && dlText && totalDl > 0) {
+          dlText.textContent = `${totalDl.toLocaleString('ru-RU')} скачиваний`;
+          dlChip.style.display = 'inline-flex';
         }
+
+        const clTitle = document.getElementById('changelog-title');
+        const clNotes = document.getElementById('changelog-notes');
+        if (clTitle && latest.tag_name) clTitle.textContent = `Последнее обновление · ${latest.tag_name}`;
+        if (clNotes && latest.body) clNotes.textContent = latest.body.slice(0, 650);
       })
       .catch(() => {});
   </script>
