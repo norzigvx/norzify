@@ -424,6 +424,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   waveShowVibeBadge: true,
   waveDriftSpeed: 'slow',
   waveBloomIntensity: 1.1,
+  waveDiversity: 20,
   nowPlayingStyle: 'nebula',
   fullscreenViz: 'spectrum',
   fullscreenCoverAnim: 'bounce',
@@ -1013,7 +1014,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ isWaveLoading: true, waveMood: targetMood, isWaveActive: true, waveSeedTrack: null });
       try {
         const followedNames = (get().settings.followedArtists || []).map((a) => a.name);
-        const tracks = await window.norzi.generateWave(targetMood, [], targetLang, followedNames);
+        const diversity = get().settings.waveDiversity ?? 20;
+        const tracks = await window.norzi.generateWave(targetMood, [], targetLang, followedNames, diversity);
         set({ waveTracks: tracks, isWaveLoading: false });
         if (tracks.length > 0) {
           await get().playTrack(tracks[0], tracks, false, true);
@@ -1065,13 +1067,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ isWaveLoading: true });
       try {
         const followedNames = (settings.followedArtists || []).map((a) => a.name);
+        const diversity = settings.waveDiversity ?? 20;
         const more = waveSeedTrack
           ? await window.norzi.generateWaveByTrack(waveSeedTrack, queue.map((t) => t.id))
           : await window.norzi.generateWave(
               waveMood,
               queue.map((t) => t.id),
               waveLanguage || 'auto',
-              followedNames
+              followedNames,
+              diversity
             );
         if (more.length > 0) {
           set((s) => ({

@@ -884,8 +884,14 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle(
     'wave:generate',
-    (_, mood: WaveMood, excludeIds: string[], language?: 'auto' | 'ru' | 'en', followedArtists?: string[]) =>
-      waveService.generateWave(mood, excludeIds, language || 'auto', followedArtists || [])
+    (
+      _,
+      mood: WaveMood,
+      excludeIds: string[],
+      language?: 'auto' | 'ru' | 'en',
+      followedArtists?: string[],
+      diversity?: number
+    ) => waveService.generateWave(mood, excludeIds, language || 'auto', followedArtists || [], diversity ?? 20)
   );
   ipcMain.handle('wave:generateByTrack', (_, seedTrack: any, excludeIds: string[] = []) =>
     waveService.generateWaveByTrack(seedTrack, excludeIds)

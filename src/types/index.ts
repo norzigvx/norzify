@@ -284,6 +284,7 @@ export interface AppSettings {
   waveShowVibeBadge: boolean;
   waveDriftSpeed: 'calm' | 'slow' | 'normal';
   waveBloomIntensity: number;
+  waveDiversity: number;
   nowPlayingStyle?: 'nebula' | 'pulse' | 'minimal';
   fullscreenViz: FullscreenViz;
   fullscreenCoverAnim: FullscreenCoverAnim;
@@ -350,7 +351,8 @@ export interface NorziAPI {
     mood: WaveMood,
     excludeIds: string[],
     language?: WaveLanguage,
-    followedArtists?: string[]
+    followedArtists?: string[],
+    diversity?: number
   ) => Promise<Track[]>;
   generateWaveByTrack: (seedTrack: Track, excludeIds?: string[]) => Promise<Track[]>;
   toggleMiniWidget: () => Promise<boolean>;

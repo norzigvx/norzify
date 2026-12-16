@@ -143,6 +143,7 @@ export const HomeView: React.FC = () => {
     queue,
     queueIndex,
     settings,
+    updateSettings,
     startWave,
     setWaveMood,
     setWaveLanguage,
@@ -155,6 +156,29 @@ export const HomeView: React.FC = () => {
   const [waveCfgOpen, setWaveCfgOpen] = useState(false);
   const [isCoverLight, setIsCoverLight] = useState(false);
   const [sphereHoverTilt, setSphereHoverTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, hovered: false });
+  const [diversityPulse, setDiversityPulse] = useState<{ seq: number; dir: 'up' | 'down' } | null>(null);
+  const waveDiversity = Math.max(0, Math.min(80, settings.waveDiversity ?? 20));
+  const waveDiversityRatio = waveDiversity / 80;
+
+  const getDiversityLabel = (val: number) => {
+    if (val === 0) return 'Строго по вкусу';
+    if (val <= 25) return 'Золотой баланс';
+    if (val <= 50) return 'Свежие открытия';
+    return 'Максимум новых + TikTok';
+  };
+
+  const applyDiversityChange = (nextVal: number, triggerWaveRefresh = false) => {
+    const clamped = Math.max(0, Math.min(80, Math.round(nextVal)));
+    if (clamped !== waveDiversity) {
+      setDiversityPulse({ seq: Date.now() + Math.random(), dir: clamped > waveDiversity ? 'up' : 'down' });
+      updateSettings({ waveDiversity: clamped });
+    }
+    if (triggerWaveRefresh && isWaveActive) {
+      setTimeout(() => {
+        startWave(waveMood);
+      }, 120);
+    }
+  };
 
   // Wave customization settings from Вид -> Моя волна
   const kineticStyle = settings.waveKineticStyle || 'orbital';
@@ -941,20 +965,224 @@ export const HomeView: React.FC = () => {
                     )}
                   </AnimatePresence>
 
-                  {/* Popover: Mood + Language */}
+                  {/* Popover: Mood + Language + 3D Diversity */}
                   <AnimatePresence>
                     {waveCfgOpen && (
                       <motion.div
-                        initial={{ opacity: 0, y: 8, scale: 0.95 }}
+                        onClick={(e) => e.stopPropagation()}
+                        initial={{ opacity: 0, y: 10, scale: 0.94 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 6, scale: 0.95 }}
-                        transition={{ duration: 0.16 }}
-                        className={`absolute left-1/2 -translate-x-1/2 top-12 w-64 rounded-2xl border shadow-2xl p-3 z-50 space-y-3 text-left ${
+                        exit={{ opacity: 0, y: 6, scale: 0.94 }}
+                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                        style={{
+                          boxShadow: isLightTheme
+                            ? `0 22px 50px rgba(0,0,0,0.16), 0 0 36px ${bloomRgba(activeBloom, 0.18 + waveDiversityRatio * 0.18)}`
+                            : `0 24px 60px rgba(0,0,0,0.78), 0 0 ${24 + waveDiversityRatio * 30}px ${bloomRgba(activeBloom, 0.22 + waveDiversityRatio * 0.26)}`
+                        }}
+                        className={`absolute left-1/2 -translate-x-1/2 top-12 w-[312px] rounded-2xl border p-3.5 z-50 space-y-3.5 text-left backdrop-blur-2xl ${
                           isLightTheme
-                            ? 'bg-white border-black/12 text-black'
-                            : 'bg-[#0C0C12] border-white/15 text-white'
+                            ? 'bg-white/95 border-black/12 text-black'
+                            : 'bg-[#0B0B12]/95 border-white/15 text-white'
                         }`}
                       >
+                        {/* 3D Diversity Slider with ChatGPT-style cover-colored Energy Surge */}
+                        <TiltCard3D
+                          maxTilt={7}
+                          lift={2}
+                          className={`relative rounded-2xl border p-3 overflow-hidden transition-colors ${
+                            isLightTheme
+                              ? 'bg-black/[0.03] border-black/[0.08]'
+                              : 'bg-white/[0.04] border-white/[0.10]'
+                          }`}
+                          style={{
+                            boxShadow: `inset 0 0 ${14 + waveDiversityRatio * 24}px ${bloomRgba(activeBloom, 0.14 + waveDiversityRatio * 0.28)}`
+                          }}
+                        >
+                          {/* Ambient cover-color bloom glow behind slider */}
+                          <motion.div
+                            className="pointer-events-none absolute -inset-4 rounded-3xl blur-2xl"
+                            animate={{
+                              opacity: 0.22 + waveDiversityRatio * 0.55,
+                              scale: 0.92 + waveDiversityRatio * 0.22
+                            }}
+                            transition={{ duration: 0.35, ease: 'easeOut' }}
+                            style={{
+                              background: `radial-gradient(circle at ${12 + waveDiversityRatio * 76}% 55%, ${bloomRgba(activeBloom, 0.65)}, transparent 72%)`
+                            }}
+                          />
+
+                          {/* ChatGPT-like Energy Surge Sweep Wave on increase / decrease */}
+                          <AnimatePresence>
+                            {diversityPulse && (
+                              <motion.div
+                                key={diversityPulse.seq}
+                                initial={{
+                                  x: diversityPulse.dir === 'up' ? '-115%' : '115%',
+                                  opacity: 0.95
+                                }}
+                                animate={{
+                                  x: diversityPulse.dir === 'up' ? '135%' : '-135%',
+                                  opacity: 0
+                                }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.62, ease: [0.16, 1, 0.3, 1] }}
+                                className="pointer-events-none absolute inset-y-0 w-2/3 blur-md"
+                                style={{
+                                  background: `linear-gradient(90deg, transparent, ${bloomRgba(activeBloom, diversityPulse.dir === 'up' ? 0.85 : 0.45)}, rgba(255,255,255,${diversityPulse.dir === 'up' ? 0.45 : 0.15}), transparent)`
+                                }}
+                              />
+                            )}
+                          </AnimatePresence>
+
+                          {/* Expanding radial ring burst on level boost (ChatGPT reasoning upgrade vibe) */}
+                          <AnimatePresence>
+                            {diversityPulse && diversityPulse.dir === 'up' && (
+                              <motion.div
+                                key={`ring-${diversityPulse.seq}`}
+                                initial={{ scale: 0.35, opacity: 0.85 }}
+                                animate={{ scale: 2.4, opacity: 0 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.68, ease: [0.16, 1, 0.3, 1] }}
+                                className="pointer-events-none absolute top-1/2 -translate-y-1/2 w-24 h-24 rounded-full"
+                                style={{
+                                  left: `calc(${waveDiversityRatio * 100}% - 48px)`,
+                                  border: `2px solid ${bloomRgba(activeBloom, 0.9)}`,
+                                  boxShadow: `0 0 26px ${bloomRgba(activeBloom, 0.8)}`
+                                }}
+                              />
+                            )}
+                          </AnimatePresence>
+
+                          <motion.div
+                            key={diversityPulse ? `card-${diversityPulse.seq}` : 'card-idle'}
+                            initial={
+                              diversityPulse
+                                ? {
+                                    scale: diversityPulse.dir === 'up' ? 1.028 : 0.985
+                                  }
+                                : false
+                            }
+                            animate={{ scale: 1 }}
+                            transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                            className="relative z-10 space-y-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div>
+                                <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                                  Разнообразие
+                                </div>
+                                <div className={`text-[11px] font-medium ${isLightTheme ? 'text-zinc-600' : 'text-zinc-300'}`}>
+                                  {getDiversityLabel(waveDiversity)}
+                                </div>
+                              </div>
+
+                              <div
+                                className="relative h-7 min-w-[54px] px-2.5 rounded-xl border flex items-center justify-center overflow-hidden"
+                                style={{
+                                  borderColor: bloomRgba(activeBloom, 0.45 + waveDiversityRatio * 0.45),
+                                  background: bloomRgba(activeBloom, 0.14 + waveDiversityRatio * 0.22),
+                                  boxShadow: `0 0 ${10 + waveDiversityRatio * 18}px ${bloomRgba(activeBloom, 0.35 + waveDiversityRatio * 0.4)}`
+                                }}
+                              >
+                                <AnimatePresence mode="popLayout" initial={false}>
+                                  <motion.span
+                                    key={waveDiversity}
+                                    initial={{
+                                      y: diversityPulse?.dir === 'down' ? -12 : 12,
+                                      opacity: 0,
+                                      scale: 0.85
+                                    }}
+                                    animate={{ y: 0, opacity: 1, scale: 1 }}
+                                    exit={{
+                                      y: diversityPulse?.dir === 'down' ? 12 : -12,
+                                      opacity: 0,
+                                      scale: 0.85
+                                    }}
+                                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                                    className="text-xs font-extrabold font-mono tracking-tight text-white drop-shadow"
+                                  >
+                                    {waveDiversity}%
+                                  </motion.span>
+                                </AnimatePresence>
+                              </div>
+                            </div>
+
+                            {/* Custom glowing 3D slider track */}
+                            <div className="relative h-7 flex items-center">
+                              <div className={`w-full h-2 rounded-full overflow-hidden ${isLightTheme ? 'bg-black/10' : 'bg-white/10'}`}>
+                                <motion.div
+                                  className="h-full rounded-full"
+                                  animate={{ width: `${waveDiversityRatio * 100}%` }}
+                                  transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+                                  style={{
+                                    background: `linear-gradient(90deg, ${bloomRgba(activeBloom, 0.55)}, ${bloomRgba(activeBloom, 1)})`,
+                                    boxShadow: `0 0 ${10 + waveDiversityRatio * 18}px ${bloomRgba(activeBloom, 0.85)}`
+                                  }}
+                                />
+                              </div>
+
+                              {/* Glowing thumb */}
+                              <motion.div
+                                className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-2"
+                                animate={{
+                                  left: `${waveDiversityRatio * 100}%`,
+                                  scale: diversityPulse ? (diversityPulse.dir === 'up' ? 1.28 : 0.92) : 1
+                                }}
+                                transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                                style={{
+                                  borderColor: bloomRgba(activeBloom, 0.95),
+                                  boxShadow: `0 0 ${12 + waveDiversityRatio * 18}px ${bloomRgba(activeBloom, 0.95)}`
+                                }}
+                              />
+
+                              <input
+                                type="range"
+                                min={0}
+                                max={80}
+                                step={5}
+                                value={waveDiversity}
+                                onChange={(e) => applyDiversityChange(Number(e.target.value), false)}
+                                onPointerUp={(e) => applyDiversityChange(Number((e.target as HTMLInputElement).value), true)}
+                                onTouchEnd={(e) => applyDiversityChange(Number((e.target as HTMLInputElement).value), true)}
+                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
+                                aria-label="Разнообразие Моей волны"
+                              />
+                            </div>
+
+                            {/* Quick step pills 0% .. 80% */}
+                            <div className="grid grid-cols-5 gap-1">
+                              {[0, 20, 40, 60, 80].map((preset) => {
+                                const isSel = waveDiversity === preset;
+                                return (
+                                  <button
+                                    key={preset}
+                                    type="button"
+                                    onClick={() => applyDiversityChange(preset, true)}
+                                    style={
+                                      isSel
+                                        ? {
+                                            background: bloomRgba(activeBloom, 0.28),
+                                            borderColor: bloomRgba(activeBloom, 0.8),
+                                            boxShadow: `0 0 14px ${bloomRgba(activeBloom, 0.45)}`
+                                          }
+                                        : undefined
+                                    }
+                                    className={`py-1 rounded-lg text-[10px] font-bold font-mono border transition-all ${
+                                      isSel
+                                        ? 'text-white scale-[1.03]'
+                                        : isLightTheme
+                                          ? 'bg-black/[0.04] hover:bg-black/[0.08] text-zinc-600 border-black/[0.06]'
+                                          : 'bg-white/[0.04] hover:bg-white/[0.10] text-zinc-400 hover:text-white border-white/[0.08]'
+                                    }`}
+                                  >
+                                    {preset}%
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </motion.div>
+                        </TiltCard3D>
+
                         <div>
                           <div className="px-1 pb-1.5 text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
                             Настроение
