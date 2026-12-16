@@ -515,6 +515,14 @@
       gap: 20px;
     }
 
+    .hero-left-lead {
+      font-size: clamp(16px, 2vw, 24px);
+      line-height: 1.3;
+      color: rgba(255, 255, 255, 0.92);
+      text-shadow: 0 0 30px rgba(255, 255, 255, 0.24);
+      user-select: none;
+    }
+
     /* Animated halo rings behind the big white Download button */
     .btn-orbit-wrap {
       position: relative;
@@ -1536,8 +1544,9 @@
     </div>
 
     <div class="hero-split">
-      <!-- Left: Big White Animated Download Button + OS Compatibility + Live Stats -->
+      <!-- Left: Lead Text + Big White Animated Download Button + OS Compatibility + Live Stats -->
       <div class="hero-left">
+        <div class="hero-left-lead font-druk">Все - в одном, Все - бесплатно.</div>
         <div class="btn-orbit-wrap" id="hero-btn-wrap">
           <div class="btn-halo"></div>
           <div class="btn-ring"></div>
