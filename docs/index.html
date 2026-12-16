@@ -306,13 +306,51 @@
     }
 
     .hero-brand-tagline {
-      font-size: clamp(12px, 1.55vw, 19px);
-      color: rgba(255, 255, 255, 0.76);
+      font-size: clamp(13px, 1.65vw, 21px);
+      color: rgba(255, 255, 255, 0.78);
       letter-spacing: 0.02em;
       text-align: center;
-      text-shadow: 0 0 30px rgba(255, 255, 255, 0.26);
+      text-shadow: 0 0 32px rgba(255, 255, 255, 0.28);
       user-select: none;
       will-change: transform;
+      opacity: 0;
+      animation: hero-fade 1.15s cubic-bezier(0.16, 1, 0.3, 1) 0.24s forwards;
+    }
+
+    .hero-middle-stack {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-evenly;
+      flex: 1;
+      width: 100%;
+      max-height: 58vh;
+      perspective: 1200px;
+    }
+
+    /* ==================== 3D FLOATING BACKGROUND WORDS (20% OPACITY + CAMERA BLUR + BLOOM) ==================== */
+    .bg-words-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 4;
+      overflow: hidden;
+      perspective: 1200px;
+    }
+
+    .bg-word {
+      position: absolute;
+      font-family: 'Druk Wide Bold', 'Montserrat', sans-serif;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.20);
+      letter-spacing: 0.08em;
+      white-space: nowrap;
+      user-select: none;
+      text-shadow:
+        0 0 28px rgba(255, 255, 255, 0.32),
+        0 0 64px rgba(255, 255, 255, 0.14);
+      will-change: transform;
+      transform-style: preserve-3d;
     }
 
     .hero-center {
@@ -1037,6 +1075,18 @@
   </div>
   <div id="cursor-aura" aria-hidden="true"></div>
 
+  <!-- 3D Floating Background Words (20% white, camera DOF blur & bloom) -->
+  <div id="bg-words-layer" class="bg-words-layer" aria-hidden="true">
+    <span class="bg-word" data-depth="1.35" data-blur="2.2" style="left: 7%; top: 20%; font-size: clamp(18px, 2.3vw, 30px);">бесплатно</span>
+    <span class="bg-word" data-depth="0.95" data-blur="3.2" style="right: 8%; top: 24%; font-size: clamp(16px, 2vw, 26px);">удобно</span>
+    <span class="bg-word" data-depth="1.55" data-blur="1.6" style="left: 11%; top: 66%; font-size: clamp(20px, 2.6vw, 34px);">красиво</span>
+    <span class="bg-word" data-depth="1.15" data-blur="2.6" style="right: 10%; top: 62%; font-size: clamp(18px, 2.3vw, 30px);">нишево</span>
+    <span class="bg-word" data-depth="0.75" data-blur="3.8" style="left: 22%; top: 43%; font-size: clamp(14px, 1.6vw, 20px);">без рекламы</span>
+    <span class="bg-word" data-depth="1.25" data-blur="2.4" style="right: 19%; top: 44%; font-size: clamp(14px, 1.7vw, 22px);">минимализм</span>
+    <span class="bg-word" data-depth="0.85" data-blur="3.4" style="left: 18%; top: 82%; font-size: clamp(13px, 1.5vw, 19px);">твой вайб</span>
+    <span class="bg-word" data-depth="1.45" data-blur="1.9" style="right: 18%; top: 80%; font-size: clamp(14px, 1.6vw, 21px);">в моменте</span>
+  </div>
+
   <!-- ==================== FLOATING PARALLAX TOP TABS ==================== -->
   <div class="top-nav-stage">
     <nav id="top-nav-pill" class="top-nav-pill" aria-label="Навигация">
@@ -1064,28 +1114,31 @@
   <header id="download-top" class="hero-screen">
     <div id="hero-brand" class="hero-brand">
       <div id="hero-brand-name" class="hero-brand-name font-druk">Norzify</div>
-      <div id="hero-brand-tagline" class="hero-brand-tagline font-druk">Всё, что нужно для Музыки.</div>
     </div>
 
-    <div class="hero-center">
-      <div class="btn-orbit-wrap" id="hero-btn-wrap">
-        <div class="btn-halo"></div>
-        <div class="btn-ring"></div>
-        <div class="btn-ring-2"></div>
-        <a
-          id="hero-download"
-          href="https://github.com/norzigvx/norzify/releases/latest"
-          class="download-hero-btn"
-        >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3v12" />
-            <path d="m7 11 5 5 5-5" />
-            <path d="M5 20h14" />
-          </svg>
-          <span>Скачать</span>
-        </a>
+    <div class="hero-middle-stack">
+      <div id="hero-brand-tagline" class="hero-brand-tagline font-druk">Всё, что нужно для Музыки.</div>
+
+      <div class="hero-center">
+        <div class="btn-orbit-wrap" id="hero-btn-wrap">
+          <div class="btn-halo"></div>
+          <div class="btn-ring"></div>
+          <div class="btn-ring-2"></div>
+          <a
+            id="hero-download"
+            href="https://github.com/norzigvx/norzify/releases/latest"
+            class="download-hero-btn"
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v12" />
+              <path d="m7 11 5 5 5-5" />
+              <path d="M5 20h14" />
+            </svg>
+            <span>Скачать</span>
+          </a>
+        </div>
+        <div id="version-label" class="hero-version">Windows · Portable</div>
       </div>
-      <div id="version-label" class="hero-version">Windows · Portable</div>
     </div>
 
     <a href="#details" class="scroll-cue" aria-label="Прокрутить вниз">
@@ -1433,6 +1486,7 @@
       const topNavPill = document.getElementById('top-nav-pill');
       const heroBrandName = document.getElementById('hero-brand-name');
       const heroBrandTagline = document.getElementById('hero-brand-tagline');
+      const bgWords = Array.from(document.querySelectorAll('.bg-word'));
       const scrollProg = document.getElementById('scroll-progress');
       const backToTop = document.getElementById('back-to-top');
       const heroBtnWrap = document.getElementById('hero-btn-wrap');
@@ -1538,6 +1592,21 @@
           const rx = -pointer.sy * 5.5;
           const ry = pointer.sx * 6.5;
           heroBrandTagline.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 14px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+        }
+
+        // 3D Floating Background Words (20% white, camera blur, bloom + 3D drift)
+        for (let wi = 0; wi < bgWords.length; wi++) {
+          const wEl = bgWords[wi];
+          const depth = parseFloat(wEl.getAttribute('data-depth') || '1');
+          const baseBlur = parseFloat(wEl.getAttribute('data-blur') || '2.4');
+          const driftX = Math.sin(now * 0.00045 + wi * 1.7) * 14 * depth;
+          const driftY = Math.cos(now * 0.00038 + wi * 2.1) * 10 * depth;
+          const px = pointer.sx * 36 * depth + driftX;
+          const py = pointer.sy * 24 * depth + driftY - currentScroll * 0.14 * depth;
+          const rx = -pointer.sy * 9 * depth;
+          const ry = pointer.sx * 11 * depth;
+          wEl.style.filter = `blur(${baseBlur.toFixed(1)}px)`;
+          wEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
         }
 
         // --- Draw 3D Stars ---
