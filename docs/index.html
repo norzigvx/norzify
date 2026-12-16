@@ -67,6 +67,7 @@
       --text: #ffffff;
       --muted: #9ca3af;
       --dim: #52525b;
+      --accent-rgb: 255, 255, 255;
     }
 
     * {
@@ -118,8 +119,8 @@
       height: 2px;
       width: 0%;
       z-index: 100;
-      background: linear-gradient(90deg, rgba(255,255,255,0.25), #ffffff);
-      box-shadow: 0 0 14px rgba(255, 255, 255, 0.85);
+      background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.28), rgb(var(--accent-rgb)));
+      box-shadow: 0 0 14px rgba(var(--accent-rgb), 0.85);
       pointer-events: none;
     }
 
@@ -161,13 +162,14 @@
       border-radius: 9999px;
       background: radial-gradient(
         circle,
-        rgba(255, 255, 255, 0.17) 0%,
-        rgba(255, 255, 255, 0.075) 32%,
-        rgba(255, 255, 255, 0.02) 58%,
+        rgba(var(--accent-rgb), 0.20) 0%,
+        rgba(var(--accent-rgb), 0.085) 32%,
+        rgba(var(--accent-rgb), 0.025) 58%,
         transparent 74%
       );
       filter: blur(44px);
       animation: bloom-breathe 7.5s ease-in-out infinite;
+      transition: background 0.7s ease;
       will-change: transform, opacity;
     }
 
@@ -181,11 +183,12 @@
       border-radius: 9999px;
       background: radial-gradient(
         ellipse at center,
-        rgba(255, 255, 255, 0.11) 0%,
-        rgba(255, 255, 255, 0.025) 52%,
+        rgba(var(--accent-rgb), 0.13) 0%,
+        rgba(var(--accent-rgb), 0.03) 52%,
         transparent 75%
       );
       filter: blur(55px);
+      transition: background 0.7s ease;
     }
 
     #cursor-aura {
@@ -197,7 +200,7 @@
       border-radius: 9999px;
       pointer-events: none;
       z-index: 3;
-      background: radial-gradient(circle, rgba(255, 255, 255, 0.07) 0%, transparent 68%);
+      background: radial-gradient(circle, rgba(var(--accent-rgb), 0.085) 0%, transparent 68%);
       filter: blur(26px);
       transform: translate(-50%, -50%);
       opacity: 0;
@@ -431,32 +434,91 @@
       border-radius: 9999px;
       background: radial-gradient(
         ellipse at center,
-        rgba(255, 255, 255, 0.36) 0%,
-        rgba(255, 255, 255, 0.11) 45%,
+        rgba(var(--accent-rgb), 0.40) 0%,
+        rgba(var(--accent-rgb), 0.12) 45%,
         transparent 72%
       );
       filter: blur(28px);
       pointer-events: none;
       animation: halo-pulse 4.4s ease-in-out infinite;
-      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease, background 0.6s ease;
     }
 
     .btn-ring {
       position: absolute;
       inset: -14px;
       border-radius: 9999px;
-      border: 1px solid rgba(255, 255, 255, 0.20);
+      border: 1px solid rgba(var(--accent-rgb), 0.24);
       pointer-events: none;
       animation: ring-breathe 4.4s ease-in-out infinite;
+      transition: border-color 0.6s ease;
     }
 
     .btn-ring-2 {
       position: absolute;
       inset: -30px;
       border-radius: 9999px;
-      border: 1px solid rgba(255, 255, 255, 0.08);
+      border: 1px dashed rgba(var(--accent-rgb), 0.14);
       pointer-events: none;
-      animation: ring-breathe 4.4s ease-in-out 0.7s infinite;
+      animation: ring-spin 24s linear infinite;
+      transition: border-color 0.6s ease;
+    }
+
+    @keyframes ring-spin {
+      from { transform: rotate(0deg) scale(1); }
+      to { transform: rotate(360deg) scale(1); }
+    }
+
+    /* Minimalist Theme Picker on Hero Screen */
+    .hero-bottom-bar {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      opacity: 0;
+      animation: hero-fade 1s ease 0.72s forwards;
+    }
+
+    .theme-dock {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 7px 12px;
+      border-radius: 9999px;
+      background: rgba(12, 12, 16, 0.56);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.10);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+    }
+
+    .theme-dock-label {
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.45);
+      padding: 0 4px 0 6px;
+      user-select: none;
+    }
+
+    .theme-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 9999px;
+      border: 1.5px solid rgba(255, 255, 255, 0.25);
+      cursor: pointer;
+      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.2s ease;
+    }
+
+    .theme-dot:hover {
+      transform: scale(1.2);
+    }
+
+    .theme-dot.active {
+      transform: scale(1.24);
+      border-color: #ffffff;
+      box-shadow: 0 0 14px currentColor;
     }
 
     @keyframes halo-pulse {
@@ -1183,9 +1245,21 @@
       </div>
     </div>
 
-    <a href="#details" class="scroll-cue" aria-label="Прокрутить вниз">
-      <div class="scroll-line"></div>
-    </a>
+    <div class="hero-bottom-bar">
+      <div class="theme-dock" role="group" aria-label="Темы оформления">
+        <span class="theme-dock-label">Тема</span>
+        <button type="button" class="theme-dot active" data-theme-id="oled" data-rgb="255, 255, 255" style="background: #ffffff; color: #ffffff;" title="OLED Белый"></button>
+        <button type="button" class="theme-dot" data-theme-id="nebula" data-rgb="168, 85, 247" style="background: #a855f7; color: #a855f7;" title="Космический фиолетовый"></button>
+        <button type="button" class="theme-dot" data-theme-id="arctic" data-rgb="56, 189, 248" style="background: #38bdf8; color: #38bdf8;" title="Ледяной неон"></button>
+        <button type="button" class="theme-dot" data-theme-id="crimson" data-rgb="244, 63, 94" style="background: #f43f5e; color: #f43f5e;" title="Рубиновый импульс"></button>
+        <button type="button" class="theme-dot" data-theme-id="emerald" data-rgb="52, 211, 153" style="background: #34d399; color: #34d399;" title="Изумрудный космос"></button>
+        <button type="button" class="theme-dot" data-theme-id="gold" data-rgb="251, 191, 36" style="background: #fbbf24; color: #fbbf24;" title="Золотой закат"></button>
+      </div>
+
+      <a href="#details" class="scroll-cue" aria-label="Прокрутить вниз">
+        <div class="scroll-line"></div>
+      </a>
+    </div>
   </header>
 
   <!-- ==================== 3D SCROLL INFORMATION PANELS ==================== -->
@@ -1497,8 +1571,30 @@
       px: window.innerWidth / 2,
       py: window.innerHeight / 2,
       active: false,
-      heroBoost: 0
+      heroBoost: 0,
+      accentRgb: '255, 255, 255'
     };
+
+    // Theme switcher on hero screen
+    (() => {
+      const dots = Array.from(document.querySelectorAll('.theme-dot'));
+      const applyTheme = (id) => {
+        const dot = dots.find((d) => d.getAttribute('data-theme-id') === id) || dots[0];
+        if (!dot) return;
+        const rgb = dot.getAttribute('data-rgb') || '255, 255, 255';
+        pointer.accentRgb = rgb;
+        document.documentElement.style.setProperty('--accent-rgb', rgb);
+        dots.forEach((d) => d.classList.toggle('active', d === dot));
+        try { localStorage.setItem('norzify_site_theme', id); } catch {}
+      };
+      dots.forEach((d) => {
+        d.addEventListener('click', () => applyTheme(d.getAttribute('data-theme-id')));
+      });
+      try {
+        const saved = localStorage.getItem('norzify_site_theme');
+        if (saved) applyTheme(saved);
+      } catch {}
+    })();
 
     const cursorAura = document.getElementById('cursor-aura');
     window.addEventListener('mousemove', (e) => {
@@ -1721,11 +1817,12 @@
           const grad = wCtx.createLinearGradient(0, 0, w, 0);
           const edgeAlpha = 0;
           const midAlpha = Math.min(0.62, layer.alpha * (1 + pointer.heroBoost * 0.55));
-          grad.addColorStop(0, `rgba(255, 255, 255, ${edgeAlpha})`);
-          grad.addColorStop(0.18, `rgba(255, 255, 255, ${(midAlpha * 0.7).toFixed(3)})`);
-          grad.addColorStop(0.5, `rgba(255, 255, 255, ${midAlpha.toFixed(3)})`);
-          grad.addColorStop(0.82, `rgba(255, 255, 255, ${(midAlpha * 0.7).toFixed(3)})`);
-          grad.addColorStop(1, `rgba(255, 255, 255, ${edgeAlpha})`);
+          const waveRgb = pointer.accentRgb || '255, 255, 255';
+          grad.addColorStop(0, `rgba(${waveRgb}, ${edgeAlpha})`);
+          grad.addColorStop(0.18, `rgba(${waveRgb}, ${(midAlpha * 0.7).toFixed(3)})`);
+          grad.addColorStop(0.5, `rgba(${waveRgb}, ${midAlpha.toFixed(3)})`);
+          grad.addColorStop(0.82, `rgba(${waveRgb}, ${(midAlpha * 0.7).toFixed(3)})`);
+          grad.addColorStop(1, `rgba(${waveRgb}, ${edgeAlpha})`);
 
           wCtx.beginPath();
           const step = 16;
@@ -1757,7 +1854,7 @@
 
           wCtx.strokeStyle = grad;
           wCtx.lineWidth = layer.width;
-          wCtx.shadowColor = 'rgba(255, 255, 255, 0.45)';
+          wCtx.shadowColor = `rgba(${pointer.accentRgb || '255, 255, 255'}, 0.50)`;
           wCtx.shadowBlur = 12 + pointer.heroBoost * 10;
           wCtx.stroke();
         }
