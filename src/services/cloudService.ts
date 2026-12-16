@@ -709,6 +709,12 @@ function hydrateTrackFromCloud(raw: any, isLiked = false): Track {
   };
 }
 
+export interface CloudFollowedArtist {
+  name: string;
+  avatarUrl: string | null;
+  followedAt: number;
+}
+
 export interface FullCloudAccountState {
   statsRowExists: boolean;
   likes: Track[] | null;
@@ -716,6 +722,7 @@ export interface FullCloudAccountState {
   dislikes: Array<{ trackId: string; artist: string; title: string; tokens: string; dislikedAt: number }> | null;
   searchHistory: string[] | null;
   playlists: CloudPlaylistRow[] | null;
+  followedArtists: CloudFollowedArtist[] | null;
   playlistError?: string;
 }
 
@@ -766,6 +773,18 @@ export async function pullFullCloudAccountState(): Promise<FullCloudAccountState
       ? row.search_history_json.map((s: any) => String(s)).filter(Boolean).slice(0, 20)
       : null;
 
+    const rawTracksArr: any[] = Array.isArray(row?.tracks_json) ? row.tracks_json : [];
+    const followedEntry = rawTracksArr.find((x: any) => x && x.__followedArtists && Array.isArray(x.artists));
+    const followedArtists: CloudFollowedArtist[] | null = followedEntry
+      ? followedEntry.artists
+          .filter((a: any) => a && typeof a.name === 'string' && a.name.trim())
+          .map((a: any) => ({
+            name: String(a.name).trim(),
+            avatarUrl: a.avatarUrl ? String(a.avatarUrl) : null,
+            followedAt: Number(a.followedAt) || Date.now()
+          }))
+      : null;
+
     return {
       statsRowExists: Boolean(row),
       likes,
@@ -773,6 +792,7 @@ export async function pullFullCloudAccountState(): Promise<FullCloudAccountState
       dislikes,
       searchHistory,
       playlists: playlistsRes.error ? null : ((playlistsRes.data || []) as CloudPlaylistRow[]),
+      followedArtists,
       playlistError: playlistsRes.error?.message
     };
   } catch {
@@ -1093,6 +1113,41 @@ export async function saveCloudArtistExploration(state: ArtistExplorationState):
   }
 }
 
+export async function pushCloudFollowedArtists(artists: CloudFollowedArtist[]): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return false;
+
+    const clean = (artists || [])
+      .filter((a) => a && typeof a.name === 'string' && a.name.trim())
+      .map((a) => ({
+        name: a.name.trim(),
+        avatarUrl: a.avatarUrl || null,
+        followedAt: Number(a.followedAt) || Date.now()
+      }))
+      .slice(0, 200);
+
+    const { data: existing } = await supabase
+      .from('user_stats')
+      .select('listening_seconds, tracks_json')
+      .eq('user_id', uid)
+      .maybeSingle();
+
+    const arr: any[] = Array.isArray(existing?.tracks_json) ? existing.tracks_json : [];
+    const rest = arr.filter((x: any) => x && !x.__followedArtists);
+    const { error } = await supabase.from('user_stats').upsert({
+      user_id: uid,
+      listening_seconds: Number(existing?.listening_seconds) || 0,
+      tracks_json: [{ __followedArtists: true, artists: clean }, ...rest.slice(0, 298)],
+      updated_at: new Date().toISOString()
+    });
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
 export async function syncCloudStatsWithLocal(): Promise<boolean> {
   try {
     const { data } = await supabase.auth.getSession();
@@ -1104,14 +1159,22 @@ export async function syncCloudStatsWithLocal(): Promise<boolean> {
     let shelfEntry: any = null;
     let roomTimeEntry: any = null;
     let explorationEntry: any = null;
+    let followedEntry: any = null;
     if (remoteRow) {
       const rawRemoteTracks: any[] = Array.isArray(remoteRow.tracks_json) ? remoteRow.tracks_json : [];
       pinnedEntry = rawRemoteTracks.find((x: any) => x && x.__pinnedFavorite && x.track) || null;
       shelfEntry = rawRemoteTracks.find((x: any) => x && x.__tasteShelf && x.shelf) || null;
       roomTimeEntry = rawRemoteTracks.find((x: any) => x && x.__roomTimeTogether && x.byFriend) || null;
       explorationEntry = rawRemoteTracks.find((x: any) => x && x.__artistExploration && x.exploration) || null;
+      followedEntry = rawRemoteTracks.find((x: any) => x && x.__followedArtists && Array.isArray(x.artists)) || null;
       const cleanRemoteTracks = rawRemoteTracks.filter(
-        (x: any) => x && !x.__pinnedFavorite && !x.__tasteShelf && !x.__roomTimeTogether && !x.__artistExploration
+        (x: any) =>
+          x &&
+          !x.__pinnedFavorite &&
+          !x.__tasteShelf &&
+          !x.__roomTimeTogether &&
+          !x.__artistExploration &&
+          !x.__followedArtists
       );
       const remoteSnap: CloudStatsSnapshot = {
         listeningSeconds: Number(remoteRow.listening_seconds) || 0,
@@ -1144,6 +1207,7 @@ export async function syncCloudStatsWithLocal(): Promise<boolean> {
       if (shelfEntry) metaEntries.push(shelfEntry);
       if (roomTimeEntry) metaEntries.push(roomTimeEntry);
       if (explorationEntry) metaEntries.push(explorationEntry);
+      if (followedEntry) metaEntries.push(followedEntry);
       const finalTracks = [...metaEntries, ...mergedTracks];
       const payload: Record<string, any> = {
         user_id: uid,

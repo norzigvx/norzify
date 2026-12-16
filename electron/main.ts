@@ -882,8 +882,10 @@ function registerIpcHandlers(): void {
     return null;
   });
 
-  ipcMain.handle('wave:generate', (_, mood: WaveMood, excludeIds: string[], language?: 'auto' | 'ru' | 'en') =>
-    waveService.generateWave(mood, excludeIds, language || 'auto')
+  ipcMain.handle(
+    'wave:generate',
+    (_, mood: WaveMood, excludeIds: string[], language?: 'auto' | 'ru' | 'en', followedArtists?: string[]) =>
+      waveService.generateWave(mood, excludeIds, language || 'auto', followedArtists || [])
   );
   ipcMain.handle('wave:generateByTrack', (_, seedTrack: any, excludeIds: string[] = []) =>
     waveService.generateWaveByTrack(seedTrack, excludeIds)

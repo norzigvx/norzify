@@ -41,7 +41,12 @@ export interface NorziBridge {
   importStatsBundle: () => Promise<any | null>;
   clearSearchCache: () => Promise<void>;
   openDataDir: () => Promise<void>;
-  generateWave: (mood: 'for-you' | 'energy' | 'calm', excludeIds: string[], language?: 'auto' | 'ru' | 'en') => Promise<any[]>;
+  generateWave: (
+    mood: 'for-you' | 'energy' | 'calm',
+    excludeIds: string[],
+    language?: 'auto' | 'ru' | 'en',
+    followedArtists?: string[]
+  ) => Promise<any[]>;
   generateWaveByTrack: (seedTrack: any, excludeIds?: string[]) => Promise<any[]>;
   toggleMiniWidget: () => Promise<boolean>;
   closeMiniWidget: () => Promise<void>;
@@ -195,7 +200,8 @@ const api: NorziBridge = {
   importStatsBundle: () => ipcRenderer.invoke('stats:importBundle'),
   clearSearchCache: () => ipcRenderer.invoke('settings:clearCache'),
   openDataDir: () => ipcRenderer.invoke('settings:openDataDir'),
-  generateWave: (mood, excludeIds, language = 'auto') => ipcRenderer.invoke('wave:generate', mood, excludeIds, language),
+  generateWave: (mood, excludeIds, language = 'auto', followedArtists = []) =>
+    ipcRenderer.invoke('wave:generate', mood, excludeIds, language, followedArtists),
   generateWaveByTrack: (seedTrack, excludeIds = []) => ipcRenderer.invoke('wave:generateByTrack', seedTrack, excludeIds),
   toggleMiniWidget: () => ipcRenderer.invoke('miniwidget:toggle'),
   closeMiniWidget: () => ipcRenderer.invoke('miniwidget:close'),

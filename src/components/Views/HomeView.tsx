@@ -1120,29 +1120,32 @@ export const HomeView: React.FC = () => {
               {settings.followedArtists.length}
             </span>
           </div>
-          <div className="flex items-center gap-3.5 overflow-x-auto pb-2">
+          <div className="flex items-center gap-4 overflow-x-auto py-3 px-2 -mx-2">
             {settings.followedArtists.map((fa) => (
               <TiltCard3D
                 key={fa.name}
-                maxTilt={12}
-                lift={3}
+                maxTilt={11}
+                lift={5}
                 onClick={() => openArtistProfile(fa.name)}
-                className="group w-28 shrink-0 rounded-2xl bg-black/50 border border-white/[0.08] p-3 flex flex-col items-center gap-2 cursor-pointer"
+                className="group relative w-44 h-44 sm:w-48 sm:h-48 shrink-0 rounded-2xl overflow-hidden bg-zinc-950 border border-white/[0.12] hover:border-white/30 shadow-[0_12px_30px_rgba(0,0,0,0.45)] cursor-pointer transition-colors"
               >
-                <div className="w-16 h-16 rounded-full overflow-hidden bg-zinc-900 border border-white/15 flex items-center justify-center">
-                  {fa.avatarUrl ? (
-                    <img
-                      src={fa.avatarUrl}
-                      alt={fa.name}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  ) : (
-                    <Music2 className="w-6 h-6 text-zinc-600" />
-                  )}
+                {fa.avatarUrl ? (
+                  <img
+                    src={fa.avatarUrl}
+                    alt={fa.name}
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                ) : (
+                  <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-zinc-900 to-black">
+                    <Music2 className="w-12 h-12 text-zinc-600" />
+                  </div>
+                )}
+                <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none" />
+                <div className="absolute inset-x-0 bottom-0 px-3.5 pb-3 pt-6 pointer-events-none">
+                  <span className="block text-sm font-bold text-white truncate drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
+                    {fa.name}
+                  </span>
                 </div>
-                <span className="text-[11px] font-semibold text-white truncate w-full text-center">
-                  {fa.name}
-                </span>
               </TiltCard3D>
             ))}
           </div>

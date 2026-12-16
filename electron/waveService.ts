@@ -133,7 +133,8 @@ export class WaveService {
   async generateWave(
     mood: WaveMood,
     excludeIds: string[] = [],
-    language: WaveLanguage = 'auto'
+    language: WaveLanguage = 'auto',
+    followedArtists: string[] = []
   ): Promise<DbTrack[]> {
     const liked = this.db.getLikedTracks();
     const recent = this.db.getRecentTracks(40);
@@ -182,10 +183,18 @@ export class WaveService {
       return true;
     };
 
+    const cleanFollowed = Array.from(
+      new Set((followedArtists || []).map((a) => String(a || '').trim()).filter((a) => a.length >= 2))
+    );
+
     const knownArtists = new Set<string>();
     for (const t of [...liked, ...recent, ...library]) {
       const a = normToken(t.artist);
       if (a && a !== 'unknown artist') knownArtists.add(a);
+    }
+    for (const fa of cleanFollowed) {
+      const norm = normToken(fa);
+      if (norm) knownArtists.add(norm);
     }
 
     const artistScores = new Map<string, number>();
@@ -202,6 +211,11 @@ export class WaveService {
     });
     liked.forEach((t) => addScore(t.artist, 5.5));
     library.slice(0, 20).forEach((t) => addScore(t.artist, 1));
+    cleanFollowed.forEach((fa) => {
+      if (!dislikedArtists.has(fa.toLowerCase())) {
+        addScore(fa, 12);
+      }
+    });
 
     const topArtists = Array.from(artistScores.entries())
       .filter(([, score]) => score > 0)
@@ -232,10 +246,16 @@ export class WaveService {
             ? ['The Weeknd', 'Playboi Carti', 'Travis Scott']
             : ['ICEGERGERT', 'The Weeknd'];
 
-    const [coreRelated, coreSearches, fanPlaylistLists] = await Promise.all([
+    const followedSample = [...cleanFollowed]
+      .filter((fa) => !dislikedArtists.has(fa.toLowerCase()))
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 3);
+
+    const [coreRelated, coreSearches, fanPlaylistLists, followedSearches] = await Promise.all([
       Promise.all(scSeeds.map((s) => this.soundcloud.getRelatedTracks(s.sourceUrl!, 16).catch(() => []))),
       Promise.all(coreQueries.slice(0, 2).map((q) => this.soundcloud.search(q, 10).catch(() => []))),
-      Promise.all(coreQueries.slice(0, 2).map((q) => this.soundcloud.searchPlaylists(q, 3).catch(() => [])))
+      Promise.all(coreQueries.slice(0, 2).map((q) => this.soundcloud.searchPlaylists(q, 3).catch(() => []))),
+      Promise.all(followedSample.map((fa) => this.soundcloud.search(fa, 8).catch(() => [])))
     ]);
 
     // Pull tracks from 2–3 real fan-curated SoundCloud playlists featuring the user's top artists!
@@ -256,9 +276,17 @@ export class WaveService {
       .filter((t) => isCleanWaveTrack(t) && matchesLanguage(t))
       .sort(() => Math.random() - 0.5);
 
-    let corePool = [...coreRelated.flat(), ...coreSearches.flat()]
+    const followedPool = followedSearches
+      .flat()
       .filter((t) => isCleanWaveTrack(t) && matchesLanguage(t))
       .sort(() => Math.random() - 0.5);
+
+    let corePool = [
+      ...followedPool.slice(0, 8),
+      ...[...coreRelated.flat(), ...coreSearches.flat()]
+        .filter((t) => isCleanWaveTrack(t) && matchesLanguage(t))
+        .sort(() => Math.random() - 0.5)
+    ];
 
     // 2) BRIDGES: Fan-playlist artists (different from user's top 2) + 2nd-hop /related
     const topNormSet = new Set(topArtists.slice(0, 2).map((a) => normToken(a)));

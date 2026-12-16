@@ -346,7 +346,12 @@ export interface NorziAPI {
   importStatsBundle: () => Promise<ListeningStats | null>;
   clearSearchCache: () => Promise<void>;
   openDataDir: () => Promise<void>;
-  generateWave: (mood: WaveMood, excludeIds: string[], language?: WaveLanguage) => Promise<Track[]>;
+  generateWave: (
+    mood: WaveMood,
+    excludeIds: string[],
+    language?: WaveLanguage,
+    followedArtists?: string[]
+  ) => Promise<Track[]>;
   generateWaveByTrack: (seedTrack: Track, excludeIds?: string[]) => Promise<Track[]>;
   toggleMiniWidget: () => Promise<boolean>;
   closeMiniWidget: () => Promise<void>;

@@ -38,6 +38,7 @@ import {
   normalizeExplorationTrackKey,
   pullFullCloudAccountState,
   pushCloudDislikes,
+  pushCloudFollowedArtists,
   pushCloudHistory,
   pushCloudLikes,
   saveCloudArtistExploration,
@@ -1011,7 +1012,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (!window.norzi) return;
       set({ isWaveLoading: true, waveMood: targetMood, isWaveActive: true, waveSeedTrack: null });
       try {
-        const tracks = await window.norzi.generateWave(targetMood, [], targetLang);
+        const followedNames = (get().settings.followedArtists || []).map((a) => a.name);
+        const tracks = await window.norzi.generateWave(targetMood, [], targetLang, followedNames);
         set({ waveTracks: tracks, isWaveLoading: false });
         if (tracks.length > 0) {
           await get().playTrack(tracks[0], tracks, false, true);
@@ -1062,12 +1064,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (queue.length - queueIndex > 3) return;
       set({ isWaveLoading: true });
       try {
+        const followedNames = (settings.followedArtists || []).map((a) => a.name);
         const more = waveSeedTrack
           ? await window.norzi.generateWaveByTrack(waveSeedTrack, queue.map((t) => t.id))
           : await window.norzi.generateWave(
               waveMood,
               queue.map((t) => t.id),
-              waveLanguage || 'auto'
+              waveLanguage || 'auto',
+              followedNames
             );
         if (more.length > 0) {
           set((s) => ({
@@ -1482,6 +1486,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         // ignore
       }
       set({ settings: next });
+      if (patch.followedArtists !== undefined) {
+        pushCloudFollowedArtists(next.followedArtists || []).catch(() => {});
+      }
     },
 
     resetDesignSettings: () => {
@@ -1735,6 +1742,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           } catch {
             // ignore
           }
+        }
+
+        // Followed Artists (Cloud Sync)
+        if (cloud.followedArtists !== null) {
+          const nextSettings = { ...get().settings, followedArtists: cloud.followedArtists };
+          try {
+            localStorage.setItem('norzify_settings', JSON.stringify(nextSettings));
+          } catch {
+            // ignore
+          }
+          set({ settings: nextSettings });
+        } else if ((get().settings.followedArtists?.length || 0) > 0) {
+          pushCloudFollowedArtists(get().settings.followedArtists).catch(() => {});
         }
       }
 
