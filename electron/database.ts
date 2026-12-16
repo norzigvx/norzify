@@ -1055,8 +1055,8 @@ export class NorziDatabase {
   getTracksByArtist(artistName: string): DbTrack[] {
     const like = `%${artistName.trim()}%`;
     return this.queryAll(
-      'SELECT * FROM tracks WHERE artist LIKE ? COLLATE NOCASE ORDER BY play_count DESC, added_at DESC LIMIT 80',
-      [like]
+      'SELECT * FROM tracks WHERE artist LIKE ? COLLATE NOCASE OR title LIKE ? COLLATE NOCASE ORDER BY play_count DESC, added_at DESC LIMIT 100',
+      [like, like]
     ).map((r) => this.mapTrack(r));
   }
 

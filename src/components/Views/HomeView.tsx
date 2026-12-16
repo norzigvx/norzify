@@ -18,6 +18,7 @@ import { Track, WaveLanguage, WaveMood } from '../../types';
 import { formatDuration, formatPlays, getDisplayPlays } from '../../utils/format';
 import { TiltCard3D } from '../TiltCard3D';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
+import { ArtistCredits } from '../ArtistCredits';
 
 const RuFlagIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-3.5 rounded-[3px]' }) => (
   <svg viewBox="0 0 21 15" className={className} aria-hidden="true">
@@ -843,15 +844,16 @@ export const HomeView: React.FC = () => {
                         <span className={`text-[13px] font-bold truncate max-w-[220px] ${isLightTheme ? 'text-black' : 'text-white'}`}>
                           {currentTrack.title}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => openArtistProfile(currentTrack.artist)}
-                          className={`text-[11px] truncate max-w-[200px] hover:underline ${
+                        <ArtistCredits
+                          artist={currentTrack.artist}
+                          title={currentTrack.title}
+                          showAvatars
+                          avatarSizeClass="w-4 h-4"
+                          textClassName={`text-[11px] ${
                             isLightTheme ? 'text-zinc-600 hover:text-black' : 'text-zinc-300/85 hover:text-white'
                           }`}
-                        >
-                          {currentTrack.artist}
-                        </button>
+                          onSelectArtist={(name) => openArtistProfile(name)}
+                        />
                       </motion.div>
                     ) : (
                       <motion.span
@@ -1216,15 +1218,13 @@ export const HomeView: React.FC = () => {
                   </div>
                   <div className="text-[12.5px] font-semibold text-white truncate tracking-tight px-0.5">{track.title}</div>
                   <div className="flex items-center justify-between gap-2 mt-0.5 px-0.5">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openArtistProfile(track.artist);
-                      }}
-                      className="text-[11px] font-normal text-zinc-400 hover:text-white hover:underline truncate text-left"
-                    >
-                      {track.artist}
-                    </button>
+                    <ArtistCredits
+                      artist={track.artist}
+                      title={track.title}
+                      textClassName="text-[11px] font-normal text-zinc-400 hover:text-white"
+                      onSelectArtist={(name) => openArtistProfile(name)}
+                      stopPropagation
+                    />
                     <span className="text-[10px] font-medium text-zinc-500 shrink-0 inline-flex items-center gap-1 tabular-nums">
                       <Headphones className="w-2.5 h-2.5" />
                       {getDisplayPlays(track)}
@@ -1261,15 +1261,13 @@ export const HomeView: React.FC = () => {
                 <div className="min-w-0 flex-1">
                   <div className="text-[12.5px] font-semibold text-white truncate tracking-tight">{track.title}</div>
                   <div className="flex items-center gap-2 mt-0.5">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openArtistProfile(track.artist);
-                      }}
-                      className="text-[11px] font-normal text-zinc-400 hover:text-white hover:underline truncate text-left"
-                    >
-                      {track.artist}
-                    </button>
+                    <ArtistCredits
+                      artist={track.artist}
+                      title={track.title}
+                      textClassName="text-[11px] font-normal text-zinc-400 hover:text-white"
+                      onSelectArtist={(name) => openArtistProfile(name)}
+                      stopPropagation
+                    />
                     <span className="text-[10px] font-medium text-zinc-500 shrink-0 inline-flex items-center gap-1 tabular-nums">
                       <Headphones className="w-2.5 h-2.5" />
                       {getDisplayPlays(track)}

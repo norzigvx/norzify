@@ -283,6 +283,7 @@ export interface AppSettings {
   waveShowVibeBadge: boolean;
   waveDriftSpeed: 'calm' | 'slow' | 'normal';
   waveBloomIntensity: number;
+  nowPlayingStyle?: 'nebula' | 'pulse' | 'minimal';
   fullscreenViz: FullscreenViz;
   fullscreenCoverAnim: FullscreenCoverAnim;
   fullscreenBounceStrength: number;

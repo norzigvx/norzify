@@ -453,51 +453,108 @@ function registerIpcHandlers(): void {
     return getSpotifyStyleCharts(region, period, Boolean(force));
   });
 
-  let viralTiktokCache: { at: number; tracks: DbTrack[] } | null = null;
+  let viralTiktokCache: { at: number; sig: string; tracks: DbTrack[] } | null = null;
   ipcMain.handle('charts:viral-tiktok', async (_, force?: boolean) => {
     const now = Date.now();
-    if (!force && viralTiktokCache && now - viralTiktokCache.at < 30 * 60 * 1000 && viralTiktokCache.tracks.length >= 8) {
+    // Build user's taste profile (just like My Wave) from recent + liked tracks
+    const splitCollab = (raw: string): string[] =>
+      (raw || '')
+        .split(/\s*(?:,|;|&|\s+feat\.?\s+|\s+ft\.?\s+|\s+featuring\s+|\s+[x×х]\s+|\s+при\s+уч\.?\s+|\s+\+\s+)\s*/i)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 2 && !/^(various artists|unknown artist)$/i.test(s));
+
+    const recent = db.getRecentTracks(35);
+    const liked = db.getPlaylistTracks('my-likes').slice(0, 40);
+    const artistWeight = new Map<string, { name: string; score: number }>();
+    const bumpArtist = (raw: string, w: number) => {
+      for (const a of splitCollab(raw)) {
+        const k = a.toLowerCase();
+        const prev = artistWeight.get(k);
+        artistWeight.set(k, { name: prev?.name || a, score: (prev?.score || 0) + w });
+      }
+    };
+    for (const t of liked) bumpArtist(t.artist, 3);
+    for (const t of recent) bumpArtist(t.artist, 2);
+
+    const topUserArtists = [...artistWeight.values()]
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map((x) => x.name);
+    const tasteSig = topUserArtists.slice(0, 3).join('|').toLowerCase();
+
+    if (
+      !force &&
+      viralTiktokCache &&
+      viralTiktokCache.sig === tasteSig &&
+      now - viralTiktokCache.at < 25 * 60 * 1000 &&
+      viralTiktokCache.tracks.length >= 8
+    ) {
       return viralTiktokCache.tracks;
     }
-    const queries = [
-      'tiktok viral 2025 soundcloud',
-      'тикток тренды 2025',
-      'tiktok hits viral sped up',
-      'зафоршенные треки тикток',
-      'viral phonk tiktok 2025',
-      'tiktok trending songs soundcloud'
+
+    // Russian popular TikTok hits from SoundCloud + personalized queries from user's taste
+    const queries: string[] = [
+      'русские хиты тикток 2025',
+      'тикток тренды россия',
+      'русский рэп тикток хиты',
+      'популярные русские треки тикток',
+      'зафоршенные русские треки тикток'
     ];
+    for (const a of topUserArtists.slice(0, 3)) {
+      queries.push(`${a} тикток`);
+      queries.push(`${a} хит`);
+    }
+
+    const userArtistSet = new Set(topUserArtists.map((a) => a.toLowerCase()));
+    const hasCyrillic = (s: string) => /[а-яё]/i.test(s || '');
+
     try {
       const results = await Promise.all(
         queries.map((q) => soundcloud.search(q, 10).catch(() => [] as DbTrack[]))
       );
       const seen = new Set<string>();
       const artistCount = new Map<string, number>();
-      const pool: DbTrack[] = [];
-      for (const batch of results) {
-        for (const t of batch) {
+      const pool: Array<{ track: DbTrack; score: number }> = [];
+
+      for (let qi = 0; qi < results.length; qi++) {
+        const isTasteQuery = qi >= 5;
+        for (const t of results[qi]) {
           if (!t || !t.sourceUrl || !t.title) continue;
-          if ((t.duration || 0) < 40 || (t.duration || 0) > 480) continue;
+          if ((t.duration || 0) < 45 || (t.duration || 0) > 420) continue;
           if (soundcloud.isUrlKnownSnipped(t.sourceUrl)) continue;
+          // Exclude low-effort slowed/reverb/nightcore spam unless nothing else
+          if (/\b(8d audio|bass boosted|earrape|1 hour|10 hours)\b/i.test(t.title)) continue;
+
           const normTitle = t.title.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '').slice(0, 26);
-          const normArtist = (t.artist || '').toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '').slice(0, 20);
+          const primaryArtist = splitCollab(t.artist)[0] || t.artist || '';
+          const normArtist = primaryArtist.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '').slice(0, 20);
           const key = `${normArtist}::${normTitle}`;
           if (!normTitle || seen.has(key)) continue;
           if ((artistCount.get(normArtist) || 0) >= 2) continue;
+
+          const trackArtists = splitCollab(t.artist).map((x) => x.toLowerCase());
+          const matchesTaste = trackArtists.some((a) => userArtistSet.has(a));
+          const ruBonus = hasCyrillic(t.title) || hasCyrillic(t.artist) ? 1_200_000 : 0;
+          // Strongly prefer Russian TikTok tracks or tracks aligned with user's taste
+          if (!ruBonus && !matchesTaste && !isTasteQuery) continue;
+
           seen.add(key);
           artistCount.set(normArtist, (artistCount.get(normArtist) || 0) + 1);
-          pool.push(t);
+
+          const plays = t.playbackCount || t.popularity || 0;
+          const score =
+            (t.coverUrl ? 1_500_000 : 0) +
+            ruBonus +
+            (matchesTaste ? 1_800_000 : isTasteQuery ? 900_000 : 0) +
+            Math.min(plays, 5_000_000);
+          pool.push({ track: t, score });
         }
       }
-      // Prioritize tracks with high SoundCloud playback count & real cover artwork
-      pool.sort((a, b) => {
-        const aScore = (a.coverUrl ? 1_000_000 : 0) + (a.playbackCount || a.popularity || 0);
-        const bScore = (b.coverUrl ? 1_000_000 : 0) + (b.playbackCount || b.popularity || 0);
-        return bScore - aScore;
-      });
-      const finalTracks = pool.slice(0, 20);
+
+      pool.sort((a, b) => b.score - a.score);
+      const finalTracks = pool.slice(0, 20).map((p) => p.track);
       if (finalTracks.length > 0) {
-        viralTiktokCache = { at: now, tracks: finalTracks };
+        viralTiktokCache = { at: now, sig: tasteSig, tracks: finalTracks };
       }
       return finalTracks;
     } catch {
@@ -793,15 +850,42 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.handle('artist:profile', async (_, artistName: string, scUserId?: number) => {
-    const profile = await soundcloud.getArtistProfile(artistName, scUserId);
-    const localTracks = db.getTracksByArtist(artistName);
+    const cleanName = (artistName || '').trim();
+    const normTarget = cleanName.toLowerCase();
+    const [profile, featSearch] = await Promise.all([
+      soundcloud.getArtistProfile(cleanName, scUserId),
+      cleanName.length >= 2
+        ? soundcloud.search(`${cleanName} feat`, 18).catch(() => [] as DbTrack[])
+        : Promise.resolve([] as DbTrack[])
+    ]);
+
     const seen = new Set(profile.tracks.map((t) => t.id));
-    for (const lt of localTracks) {
-      if (!seen.has(lt.id)) {
-        seen.add(lt.id);
-        profile.tracks.push(lt);
+    const seenTitleArtist = new Set(
+      profile.tracks.map((t) => `${(t.artist || '').toLowerCase()}::${(t.title || '').toLowerCase()}`)
+    );
+
+    const includesArtist = (t: DbTrack): boolean => {
+      const aLow = (t.artist || '').toLowerCase();
+      const tLow = (t.title || '').toLowerCase();
+      return aLow.includes(normTarget) || tLow.includes(normTarget);
+    };
+
+    const appendUnique = (list: DbTrack[]) => {
+      for (const lt of list) {
+        if (!lt || !lt.id) continue;
+        const sig = `${(lt.artist || '').toLowerCase()}::${(lt.title || '').toLowerCase()}`;
+        if (!seen.has(lt.id) && !seenTitleArtist.has(sig) && includesArtist(lt)) {
+          seen.add(lt.id);
+          seenTitleArtist.add(sig);
+          profile.tracks.push(lt);
+        }
       }
-    }
+    };
+
+    // Include local/library tracks AND featured/collab tracks so feats appear on BOTH artists' profiles
+    appendUnique(db.getTracksByArtist(cleanName));
+    appendUnique(featSearch);
+
     return profile;
   });
 

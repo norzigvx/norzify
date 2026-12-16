@@ -29,6 +29,7 @@ import {
 } from '../types';
 import { formatDuration, getDisplayPlays } from '../utils/format';
 import { SyncedLyrics } from './SyncedLyrics';
+import { ArtistCredits } from './ArtistCredits';
 
 function colorWithAlpha(color: string | undefined, alpha: number): string {
   const c = (color || '#ffffff').trim();
@@ -518,16 +519,17 @@ export const ImmersiveMode: React.FC = () => {
           {currentTrack.title}
         </h2>
         <div className="flex items-center justify-center gap-2.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => {
+          <ArtistCredits
+            artist={currentTrack.artist}
+            title={currentTrack.title}
+            showAvatars
+            avatarSizeClass="w-5 h-5"
+            textClassName="text-sm sm:text-base font-medium text-zinc-300 hover:text-white"
+            onSelectArtist={(name) => {
               setImmersiveOpen(false);
-              openArtistProfile(currentTrack.artist);
+              openArtistProfile(name);
             }}
-            className="text-sm sm:text-base font-medium text-zinc-300 hover:text-white transition-colors"
-          >
-            {currentTrack.artist}
-          </button>
+          />
           {getDisplayPlays(currentTrack) && (
             <span className="text-xs font-mono text-zinc-500">· {getDisplayPlays(currentTrack)}</span>
           )}
@@ -591,11 +593,6 @@ export const ImmersiveMode: React.FC = () => {
                   <ChevronDown className="w-4 h-4" />
                   <span>Свернуть</span>
                 </button>
-              )}
-              {!topBarHidden && (
-                <span className="hidden sm:inline-block text-[10px] font-druk tracking-[0.22em] uppercase text-zinc-400">
-                  NORZIFY · COSMIC FULLSCREEN
-                </span>
               )}
             </div>
 

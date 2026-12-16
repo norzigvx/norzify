@@ -420,6 +420,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   waveShowVibeBadge: true,
   waveDriftSpeed: 'slow',
   waveBloomIntensity: 1.1,
+  nowPlayingStyle: 'nebula',
   fullscreenViz: 'spectrum',
   fullscreenCoverAnim: 'bounce',
   fullscreenBounceStrength: 1.2,

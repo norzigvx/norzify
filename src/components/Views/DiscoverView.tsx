@@ -15,14 +15,14 @@ import {
   ListMusic,
   User,
   ChevronDown,
-  ChevronUp,
-  Sparkles
+  ChevronUp
 } from 'lucide-react';
 import { audioEngine, usePlayerStore } from '../../store/usePlayerStore';
 import { Track } from '../../types';
 import { formatDuration, isTrackExplicit } from '../../utils/format';
 import { TiltCard3D } from '../TiltCard3D';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
+import { ArtistCredits } from '../ArtistCredits';
 
 type ChartRegion = 'global' | 'ru';
 type ChartPeriod = 'month' | 'year';
@@ -105,6 +105,7 @@ export const DiscoverView: React.FC = () => {
     isPlaying,
     coverBloomColor,
     settings,
+    updateSettings,
     playTrack,
     togglePlay,
     toggleLike,
@@ -118,6 +119,7 @@ export const DiscoverView: React.FC = () => {
   } = usePlayerStore();
 
   const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
+  const nowPlayingStyle = settings.nowPlayingStyle || 'nebula';
   const [region, setRegion] = useState<ChartRegion>('ru');
   const [period, setPeriod] = useState<ChartPeriod>('month');
   const [tracks, setTracks] = useState<Track[]>([]);
@@ -248,86 +250,206 @@ export const DiscoverView: React.FC = () => {
       <div className="relative z-10 h-full overflow-y-auto overflow-x-hidden sidebar-safe-inset">
       <div className="px-6 sm:px-8 pt-6 pb-24 max-w-[1440px] mx-auto space-y-10">
 
-        {/* ==================== 1. СЕЙЧАС ИГРАЕТ (В стиле «Моя волна») ==================== */}
+        {/* ==================== 1. СЕЙЧАС ИГРАЕТ (Небула / Импульс / Минимал) ==================== */}
         <section>
           <TiltCard3D
-            maxTilt={3.5}
+            maxTilt={3}
             lift={2}
-            glowColor={bloomRgba(coverBloomColor, 0.14)}
-            borderGlowColor={bloomRgba(coverBloomColor, 0.55)}
+            glowColor={bloomRgba(coverBloomColor, nowPlayingStyle === 'minimal' ? 0.08 : 0.16)}
+            borderGlowColor={bloomRgba(coverBloomColor, nowPlayingStyle === 'minimal' ? 0.35 : 0.60)}
             style={{
               boxShadow: isLightTheme
-                ? `0 22px 60px rgba(0,0,0,0.08), 0 0 60px ${bloomRgba(coverBloomColor, 0.16)}`
-                : `0 28px 75px rgba(0,0,0,0.65), 0 0 80px ${bloomRgba(coverBloomColor, 0.22)}`
+                ? `0 24px 64px rgba(0,0,0,0.08), 0 0 70px ${bloomRgba(coverBloomColor, nowPlayingStyle === 'minimal' ? 0.10 : 0.18)}`
+                : `0 32px 86px rgba(0,0,0,0.68), 0 0 ${nowPlayingStyle === 'minimal' ? '44px' : '96px'} ${bloomRgba(coverBloomColor, nowPlayingStyle === 'minimal' ? 0.14 : 0.26)}`
             }}
-            className={`relative rounded-[34px] overflow-hidden border p-6 sm:p-8 min-h-[250px] flex flex-col justify-between ${
+            className={`relative rounded-[36px] overflow-hidden border p-7 sm:p-10 min-h-[340px] sm:min-h-[385px] flex flex-col justify-between ${
               isLightTheme
                 ? 'bg-white/75 border-black/[0.08] backdrop-blur-2xl'
-                : 'bg-[#07070c]/80 border-white/[0.10] backdrop-blur-2xl'
+                : 'bg-[#07070c]/82 border-white/[0.10] backdrop-blur-2xl'
             }`}
           >
-            {/* Dynamic Cover-Color Cosmic Bloom */}
-            <div
-              style={{
-                background: `radial-gradient(ellipse 68% 85% at 22% 55%, ${bloomRgba(
-                  coverBloomColor,
-                  isLightTheme ? 0.34 : 0.42
-                )} 0%, ${bloomRgba(coverBloomColor, isLightTheme ? 0.12 : 0.16)} 46%, transparent 76%)`,
-                transition: 'background 0.9s ease'
-              }}
-              className="pointer-events-none absolute inset-0 z-0"
-            />
-            <div
-              style={{
-                background: `radial-gradient(circle at 86% 52%, ${bloomRgba(
-                  coverBloomColor,
-                  isLightTheme ? 0.18 : 0.24
-                )} 0%, transparent 56%)`,
-                transition: 'background 0.9s ease'
-              }}
-              className="pointer-events-none absolute inset-0 z-0"
-            />
+            {/* Style-adaptive Cosmic Bloom Layers */}
+            {nowPlayingStyle === 'nebula' && (
+              <>
+                <div
+                  style={{
+                    background: `radial-gradient(ellipse 75% 92% at 22% 56%, ${bloomRgba(
+                      coverBloomColor,
+                      isLightTheme ? 0.38 : 0.50
+                    )} 0%, ${bloomRgba(coverBloomColor, isLightTheme ? 0.14 : 0.20)} 46%, transparent 78%)`,
+                    transition: 'background 0.9s ease'
+                  }}
+                  className="pointer-events-none absolute inset-0 z-0"
+                />
+                <motion.div
+                  animate={{ rotate: [0, 360] }}
+                  transition={{ duration: 42, repeat: Infinity, ease: 'linear' }}
+                  style={{
+                    background: `conic-gradient(from 0deg at 24% 56%, ${bloomRgba(coverBloomColor, 0.22)}, transparent 35%, ${bloomRgba(coverBloomColor, 0.18)} 68%, transparent 100%)`
+                  }}
+                  className="pointer-events-none absolute -inset-24 z-0 blur-[72px] opacity-80"
+                />
+                <div
+                  style={{
+                    background: `radial-gradient(circle at 86% 52%, ${bloomRgba(
+                      coverBloomColor,
+                      isLightTheme ? 0.22 : 0.28
+                    )} 0%, transparent 56%)`,
+                    transition: 'background 0.9s ease'
+                  }}
+                  className="pointer-events-none absolute inset-0 z-0"
+                />
+              </>
+            )}
 
-            {/* Top-left Title in Druk Wide */}
-            <div className="relative z-10 flex items-center justify-between gap-4 mb-5">
+            {nowPlayingStyle === 'pulse' && (
+              <>
+                <div
+                  style={{
+                    background: `radial-gradient(circle at 22% 56%, ${bloomRgba(
+                      coverBloomColor,
+                      isLightTheme ? 0.42 : 0.52
+                    )} 0%, ${bloomRgba(coverBloomColor, 0.12)} 42%, transparent 70%)`,
+                    transition: 'background 0.8s ease'
+                  }}
+                  className="pointer-events-none absolute inset-0 z-0"
+                />
+                <div
+                  style={{
+                    background: `radial-gradient(circle at 86% 56%, ${bloomRgba(
+                      coverBloomColor,
+                      0.26
+                    )} 0%, transparent 48%)`,
+                    transition: 'background 0.8s ease'
+                  }}
+                  className="pointer-events-none absolute inset-0 z-0"
+                />
+              </>
+            )}
+
+            {nowPlayingStyle === 'minimal' && (
+              <div
+                style={{
+                  background: `radial-gradient(ellipse 62% 72% at 22% 56%, ${bloomRgba(
+                    coverBloomColor,
+                    isLightTheme ? 0.20 : 0.24
+                  )} 0%, transparent 72%)`,
+                  transition: 'background 0.9s ease'
+                }}
+                className="pointer-events-none absolute inset-0 z-0"
+              />
+            )}
+
+            {/* Top Header Row: Title in Druk Wide + Style Picker (Небула / Импульс / Минимал) */}
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 mb-6">
               <h2
                 style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
-                className={`text-2xl sm:text-3xl tracking-tight ${
+                className={`text-2xl sm:text-4xl tracking-tight ${
                   isLightTheme ? 'text-zinc-950' : 'text-white'
                 }`}
               >
                 Сейчас играет
               </h2>
+
+              <div className="inline-flex p-1 rounded-2xl bg-black/35 backdrop-blur-xl border border-white/[0.10]">
+                {(
+                  [
+                    { id: 'nebula', label: 'Небула' },
+                    { id: 'pulse', label: 'Импульс' },
+                    { id: 'minimal', label: 'Минимал' }
+                  ] as const
+                ).map((st) => {
+                  const active = nowPlayingStyle === st.id;
+                  return (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => updateSettings({ nowPlayingStyle: st.id })}
+                      className={`relative px-3.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                        active
+                          ? 'text-black'
+                          : isLightTheme
+                            ? 'text-zinc-600 hover:text-black'
+                            : 'text-zinc-400 hover:text-white'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="now-playing-style-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 rounded-xl bg-white"
+                        />
+                      )}
+                      <span className="relative z-10">{st.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Main Row: Left (Sphere + Cover + Track Info) | Right (Big Play/Pause Button) */}
-            <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-6 sm:gap-8">
+            <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-8 sm:gap-10 my-auto">
               {/* Left: Cosmic Sphere + Cover + Title/Artist */}
-              <div className="flex items-center gap-6 sm:gap-7 min-w-0 w-full sm:w-auto">
-                <div className="relative shrink-0 w-32 h-32 sm:w-36 sm:h-36 flex items-center justify-center">
+              <div className="flex items-center gap-7 sm:gap-9 min-w-0 w-full sm:w-auto">
+                <div className="relative shrink-0 w-40 h-40 sm:w-48 sm:h-48 flex items-center justify-center">
                   {/* Beat-reactive glowing cosmic sphere behind cover */}
                   <div
                     ref={sphereGlowRef}
                     style={{
-                      background: `radial-gradient(circle, ${bloomRgba(coverBloomColor, 0.78)} 0%, ${bloomRgba(
+                      background: `radial-gradient(circle, ${bloomRgba(
                         coverBloomColor,
-                        0.28
+                        nowPlayingStyle === 'minimal' ? 0.45 : 0.85
+                      )} 0%, ${bloomRgba(
+                        coverBloomColor,
+                        nowPlayingStyle === 'minimal' ? 0.14 : 0.34
                       )} 48%, transparent 74%)`,
                       transition: 'background 0.8s ease'
                     }}
-                    className="pointer-events-none absolute -inset-6 rounded-full blur-[26px] will-change-transform"
+                    className="pointer-events-none absolute -inset-8 rounded-full blur-[32px] will-change-transform"
                   />
-                  <div
-                    ref={sphereRingRef}
-                    style={{
-                      borderColor: bloomRgba(coverBloomColor, isLightTheme ? 0.55 : 0.45),
-                      boxShadow: `0 0 36px ${bloomRgba(coverBloomColor, 0.38)}, inset 0 0 28px ${bloomRgba(
-                        coverBloomColor,
-                        0.22
-                      )}`
-                    }}
-                    className="pointer-events-none absolute -inset-2.5 rounded-full border will-change-transform"
-                  />
+
+                  {nowPlayingStyle !== 'minimal' && (
+                    <div
+                      ref={sphereRingRef}
+                      style={{
+                        borderColor: bloomRgba(coverBloomColor, isLightTheme ? 0.58 : 0.50),
+                        boxShadow: `0 0 44px ${bloomRgba(coverBloomColor, 0.42)}, inset 0 0 32px ${bloomRgba(
+                          coverBloomColor,
+                          0.26
+                        )}`
+                      }}
+                      className="pointer-events-none absolute -inset-3 rounded-full border will-change-transform"
+                    />
+                  )}
+
+                  {nowPlayingStyle === 'pulse' && currentTrack && isPlaying && (
+                    <>
+                      <motion.div
+                        animate={{ scale: [0.96, 1.38], opacity: [0.55, 0] }}
+                        transition={{ duration: 2.2, repeat: Infinity, ease: 'easeOut' }}
+                        style={{ borderColor: bloomRgba(coverBloomColor, 0.6) }}
+                        className="pointer-events-none absolute -inset-2 rounded-full border"
+                      />
+                      <motion.div
+                        animate={{ scale: [0.96, 1.55], opacity: [0.4, 0] }}
+                        transition={{ duration: 2.2, delay: 1.1, repeat: Infinity, ease: 'easeOut' }}
+                        style={{ borderColor: bloomRgba(coverBloomColor, 0.45) }}
+                        className="pointer-events-none absolute -inset-2 rounded-full border"
+                      />
+                    </>
+                  )}
+
+                  {nowPlayingStyle === 'nebula' && (
+                    <motion.div
+                      animate={{ rotate: [0, -360] }}
+                      transition={{ duration: 28, repeat: Infinity, ease: 'linear' }}
+                      style={{
+                        borderColor: bloomRgba(coverBloomColor, 0.32),
+                        borderStyle: 'dashed'
+                      }}
+                      className="pointer-events-none absolute -inset-6 rounded-full border"
+                    />
+                  )}
 
                   {/* Crisp Track Cover */}
                   <AnimatePresence mode="wait">
@@ -338,9 +460,9 @@ export const DiscoverView: React.FC = () => {
                       exit={{ opacity: 0, scale: 0.92 }}
                       transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
                       style={{
-                        boxShadow: `0 18px 46px rgba(0,0,0,0.58), 0 0 30px ${bloomRgba(coverBloomColor, 0.35)}`
+                        boxShadow: `0 22px 56px rgba(0,0,0,0.62), 0 0 38px ${bloomRgba(coverBloomColor, 0.38)}`
                       }}
-                      className="relative z-10 w-28 h-28 sm:w-32 sm:h-32 rounded-[26px] overflow-hidden border border-white/20 bg-zinc-900 flex items-center justify-center"
+                      className="relative z-10 w-36 h-36 sm:w-44 sm:h-44 rounded-[28px] overflow-hidden border border-white/20 bg-zinc-900 flex items-center justify-center"
                     >
                       {currentTrack?.coverUrl ? (
                         <img
@@ -349,30 +471,31 @@ export const DiscoverView: React.FC = () => {
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <Music2 className="w-10 h-10 text-zinc-500" />
+                        <Music2 className="w-12 h-12 text-zinc-500" />
                       )}
                     </motion.div>
                   </AnimatePresence>
                 </div>
 
-                <div className="min-w-0 flex-1 space-y-1.5">
+                <div className="min-w-0 flex-1 space-y-2.5">
                   <div
-                    className={`text-xl sm:text-2xl font-bold truncate leading-tight ${
+                    className={`text-2xl sm:text-3xl font-bold truncate leading-tight ${
                       isLightTheme ? 'text-zinc-950' : 'text-white'
                     }`}
                   >
                     {currentTrack ? currentTrack.title : 'Музыка на паузе'}
                   </div>
                   {currentTrack ? (
-                    <button
-                      type="button"
-                      onClick={() => openArtistProfile(currentTrack.artist)}
-                      className={`text-sm sm:text-base font-medium truncate block text-left transition-colors ${
+                    <ArtistCredits
+                      artist={currentTrack.artist}
+                      title={currentTrack.title}
+                      showAvatars
+                      avatarSizeClass="w-5 h-5"
+                      textClassName={`text-sm sm:text-base font-medium ${
                         isLightTheme ? 'text-zinc-600 hover:text-black' : 'text-zinc-300 hover:text-white'
                       }`}
-                    >
-                      {currentTrack.artist}
-                    </button>
+                      onSelectArtist={(name) => openArtistProfile(name)}
+                    />
                   ) : (
                     <p className={`text-xs sm:text-sm ${isLightTheme ? 'text-zinc-500' : 'text-zinc-400'}`}>
                       Нажмите кнопку справа, чтобы запустить «Мою волну»
@@ -395,10 +518,10 @@ export const DiscoverView: React.FC = () => {
                 }}
                 style={{
                   boxShadow: isLightTheme
-                    ? `0 16px 42px rgba(0,0,0,0.22), 0 0 36px ${bloomRgba(coverBloomColor, 0.35)}`
-                    : `0 16px 46px rgba(0,0,0,0.6), 0 0 44px ${bloomRgba(coverBloomColor, 0.45)}`
+                    ? `0 18px 46px rgba(0,0,0,0.22), 0 0 42px ${bloomRgba(coverBloomColor, 0.35)}`
+                    : `0 18px 52px rgba(0,0,0,0.62), 0 0 54px ${bloomRgba(coverBloomColor, 0.48)}`
                 }}
-                className={`shrink-0 w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center transition-colors ${
+                className={`shrink-0 w-24 h-24 sm:w-28 sm:h-28 rounded-full flex items-center justify-center transition-colors ${
                   isLightTheme
                     ? 'bg-zinc-950 text-white hover:bg-zinc-800'
                     : 'bg-white text-black hover:bg-zinc-100'
@@ -406,27 +529,21 @@ export const DiscoverView: React.FC = () => {
                 title={currentTrack ? (isPlaying ? 'Пауза' : 'Воспроизвести') : 'Запустить Мою волну'}
               >
                 {currentTrack && isPlaying ? (
-                  <Pause className="w-8 h-8 sm:w-9 sm:h-9 fill-current" />
+                  <Pause className="w-9 h-9 sm:w-10 sm:h-10 fill-current" />
                 ) : (
-                  <Play className="w-8 h-8 sm:w-9 sm:h-9 fill-current ml-1" />
+                  <Play className="w-9 h-9 sm:w-10 sm:h-10 fill-current ml-1" />
                 )}
               </motion.button>
             </div>
           </TiltCard3D>
         </section>
 
-        {/* ==================== 2. ВОЗМОЖНО, ВЫ СЛЫШАЛИ (TikTok хиты из SoundCloud) ==================== */}
+        {/* ==================== 2. ВОЗМОЖНО, ВЫ СЛЫШАЛИ (RU TikTok хиты из SoundCloud под ваш вкус) ==================== */}
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-baseline gap-3">
-              <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
-                Возможно, вы слышали
-              </h2>
-              <span className="text-[11px] font-medium text-zinc-500 flex items-center gap-1">
-                <Sparkles className="w-3 h-3" />
-                Зафоршенные треки из TikTok · SoundCloud
-              </span>
-            </div>
+            <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
+              Возможно, вы слышали
+            </h2>
 
             <div className="flex items-center gap-2">
               {viralTracks.length > 0 && (
@@ -517,16 +634,15 @@ export const DiscoverView: React.FC = () => {
                     <div className="flex items-start justify-between gap-1.5">
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold text-white truncate">{t.title}</div>
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            openArtistProfile(t.artist);
-                          }}
-                          className="text-[11px] text-zinc-400 hover:text-white truncate block mt-0.5 text-left"
-                        >
-                          {t.artist}
-                        </button>
+                        <div className="mt-0.5">
+                          <ArtistCredits
+                            artist={t.artist}
+                            title={t.title}
+                            textClassName="text-[11px] text-zinc-400 hover:text-white"
+                            onSelectArtist={(name) => openArtistProfile(name)}
+                            stopPropagation
+                          />
+                        </div>
                       </div>
                       <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
                         <button
@@ -564,12 +680,7 @@ export const DiscoverView: React.FC = () => {
         <div className="space-y-6">
         {/* Header + Controls */}
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-baseline gap-3.5">
-            <h1 className="text-3xl font-druk tracking-tight text-white">Чарты</h1>
-            <span className="text-[11px] font-medium text-zinc-500">
-              {region === 'ru' ? 'Россия · Яндекс Музыка & Apple Music' : 'Запад · Apple Music & Deezer'}
-            </span>
-          </div>
+          <h1 className="text-3xl font-druk tracking-tight text-white">Чарты</h1>
 
           <div className="flex flex-wrap items-center gap-2">
             {/* Play All */}
@@ -759,15 +870,15 @@ export const DiscoverView: React.FC = () => {
                                 </span>
                               )}
                             </div>
-                            <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openArtistProfile(t.artist.split(',')[0].trim());
-                              }}
-                              className="text-[11px] text-zinc-400 hover:text-white truncate block max-w-full text-left leading-tight mt-0.5 transition-colors"
-                            >
-                              {t.artist}
-                            </button>
+                            <div className="mt-0.5 leading-tight">
+                              <ArtistCredits
+                                artist={t.artist}
+                                title={t.title}
+                                textClassName="text-[11px] text-zinc-400 hover:text-white"
+                                onSelectArtist={(name) => openArtistProfile(name)}
+                                stopPropagation
+                              />
+                            </div>
                           </div>
 
                           <button
@@ -1059,15 +1170,13 @@ export const DiscoverView: React.FC = () => {
 
                               <div className="min-w-0 flex-1">
                                 <p className="text-xs font-semibold text-white truncate">{t.title}</p>
-                                <button
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    openArtistProfile(t.artist.split(',')[0].trim());
-                                  }}
-                                  className="text-[11px] text-zinc-400 hover:text-white truncate text-left"
-                                >
-                                  {t.artist}
-                                </button>
+                                <ArtistCredits
+                                  artist={t.artist}
+                                  title={t.title}
+                                  textClassName="text-[11px] text-zinc-400 hover:text-white"
+                                  onSelectArtist={(name) => openArtistProfile(name)}
+                                  stopPropagation
+                                />
                               </div>
 
                               <div

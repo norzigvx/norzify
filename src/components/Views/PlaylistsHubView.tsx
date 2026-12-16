@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Heart, Music2, Plus, Sparkles, Users } from 'lucide-react';
+import { Heart, Music2, Plus, Users } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { TiltCard3D } from '../TiltCard3D';
@@ -57,7 +57,6 @@ export const PlaylistsHubView: React.FC = () => {
             className="text-center space-y-2.5 pt-4"
           >
             <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.10] text-[10px] font-mono uppercase tracking-[0.26em] text-zinc-400">
-              <Sparkles className="w-3 h-3 text-white/75" />
               <span>Космическая коллекция · {playlists.length}</span>
             </div>
             <h1

@@ -25,6 +25,7 @@ import { Track } from '../types';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { formatDuration, getDisplayPlays, isTrackExplicit, formatReleaseDate, openTrackSourceUrl } from '../utils/format';
 import { SourceBadge } from './SourceBadge';
+import { ArtistCredits } from './ArtistCredits';
 
 interface TrackListProps {
   tracks: Track[];
@@ -225,15 +226,13 @@ export const TrackList: React.FC<TrackListProps> = ({
               )}
             </div>
             <div className="flex items-center gap-1.5 min-w-0">
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openArtistProfile(track.artist);
-                }}
-                className="text-xs text-zinc-400 hover:text-white hover:underline truncate text-left transition-colors"
-              >
-                {track.artist}
-              </button>
+              <ArtistCredits
+                artist={track.artist}
+                title={track.title}
+                textClassName="text-xs text-zinc-400 hover:text-white"
+                onSelectArtist={(name) => openArtistProfile(name)}
+                stopPropagation
+              />
               {formatReleaseDate(track.releaseDate) && (
                 <span className="text-[10px] font-mono text-zinc-500 shrink-0">
                   · {formatReleaseDate(track.releaseDate)}

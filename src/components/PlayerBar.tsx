@@ -38,6 +38,7 @@ import {
 import { audioEngine, usePlayerStore } from '../store/usePlayerStore';
 import { formatDuration, isTrackExplicit, extractReleaseYear, openTrackSourceUrl } from '../utils/format';
 import { SourceBadge } from './SourceBadge';
+import { ArtistCredits } from './ArtistCredits';
 import { CloudProfile, getCloudFriendships } from '../services/cloudService';
 
 interface ParsedOutputDevice {
@@ -824,26 +825,14 @@ export const PlayerBar: React.FC = () => {
                     )}
                   </div>
                   <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
-                    <button
-                      onClick={() => openArtistProfile(currentTrack.artist)}
-                      className="inline-flex items-center gap-1.5 text-xs font-normal text-zinc-300/90 hover:text-white group/artist min-w-0 text-left transition-colors"
-                      title="Открыть профиль исполнителя"
-                    >
-                      {showArtistAvatar && (
-                        <span className="w-4 h-4 rounded-full overflow-hidden bg-white/[0.10] border border-white/15 shrink-0 flex items-center justify-center text-[8px] font-bold text-zinc-200 uppercase">
-                          {artistAvatarUrl ? (
-                            <img
-                              src={artistAvatarUrl}
-                              alt={currentTrack.artist}
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            (currentTrack.artist || '?').charAt(0)
-                          )}
-                        </span>
-                      )}
-                      <span className="truncate group-hover/artist:underline">{currentTrack.artist}</span>
-                    </button>
+                    <ArtistCredits
+                      artist={currentTrack.artist}
+                      title={currentTrack.title}
+                      showAvatars={showArtistAvatar}
+                      avatarSizeClass="w-4 h-4"
+                      textClassName="text-xs font-normal text-zinc-300/90 hover:text-white"
+                      onSelectArtist={(name) => openArtistProfile(name)}
+                    />
                     {extractReleaseYear(currentTrack.releaseDate) && !isCapsuleFill && (
                       <span className="text-[10px] font-mono text-zinc-500 shrink-0">
                         · {extractReleaseYear(currentTrack.releaseDate)}
