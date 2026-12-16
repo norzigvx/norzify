@@ -173,6 +173,15 @@
       user-select: none;
     }
 
+    .hero-brand-tagline {
+      font-size: clamp(12px, 1.5vw, 18px);
+      color: rgba(255, 255, 255, 0.72);
+      letter-spacing: 0.02em;
+      text-align: center;
+      text-shadow: 0 0 28px rgba(255, 255, 255, 0.22);
+      user-select: none;
+    }
+
     .hero-center {
       display: flex;
       flex-direction: column;
@@ -509,14 +518,208 @@
       pointer-events: none;
     }
 
-    /* Footer CTA */
+    /* ==================== 3D SCREENSHOT SHOWCASE ==================== */
+    .showcase-heading {
+      text-align: center;
+      margin: 72px 0 36px;
+    }
+
+    .showcase-heading h2 {
+      font-size: clamp(22px, 3vw, 34px);
+      color: #ffffff;
+      text-shadow: 0 0 36px rgba(255, 255, 255, 0.25);
+    }
+
+    .showcase-heading p {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .shot-panel {
+      display: grid;
+      grid-template-columns: 1.35fr 0.85fr;
+      gap: clamp(22px, 3.2vw, 40px);
+      align-items: center;
+    }
+
+    .shot-panel.reverse {
+      grid-template-columns: 0.85fr 1.35fr;
+    }
+
+    .shot-panel.reverse .shot-frame-wrap {
+      order: 2;
+    }
+
+    @media (max-width: 880px) {
+      .shot-panel,
+      .shot-panel.reverse {
+        grid-template-columns: 1fr;
+      }
+      .shot-panel.reverse .shot-frame-wrap {
+        order: 0;
+      }
+    }
+
+    .shot-frame-wrap {
+      position: relative;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: #050508;
+      box-shadow:
+        0 24px 64px rgba(0, 0, 0, 0.78),
+        0 0 42px rgba(255, 255, 255, 0.08);
+      cursor: zoom-in;
+      transform: translateZ(18px);
+    }
+
+    .shot-frame-wrap img {
+      display: block;
+      width: 100%;
+      height: auto;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .shot-frame-wrap:hover img {
+      transform: scale(1.03);
+    }
+
+    .shot-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      transform: translateZ(12px);
+    }
+
+    /* Lightbox for zoomed screenshot */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 999;
+      background: rgba(0, 0, 0, 0.88);
+      backdrop-filter: blur(22px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease;
+    }
+
+    .lightbox.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .lightbox img {
+      max-width: min(1240px, 94vw);
+      max-height: 88vh;
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 36px 100px rgba(0, 0, 0, 0.9), 0 0 60px rgba(255, 255, 255, 0.12);
+    }
+
+    /* Footer CTA + Dark GitHub Button (#191c1f with inner bloom & same 3D animation) */
     .footer-cta {
-      margin-top: 64px;
+      margin-top: 76px;
       text-align: center;
       display: flex;
       flex-direction: column;
       align-items: center;
-      gap: 22px;
+      gap: 24px;
+    }
+
+    .footer-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      perspective: 1000px;
+    }
+
+    .github-cta-btn {
+      position: relative;
+      z-index: 2;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      min-width: 210px;
+      height: 60px;
+      padding: 0 34px;
+      border-radius: 9999px;
+      background: #191c1f;
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      text-decoration: none;
+      font-family: 'Druk Wide Bold', 'Montserrat', sans-serif;
+      font-size: 15px;
+      letter-spacing: 0.04em;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow:
+        inset 0 0 32px rgba(255, 255, 255, 0.14),
+        0 0 38px rgba(25, 28, 31, 0.85),
+        0 20px 55px rgba(0, 0, 0, 0.82);
+      transform-style: preserve-3d;
+      transition:
+        transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.35s ease,
+        border-color 0.25s ease;
+      will-change: transform;
+    }
+
+    .github-cta-btn::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(
+        ellipse 80% 90% at 50% 50%,
+        rgba(255, 255, 255, 0.18) 0%,
+        rgba(148, 163, 255, 0.08) 45%,
+        transparent 75%
+      );
+      pointer-events: none;
+    }
+
+    .github-cta-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        112deg,
+        transparent 22%,
+        rgba(255, 255, 255, 0.08) 46%,
+        rgba(255, 255, 255, 0.28) 50%,
+        rgba(255, 255, 255, 0.06) 54%,
+        transparent 78%
+      );
+      transform: translateX(-125%);
+      animation: btn-sheen 4.8s cubic-bezier(0.22, 1, 0.36, 1) 1.2s infinite;
+      pointer-events: none;
+    }
+
+    .github-cta-btn:hover {
+      border-color: rgba(255, 255, 255, 0.34);
+      box-shadow:
+        inset 0 0 42px rgba(255, 255, 255, 0.24),
+        0 0 54px rgba(255, 255, 255, 0.16),
+        0 24px 66px rgba(0, 0, 0, 0.9);
+    }
+
+    .github-cta-btn svg {
+      width: 20px;
+      height: 20px;
+      position: relative;
+      z-index: 1;
+    }
+
+    .github-cta-btn span {
+      position: relative;
+      z-index: 1;
     }
 
     .footer-links {
@@ -552,6 +755,7 @@
   <header class="hero-screen">
     <div class="hero-brand">
       <div class="hero-brand-name font-druk">Norzify</div>
+      <div class="hero-brand-tagline font-druk">Всё, что нужно для Музыки.</div>
     </div>
 
     <div class="hero-center">
@@ -658,15 +862,123 @@
       </article>
     </div>
 
+    <!-- ==================== 3D SCREENSHOTS SHOWCASE ==================== -->
+    <section aria-label="Скриншоты интерфейса">
+      <div class="showcase-heading">
+        <h2 class="font-druk">Взгляните внутрь</h2>
+        <p>Нажмите на любой экран, чтобы открыть в полном размере</p>
+      </div>
+
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel shot-panel" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="shot-frame-wrap" data-lightbox="./screenshots/wave.jpg">
+            <img src="./screenshots/wave.jpg" alt="Norzify — Моя волна" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="panel-index">Экран 01 · Главная</div>
+            <h3 class="panel-title font-druk">Космическая «Моя волна»</h3>
+            <p class="panel-desc">
+              Кинетическая сфера, которая дышит и пульсирует в такт биту, персональный поток под ваш вкус,
+              выбор настроения и языка, а ниже — «Альбомы для вас» с 3D-обложками.
+            </p>
+          </div>
+        </article>
+      </div>
+
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel shot-panel reverse" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="shot-frame-wrap" data-lightbox="./screenshots/discover.jpg">
+            <img src="./screenshots/discover.jpg" alt="Norzify — Обзор и Сейчас играет" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="panel-index">Экран 02 · Обзор</div>
+            <h3 class="panel-title font-druk">«Сейчас играет» и тренды</h3>
+            <p class="panel-desc">
+              Крупная панель «Сейчас играет» со стилями Небула, Импульс и Минимал, двойные аватарки для фитов
+              и персональная подборка «Возможно, вы слышали» с популярными треками из SoundCloud.
+            </p>
+          </div>
+        </article>
+      </div>
+
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel shot-panel" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="shot-frame-wrap" data-lightbox="./screenshots/tastemap.jpg">
+            <img src="./screenshots/tastemap.jpg" alt="Norzify — 3D Карта вкуса" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="panel-index">Экран 03 · Созвездие</div>
+            <h3 class="panel-title font-druk">3D-Карта вкуса</h3>
+            <p class="panel-desc">
+              Интерактивное космическое 3D-созвездие ваших любимых исполнителей вокруг вашего профиля.
+              Вращайте, приближайте, открывайте треки на 100% и сравнивайте вкус с друзьями.
+            </p>
+          </div>
+        </article>
+      </div>
+
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel shot-panel reverse" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="shot-frame-wrap" data-lightbox="./screenshots/profile.jpg">
+            <img src="./screenshots/profile.jpg" alt="Norzify — Облачный профиль" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="panel-index">Экран 04 · Профиль</div>
+            <h3 class="panel-title font-druk">Облачные профили</h3>
+            <p class="panel-desc">
+              Собственный фон, GIF-аватары, детализированные рамки профиля и аватара, градиенты ника,
+              статистика часов, прослушиваний и любимых треков — всё синхронизируется в облаке.
+            </p>
+          </div>
+        </article>
+      </div>
+
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel shot-panel" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="shot-frame-wrap" data-lightbox="./screenshots/fullscreen.jpg">
+            <img src="./screenshots/fullscreen.jpg" alt="Norzify — 3D Fullscreen Mode" loading="lazy" />
+          </div>
+          <div class="shot-meta">
+            <div class="panel-index">Экран 05 · Погружение</div>
+            <h3 class="panel-title font-druk">3D Fullscreen Mode</h3>
+            <p class="panel-desc">
+              Глубокий 3D-космос со звёздами, 3D-наклоном обложки, синхронизированной лирикой,
+              визуализаторами Spectrum / Mirror / Wave и собственной панелью настроек прямо внутри режима.
+            </p>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <footer class="footer-cta">
-      <a
-        id="footer-download"
-        href="https://github.com/norzigvx/norzify/releases/latest"
-        class="download-hero-btn"
-        style="min-width: 220px; height: 60px; font-size: 15px;"
-      >
-        <span>Скачать</span>
-      </a>
+      <div class="footer-actions">
+        <a
+          id="footer-download"
+          href="https://github.com/norzigvx/norzify/releases/latest"
+          class="download-hero-btn"
+          data-magnetic-btn
+          style="min-width: 220px; height: 60px; font-size: 15px;"
+        >
+          <span>Скачать</span>
+        </a>
+        <a
+          href="https://github.com/norzigvx/norzify"
+          target="_blank"
+          rel="noopener"
+          class="github-cta-btn"
+          data-magnetic-btn
+        >
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 0.5C5.37 0.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.04-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49 1 .11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22 0 1.6-.01 2.9-.01 3.29 0 .32.22.7.82.58C20.56 22.3 24 17.8 24 12.5 24 5.87 18.63 0.5 12 0.5z" />
+          </svg>
+          <span>GitHub</span>
+        </a>
+      </div>
       <div class="footer-links">
         <span>Norzify</span>
         <span>·</span>
@@ -676,6 +988,11 @@
       </div>
     </footer>
   </main>
+
+  <!-- Fullscreen Screenshot Lightbox -->
+  <div id="lightbox" class="lightbox" role="dialog" aria-hidden="true">
+    <img id="lightbox-img" src="" alt="Norzify Screenshot" />
+  </div>
 
   <script>
     // ==================== 1. 3D PARALLAX STARFIELD + SCROLL WARP ====================
@@ -794,19 +1111,43 @@
       requestAnimationFrame(tick);
     })();
 
-    // ==================== 2. MAGNETIC 3D HERO DOWNLOAD BUTTON ====================
+    // ==================== 2. MAGNETIC 3D BUTTONS (HERO + FOOTER DOWNLOAD & GITHUB) ====================
     (() => {
-      const btn = document.getElementById('hero-download');
-      if (!btn) return;
-      btn.addEventListener('mousemove', (e) => {
-        const r = btn.getBoundingClientRect();
-        const nx = (e.clientX - r.left) / r.width - 0.5;
-        const ny = (e.clientY - r.top) / r.height - 0.5;
-        btn.style.transform = `translate3d(${(nx * 10).toFixed(1)}px, ${(ny * 8).toFixed(1)}px, 0) rotateX(${(-ny * 12).toFixed(1)}deg) rotateY(${(nx * 14).toFixed(1)}deg) scale(1.045)`;
+      const btns = [
+        document.getElementById('hero-download'),
+        ...Array.from(document.querySelectorAll('[data-magnetic-btn]'))
+      ].filter(Boolean);
+
+      btns.forEach((btn) => {
+        btn.addEventListener('mousemove', (e) => {
+          const r = btn.getBoundingClientRect();
+          const nx = (e.clientX - r.left) / r.width - 0.5;
+          const ny = (e.clientY - r.top) / r.height - 0.5;
+          btn.style.transform = `translate3d(${(nx * 10).toFixed(1)}px, ${(ny * 8).toFixed(1)}px, 0) rotateX(${(-ny * 12).toFixed(1)}deg) rotateY(${(nx * 14).toFixed(1)}deg) scale(1.045)`;
+        });
+        btn.addEventListener('mouseleave', () => {
+          btn.style.transform = '';
+        });
       });
-      btn.addEventListener('mouseleave', () => {
-        btn.style.transform = '';
+
+      // Screenshot Lightbox
+      const lb = document.getElementById('lightbox');
+      const lbImg = document.getElementById('lightbox-img');
+      document.querySelectorAll('[data-lightbox]').forEach((el) => {
+        el.addEventListener('click', () => {
+          const src = el.getAttribute('data-lightbox');
+          if (src && lb && lbImg) {
+            lbImg.src = src;
+            lb.classList.add('open');
+          }
+        });
       });
+      if (lb) {
+        lb.addEventListener('click', () => lb.classList.remove('open'));
+        window.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') lb.classList.remove('open');
+        });
+      }
     })();
 
     // ==================== 3. 3D SCROLL PERSPECTIVE + CURSOR TILT PANELS ====================
