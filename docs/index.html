@@ -3,12 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Norzify — Десктопный музыкальный плеер нового поколения</title>
-  <meta name="description" content="Norzify — десктопный OLED музыкальный плеер для Windows: SoundCloud, YouTube Music, локальная библиотека, космическая «Моя волна», 3D-карта вкуса и комнаты «Слушать вместе»." />
-  <meta name="keywords" content="Norzify, музыкальный плеер, OLED плеер, SoundCloud, YouTube Music, Моя волна, Windows, Electron" />
-  <meta property="og:title" content="Norzify — Десктопный музыкальный плеер" />
-  <meta property="og:description" content="Гибридный стриминг, космическая «Моя волна», 3D-карта вкуса, комнаты «Слушать вместе» и облачные профили." />
-  <meta property="og:image" content="https://norzigvx.github.io/norzify/icon.png" />
+  <title>Norzify — Музыкальный плеер нового поколения</title>
+  <meta name="description" content="Norzify — минималистичный десктопный OLED музыкальный плеер для Windows: SoundCloud, YouTube Music, локальная библиотека, космическая «Моя волна», 3D-карта вкуса и комнаты «Слушать вместе»." />
+  <meta property="og:title" content="Norzify" />
+  <meta property="og:description" content="Десктопный OLED музыкальный плеер нового поколения для Windows." />
+  <meta property="og:url" content="https://norzify.xyz/" />
+  <meta property="og:image" content="https://norzify.xyz/icon.png" />
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -23,12 +23,12 @@
     }
 
     :root {
-      --bg-base: #000000;
-      --surface-bg: rgba(14, 14, 18, 0.72);
-      --surface-border: rgba(255, 255, 255, 0.095);
-      --text-main: #ffffff;
-      --text-muted: #9ca3af;
-      --text-dim: #6b7280;
+      --bg: #000000;
+      --surface: rgba(12, 12, 16, 0.62);
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #ffffff;
+      --muted: #9ca3af;
+      --dim: #52525b;
     }
 
     * {
@@ -37,19 +37,23 @@
       padding: 0;
     }
 
-    html,
+    html {
+      scroll-behavior: smooth;
+      background: #000000;
+    }
+
     body {
       width: 100%;
       min-height: 100vh;
-      background-color: var(--bg-base);
-      color: var(--text-main);
+      background: #000000;
+      color: var(--text);
       font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
       overflow-x: hidden !important;
       -webkit-font-smoothing: antialiased;
     }
 
     ::-webkit-scrollbar {
-      width: 6px;
+      width: 5px;
     }
     ::-webkit-scrollbar:horizontal {
       display: none !important;
@@ -65,934 +69,816 @@
 
     .font-druk {
       font-family: 'Druk Wide Bold', 'Montserrat', sans-serif;
-      letter-spacing: -0.015em;
+      letter-spacing: -0.02em;
     }
 
-    /* ==================== OLED COSMOS BACKDROP ==================== */
-    .cosmos-bg {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-      z-index: 0;
-      background:
-        radial-gradient(ellipse 65% 42% at 50% -6%, rgba(255, 255, 255, 0.09) 0%, transparent 68%),
-        radial-gradient(circle at 18% 28%, rgba(255, 255, 255, 0.045) 0%, transparent 45%),
-        radial-gradient(circle at 84% 72%, rgba(255, 255, 255, 0.04) 0%, transparent 48%),
-        #000000;
-    }
-
-    #cosmos-canvas {
+    /* ==================== 3D STARFIELD CANVAS + WHITE COSMIC BLOOM ==================== */
+    #stars-canvas {
       position: fixed;
       inset: 0;
       width: 100%;
       height: 100%;
       pointer-events: none;
+      z-index: 0;
+    }
+
+    .white-bloom-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
       z-index: 1;
+      overflow: hidden;
     }
 
-    /* ==================== 3D TILT + 1PX CURSOR-LIT BORDER ENGINE ==================== */
-    .tilt-surface {
+    .bloom-core {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: min(760px, 95vw);
+      height: min(760px, 95vw);
+      transform: translate(-50%, -50%);
+      border-radius: 9999px;
+      background: radial-gradient(
+        circle,
+        rgba(255, 255, 255, 0.17) 0%,
+        rgba(255, 255, 255, 0.075) 32%,
+        rgba(255, 255, 255, 0.02) 58%,
+        transparent 74%
+      );
+      filter: blur(42px);
+      animation: bloom-breathe 7.5s ease-in-out infinite;
+      transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.6s ease;
+      will-change: transform, opacity;
+    }
+
+    .bloom-top {
+      position: absolute;
+      left: 50%;
+      top: -18%;
+      width: min(920px, 110vw);
+      height: 460px;
+      transform: translateX(-50%);
+      border-radius: 9999px;
+      background: radial-gradient(
+        ellipse at center,
+        rgba(255, 255, 255, 0.10) 0%,
+        rgba(255, 255, 255, 0.025) 52%,
+        transparent 75%
+      );
+      filter: blur(55px);
+    }
+
+    @keyframes bloom-breathe {
+      0%, 100% {
+        opacity: 0.78;
+        scale: 1;
+      }
+      50% {
+        opacity: 1;
+        scale: 1.07;
+      }
+    }
+
+    /* ==================== MINIMALIST 100VH HERO ==================== */
+    .hero-screen {
       position: relative;
-      background: var(--surface-bg);
-      border: 1px solid var(--surface-border);
-      backdrop-filter: blur(22px);
-      -webkit-backdrop-filter: blur(22px);
+      z-index: 10;
+      min-height: 100vh;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: clamp(36px, 6vh, 64px) 24px clamp(26px, 4.5vh, 44px);
+      perspective: 1400px;
+    }
+
+    .hero-brand {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      opacity: 0;
+      transform: translate3d(0, -18px, -40px) scale(0.95);
+      filter: blur(12px);
+      animation: hero-enter 1.1s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
+    }
+
+    .hero-brand-name {
+      font-size: clamp(22px, 3vw, 34px);
+      color: #ffffff;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      text-shadow: 0 0 42px rgba(255, 255, 255, 0.38);
+      user-select: none;
+    }
+
+    .hero-center {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      perspective: 1000px;
+      opacity: 0;
+      transform: translate3d(0, 22px, -70px) scale(0.9);
+      filter: blur(14px);
+      animation: hero-enter 1.25s cubic-bezier(0.16, 1, 0.3, 1) 0.34s forwards;
+    }
+
+    @keyframes hero-enter {
+      to {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+        filter: blur(0);
+      }
+    }
+
+    /* Animated halo rings behind the big white Download button */
+    .btn-orbit-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .btn-halo {
+      position: absolute;
+      inset: -38px -54px;
+      border-radius: 9999px;
+      background: radial-gradient(
+        ellipse at center,
+        rgba(255, 255, 255, 0.34) 0%,
+        rgba(255, 255, 255, 0.10) 45%,
+        transparent 72%
+      );
+      filter: blur(26px);
+      pointer-events: none;
+      animation: halo-pulse 4.4s ease-in-out infinite;
+      transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.45s ease;
+    }
+
+    .btn-ring {
+      position: absolute;
+      inset: -14px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      pointer-events: none;
+      animation: ring-breathe 4.4s ease-in-out infinite;
+    }
+
+    .btn-ring-2 {
+      position: absolute;
+      inset: -30px;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      pointer-events: none;
+      animation: ring-breathe 4.4s ease-in-out 0.7s infinite;
+    }
+
+    @keyframes halo-pulse {
+      0%, 100% {
+        opacity: 0.72;
+        transform: scale(0.97);
+      }
+      50% {
+        opacity: 1;
+        transform: scale(1.06);
+      }
+    }
+
+    @keyframes ring-breathe {
+      0%, 100% {
+        opacity: 0.42;
+        transform: scale(0.985);
+      }
+      50% {
+        opacity: 0.9;
+        transform: scale(1.035);
+      }
+    }
+
+    /* THE ONE BIG WHITE ANIMATED DOWNLOAD BUTTON */
+    .download-hero-btn {
+      position: relative;
+      z-index: 2;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      min-width: clamp(230px, 32vw, 320px);
+      height: clamp(68px, 9.5vh, 84px);
+      padding: 0 46px;
+      border-radius: 9999px;
+      background: #ffffff;
+      color: #000000;
+      text-decoration: none;
+      font-family: 'Druk Wide Bold', 'Montserrat', sans-serif;
+      font-size: clamp(16px, 2vw, 21px);
+      letter-spacing: 0.04em;
+      overflow: hidden;
+      cursor: pointer;
+      box-shadow:
+        0 0 40px rgba(255, 255, 255, 0.38),
+        0 0 110px rgba(255, 255, 255, 0.16),
+        0 24px 60px rgba(0, 0, 0, 0.85);
       transform-style: preserve-3d;
+      transition:
+        transform 0.25s cubic-bezier(0.22, 1, 0.36, 1),
+        box-shadow 0.35s ease,
+        background 0.25s ease;
       will-change: transform;
-      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease;
     }
 
-    .tilt-surface[data-t3d-active='true'] {
-      transform: perspective(950px) rotateX(var(--t3d-rx, 0deg)) rotateY(var(--t3d-ry, 0deg)) translateY(-2px);
-      transition: transform 0.09s ease-out !important;
+    .download-hero-btn::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        112deg,
+        transparent 22%,
+        rgba(0, 0, 0, 0.06) 46%,
+        rgba(255, 255, 255, 0.9) 50%,
+        rgba(0, 0, 0, 0.04) 54%,
+        transparent 78%
+      );
+      transform: translateX(-125%);
+      animation: btn-sheen 4.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+      pointer-events: none;
     }
 
-    .tilt-surface[data-t3d-leaving='true'] {
-      transform: perspective(950px) rotateX(0deg) rotateY(0deg) translateY(0px);
-      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1) !important;
+    @keyframes btn-sheen {
+      0%, 55% {
+        transform: translateX(-125%);
+      }
+      100% {
+        transform: translateX(130%);
+      }
     }
 
-    /* Crisp 1px cursor-lit border rim */
-    .tilt-surface::after {
+    .download-hero-btn:hover {
+      box-shadow:
+        0 0 60px rgba(255, 255, 255, 0.62),
+        0 0 150px rgba(255, 255, 255, 0.28),
+        0 28px 70px rgba(0, 0, 0, 0.9);
+    }
+
+    .btn-orbit-wrap:hover .btn-halo {
+      transform: scale(1.18);
+      opacity: 1;
+    }
+
+    .download-hero-btn svg {
+      width: 22px;
+      height: 22px;
+      transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .download-hero-btn:hover svg {
+      transform: translateY(3px);
+    }
+
+    .hero-version {
+      margin-top: 22px;
+      font-size: 11px;
+      font-weight: 500;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.38);
+      user-select: none;
+    }
+
+    /* Minimal scroll hint at bottom */
+    .scroll-cue {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      opacity: 0;
+      animation: hero-enter 1s ease 0.9s forwards;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .scroll-line {
+      width: 1px;
+      height: 36px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.55) 100%);
+      animation: scroll-pulse 2.2s ease-in-out infinite;
+    }
+
+    @keyframes scroll-pulse {
+      0%, 100% {
+        transform: translateY(0) scaleY(0.75);
+        opacity: 0.35;
+      }
+      50% {
+        transform: translateY(7px) scaleY(1);
+        opacity: 0.95;
+      }
+    }
+
+    /* ==================== 3D SCROLL SECTIONS ==================== */
+    .content-stage {
+      position: relative;
+      z-index: 10;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 60px 24px 120px;
+      perspective: 1400px;
+    }
+
+    .scroll-3d-wrap {
+      perspective: 1300px;
+      margin-bottom: 28px;
+    }
+
+    .scroll-3d-panel {
+      position: relative;
+      border-radius: 30px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(26px);
+      -webkit-backdrop-filter: blur(26px);
+      padding: clamp(26px, 4vw, 44px);
+      overflow: hidden;
+      transform-style: preserve-3d;
+      will-change: transform, opacity;
+      box-shadow:
+        0 28px 80px rgba(0, 0, 0, 0.72),
+        inset 0 1px 0 rgba(255, 255, 255, 0.11);
+      transition: border-color 0.3s ease;
+    }
+
+    .scroll-3d-panel::before {
       content: '';
       position: absolute;
       inset: 0;
       border-radius: inherit;
       padding: 1px;
-      pointer-events: none;
-      z-index: 30;
-      opacity: 0;
-      transition: opacity 0.3s ease;
       background: radial-gradient(
-        circle 220px at var(--t3d-x, 50%) var(--t3d-y, 50%),
-        rgba(255, 255, 255, 0.78),
-        transparent 72%
+        420px circle at var(--mx, 50%) var(--my, 50%),
+        rgba(255, 255, 255, 0.55),
+        transparent 62%
       );
-      -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+      -webkit-mask:
+        linear-gradient(#fff 0 0) content-box,
+        linear-gradient(#fff 0 0);
       -webkit-mask-composite: xor;
-      mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
       mask-composite: exclude;
+      opacity: var(--hover, 0);
+      transition: opacity 0.32s ease;
+      pointer-events: none;
     }
 
-    .tilt-surface[data-t3d-active='true']::after {
-      opacity: 1;
-    }
-
-    /* Soft interior specular sheen */
-    .tilt-surface::before {
+    .scroll-3d-panel::after {
       content: '';
       position: absolute;
       inset: 0;
-      border-radius: inherit;
-      pointer-events: none;
-      z-index: 1;
-      opacity: 0;
-      transition: opacity 0.32s ease;
       background: radial-gradient(
-        circle 240px at var(--t3d-x, 50%) var(--t3d-y, 50%),
-        rgba(255, 255, 255, 0.09),
-        transparent 72%
+        480px circle at var(--mx, 50%) var(--my, 50%),
+        rgba(255, 255, 255, 0.08),
+        transparent 65%
       );
+      opacity: var(--hover, 0);
+      transition: opacity 0.32s ease;
+      pointer-events: none;
     }
 
-    .tilt-surface[data-t3d-active='true']::before {
-      opacity: 1;
-    }
-
-    /* ==================== LAYOUT ==================== */
-    .page {
-      position: relative;
-      z-index: 10;
-      max-width: 1140px;
-      margin: 0 auto;
-      padding: 24px 24px 80px;
-    }
-
-    /* Top Nav */
-    .nav {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 16px;
-      padding: 12px 18px;
-      border-radius: 22px;
-      margin-bottom: 42px;
-    }
-
-    .brand {
-      display: inline-flex;
-      align-items: center;
-      gap: 12px;
-      text-decoration: none;
-      color: #ffffff;
-    }
-
-    .brand img {
-      width: 34px;
-      height: 34px;
-      border-radius: 10px;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-    }
-
-    .brand-name {
-      font-size: 16px;
-      letter-spacing: 0.04em;
-    }
-
-    .nav-links {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
-
-    .nav-link {
-      color: #a1a1aa;
-      text-decoration: none;
-      font-size: 12.5px;
-      font-weight: 600;
-      padding: 8px 14px;
-      border-radius: 12px;
-      transition: color 0.2s ease, background 0.2s ease;
-    }
-
-    .nav-link:hover {
-      color: #ffffff;
-      background: rgba(255, 255, 255, 0.06);
-    }
-
-    .btn {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      gap: 9px;
-      padding: 12px 22px;
-      border-radius: 9999px;
-      font-size: 13px;
-      font-weight: 700;
-      text-decoration: none;
-      cursor: pointer;
-      white-space: nowrap;
-      border: 1px solid transparent;
-    }
-
-    .btn-primary {
-      background: #ffffff;
-      color: #000000;
-      box-shadow: 0 12px 34px rgba(255, 255, 255, 0.16);
-    }
-
-    .btn-primary:hover {
-      background: #ececef;
-    }
-
-    .btn-ghost {
-      background: rgba(255, 255, 255, 0.06);
-      color: #ffffff;
-      border-color: rgba(255, 255, 255, 0.14);
-    }
-
-    .btn-ghost:hover {
-      background: rgba(255, 255, 255, 0.12);
-    }
-
-    /* Hero Section */
-    .hero {
+    .panel-grid-2 {
       display: grid;
-      grid-template-columns: 1.2fr 0.8fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 24px;
-      align-items: stretch;
-      margin-bottom: 24px;
     }
 
-    .hero-main {
-      border-radius: 30px;
-      padding: 44px 40px;
+    @media (max-width: 820px) {
+      .panel-grid-2 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel-index {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.28em;
+      text-transform: uppercase;
+      color: rgba(255, 255, 255, 0.35);
+      margin-bottom: 14px;
+    }
+
+    .panel-title {
+      font-size: clamp(20px, 2.5vw, 30px);
+      line-height: 1.18;
+      color: #ffffff;
+      margin-bottom: 12px;
+    }
+
+    .panel-desc {
+      font-size: 14px;
+      line-height: 1.68;
+      color: var(--muted);
+      max-width: 58ch;
+    }
+
+    .panel-tags {
       display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 28px;
-      overflow: hidden;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 22px;
     }
 
-    .hero-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      width: fit-content;
-      padding: 6px 14px;
+    .panel-tag {
+      padding: 6px 12px;
       border-radius: 9999px;
-      background: rgba(255, 255, 255, 0.055);
-      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.09);
       font-size: 11px;
       font-weight: 600;
-      color: #d4d4d8;
-      letter-spacing: 0.04em;
+      color: rgba(255, 255, 255, 0.82);
     }
 
-    .live-dot {
-      width: 7px;
-      height: 7px;
+    .panel-bloom-accent {
+      position: absolute;
+      right: -80px;
+      top: -80px;
+      width: 280px;
+      height: 280px;
       border-radius: 9999px;
-      background: #ffffff;
-      box-shadow: 0 0 10px rgba(255, 255, 255, 0.9);
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.10) 0%, transparent 68%);
+      filter: blur(28px);
+      pointer-events: none;
     }
 
-    .hero-title {
-      font-size: clamp(30px, 4.4vw, 48px);
-      line-height: 1.08;
-      color: #ffffff;
-      margin-top: 16px;
-    }
-
-    .hero-desc {
-      font-size: 14.5px;
-      line-height: 1.68;
-      color: #a1a1aa;
-      max-width: 520px;
-      margin-top: 16px;
-    }
-
-    .hero-actions {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 12px;
-      position: relative;
-      z-index: 5;
-    }
-
-    .hero-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 18px;
-      font-size: 11.5px;
-      color: #71717a;
-      padding-top: 6px;
-    }
-
-    /* Hero Right: Interactive "Моя волна" Kinetic Orb Card */
-    .wave-card {
-      border-radius: 30px;
-      padding: 28px;
+    /* Footer CTA */
+    .footer-cta {
+      margin-top: 64px;
+      text-align: center;
       display: flex;
       flex-direction: column;
       align-items: center;
-      justify-content: space-between;
-      overflow: hidden;
-      min-height: 360px;
+      gap: 22px;
     }
 
-    .wave-header {
-      width: 100%;
+    .footer-links {
       display: flex;
       align-items: center;
-      justify-content: space-between;
-      position: relative;
-      z-index: 5;
-    }
-
-    .wave-title {
-      font-size: 15px;
-      color: #ffffff;
-    }
-
-    .wave-pill {
-      font-size: 10px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.12em;
-      color: #a1a1aa;
-      padding: 4px 10px;
-      border-radius: 9999px;
-      border: 1px solid rgba(255, 255, 255, 0.1);
-      background: rgba(255, 255, 255, 0.04);
-    }
-
-    .orb-stage {
-      position: relative;
-      width: 210px;
-      height: 210px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin: 12px 0;
-    }
-
-    .orb-ring {
-      position: absolute;
-      inset: 0;
-      border-radius: 9999px;
-      border: 1px solid rgba(255, 255, 255, 0.14);
-      animation: orb-pulse 4.4s ease-in-out infinite;
-    }
-
-    .orb-ring.r2 {
-      inset: 16px;
-      border-color: rgba(255, 255, 255, 0.22);
-      animation-delay: 0.9s;
-    }
-
-    .orb-ring.r3 {
-      inset: 34px;
-      border-color: rgba(255, 255, 255, 0.34);
-      animation-delay: 1.8s;
-    }
-
-    .orb-bloom {
-      position: absolute;
-      inset: 18px;
-      border-radius: 9999px;
-      background: radial-gradient(circle, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.05) 55%, transparent 74%);
-      filter: blur(18px);
-      animation: orb-breathe 3.8s ease-in-out infinite;
-    }
-
-    .orb-core {
-      position: relative;
-      z-index: 4;
-      width: 78px;
-      height: 78px;
-      border-radius: 9999px;
-      background: #ffffff;
-      color: #000000;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 0 42px rgba(255, 255, 255, 0.42), 0 12px 28px rgba(0, 0, 0, 0.8);
-    }
-
-    @keyframes orb-pulse {
-      0%, 100% { transform: scale(1); opacity: 0.55; }
-      50% { transform: scale(1.06); opacity: 1; }
-    }
-
-    @keyframes orb-breathe {
-      0%, 100% { transform: scale(0.95); opacity: 0.65; }
-      50% { transform: scale(1.12); opacity: 1; }
-    }
-
-    .wave-caption {
+      gap: 22px;
       font-size: 12px;
-      color: #9ca3af;
-      text-align: center;
-      position: relative;
-      z-index: 5;
+      color: rgba(255, 255, 255, 0.42);
     }
 
-    /* KPI Strip */
-    .kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 14px;
-      margin-bottom: 24px;
-    }
-
-    .kpi-card {
-      border-radius: 24px;
-      padding: 22px 24px;
-      overflow: hidden;
-    }
-
-    .kpi-num {
-      font-size: 32px;
-      line-height: 1;
-      color: transparent;
-      -webkit-text-stroke: 1.6px rgba(255, 255, 255, 0.94);
-      paint-order: stroke fill;
-      margin-bottom: 8px;
-    }
-
-    .kpi-label {
-      font-size: 12px;
-      font-weight: 500;
-      color: #a1a1aa;
-    }
-
-    /* Features Bento Grid */
-    .section-head {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      margin: 40px 4px 18px;
-    }
-
-    .section-title {
-      font-size: 20px;
-      color: #ffffff;
-    }
-
-    .section-sub {
-      font-size: 12px;
-      color: #71717a;
-    }
-
-    .bento {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 16px;
-    }
-
-    .feat-card {
-      border-radius: 26px;
-      padding: 26px;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      overflow: hidden;
-    }
-
-    .feat-icon {
-      width: 40px;
-      height: 40px;
-      border-radius: 13px;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      color: #ffffff;
-      position: relative;
-      z-index: 3;
-    }
-
-    .feat-card h3 {
-      font-size: 15px;
-      font-weight: 700;
-      color: #ffffff;
-      position: relative;
-      z-index: 3;
-    }
-
-    .feat-card p {
-      font-size: 12.8px;
-      line-height: 1.62;
-      color: #9ca3af;
-      position: relative;
-      z-index: 3;
-    }
-
-    /* Bottom CTA */
-    .cta {
-      margin-top: 28px;
-      border-radius: 30px;
-      padding: 36px 40px;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 20px;
-      overflow: hidden;
-    }
-
-    .cta h2 {
-      font-size: 22px;
-      color: #ffffff;
-      margin-bottom: 6px;
-    }
-
-    .cta p {
-      font-size: 13px;
-      color: #9ca3af;
-    }
-
-    footer {
-      margin-top: 44px;
-      text-align: center;
-      font-size: 12px;
-      color: #52525b;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: center;
-      gap: 14px;
-    }
-
-    footer a {
-      color: #a1a1aa;
+    .footer-links a {
+      color: rgba(255, 255, 255, 0.56);
       text-decoration: none;
+      transition: color 0.2s ease;
     }
-    footer a:hover {
+
+    .footer-links a:hover {
       color: #ffffff;
-    }
-
-    @media (max-width: 900px) {
-      .hero { grid-template-columns: 1fr; }
-      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-      .bento { grid-template-columns: repeat(2, 1fr); }
-    }
-
-    @media (max-width: 600px) {
-      .page { padding: 16px 14px 60px; }
-      .hero-main { padding: 28px 22px; }
-      .bento { grid-template-columns: 1fr; }
-      .nav-link { display: none; }
-      .cta { padding: 26px 22px; }
     }
   </style>
 </head>
 <body>
-  <div class="cosmos-bg"></div>
-  <canvas id="cosmos-canvas"></canvas>
+  <!-- 3D Parallax Starfield Canvas -->
+  <canvas id="stars-canvas" aria-hidden="true"></canvas>
 
-  <div class="page">
-    <!-- Top Floating OLED Nav -->
-    <header class="nav tilt-surface" data-tilt="panel">
-      <a href="#" class="brand">
-        <img src="icon.png" alt="Norzify" />
-        <span class="brand-name font-druk">NORZIFY</span>
-      </a>
-      <nav class="nav-links">
-        <a href="#features" class="nav-link">Возможности</a>
-        <a href="https://github.com/norzigvx/norzify/releases" class="nav-link">Релизы</a>
-        <a href="https://github.com/norzigvx/norzify" class="btn btn-ghost tilt-surface" data-tilt="btn" style="padding: 8px 16px; font-size: 12px;">
-          GitHub
-        </a>
-        <a id="nav-download" href="https://github.com/norzigvx/norzify/releases/latest" class="btn btn-primary tilt-surface" data-tilt="btn" style="padding: 8px 18px; font-size: 12px;">
-          Скачать
-        </a>
-      </nav>
-    </header>
-
-    <!-- Hero -->
-    <section class="hero">
-      <div class="hero-main tilt-surface" data-tilt="panel">
-        <div>
-          <div class="hero-badge">
-            <span class="live-dot"></span>
-            <span id="version-badge">Windows · Portable · v1.4.73</span>
-          </div>
-          <h1 class="hero-title font-druk">Музыка без границ в OLED</h1>
-          <p class="hero-desc">
-            Гибридный десктопный плеер нового поколения: SoundCloud, YouTube Music и локальные файлы в одном месте. Космическая «Моя волна», 3D-карта вкуса, комнаты «Слушать вместе» и облачные профили.
-          </p>
-        </div>
-
-        <div>
-          <div class="hero-actions">
-            <a id="hero-download" href="https://github.com/norzigvx/norzify/releases/latest" class="btn btn-primary tilt-surface" data-tilt="btn">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span>Скачать Norzify-Setup.exe</span>
-            </a>
-            <a href="https://github.com/norzigvx/norzify" class="btn btn-ghost tilt-surface" data-tilt="btn">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
-              <span>Исходный код</span>
-            </a>
-          </div>
-          <div class="hero-meta">
-            <span>Windows 10 / 11 (x64)</span>
-            <span>·</span>
-            <span>Бесплатно и без рекламы</span>
-            <span>·</span>
-            <span>Автообновление внутри приложения</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Kinetic "Моя волна" Preview Card -->
-      <div class="wave-card tilt-surface" data-tilt="panel">
-        <div class="wave-header">
-          <span class="wave-title font-druk">Моя волна</span>
-          <span class="wave-pill">OLED · 3D</span>
-        </div>
-
-        <div class="orb-stage">
-          <div class="orb-bloom"></div>
-          <div class="orb-ring"></div>
-          <div class="orb-ring r2"></div>
-          <div class="orb-ring r3"></div>
-          <div class="orb-core">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="currentColor" style="margin-left: 3px;"><polygon points="6 3 20 12 6 21 6 3"/></svg>
-          </div>
-        </div>
-
-        <div class="wave-caption">
-          Кинетическая сфера, пульсирующая под бит трека,<br/>и умный подбор по твоему вкусу
-        </div>
-      </div>
-    </section>
-
-    <!-- Hollow-Stroke KPI Strip (App Profile Style) -->
-    <section class="kpi-grid">
-      <div class="kpi-card tilt-surface" data-tilt="panel">
-        <div class="kpi-num font-druk">35</div>
-        <div class="kpi-label">Тем оформления (OLED &amp; Light)</div>
-      </div>
-      <div class="kpi-card tilt-surface" data-tilt="panel">
-        <div class="kpi-num font-druk">3D</div>
-        <div class="kpi-label">Карта вкуса и Tilt-интерфейс</div>
-      </div>
-      <div class="kpi-card tilt-surface" data-tilt="panel">
-        <div class="kpi-num font-druk">10</div>
-        <div class="kpi-label">Полос EQ, 8D, Slowed &amp; Nightcore</div>
-      </div>
-      <div class="kpi-card tilt-surface" data-tilt="panel">
-        <div class="kpi-num font-druk">∞</div>
-        <div class="kpi-label">SoundCloud, YouTube &amp; Local</div>
-      </div>
-    </section>
-
-    <!-- Features -->
-    <div id="features" class="section-head">
-      <h2 class="section-title font-druk">Возможности</h2>
-      <span class="section-sub">Наведи курсор на любую карточку</span>
-    </div>
-
-    <section class="bento">
-      <article class="feat-card tilt-surface" data-tilt="panel">
-        <div class="feat-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>
-        </div>
-        <h3>Космическая «Моя волна»</h3>
-        <p>Персональный поток с настройкой настроения (Для тебя / Энергичный / Спокойный), выбором языка (RU / EN) и «Волной по треку».</p>
-      </article>
-
-      <article class="feat-card tilt-surface" data-tilt="panel">
-        <div class="feat-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-28 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(28 12 12)"/></svg>
-        </div>
-        <h3>3D-Карта вкуса</h3>
-        <p>Интерактивное созвездие твоих артистов с твоим аватаром в центре, системой изучения треков на 100% и просмотром карт друзей.</p>
-      </article>
-
-      <article class="feat-card tilt-surface" data-tilt="panel">
-        <div class="feat-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/></svg>
-        </div>
-        <h3>Комнаты «Слушать вместе»</h3>
-        <p>Синхронное воспроизведение с друзьями в реальном времени, общие Audio FX с хостом, публичные и приватные комнаты.</p>
-      </article>
-
-      <article class="feat-card tilt-surface" data-tilt="panel">
-        <div class="feat-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-        </div>
-        <h3>Облачные профили и друзья</h3>
-        <p>Синхронизация плейлистов и статистики, GIF-аватары и баннеры, 31 рамка аватара, 28 рамок карточки, градиенты ника и совместимость вкусов.</p>
-      </article>
-
-      <article class="feat-card tilt-surface" data-tilt="panel">
-        <div class="feat-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
-        </div>
-        <h3>Audio FX и Эквалайзер</h3>
-        <p>10-полосный эквалайзер, Bass Boost, 8D Audio, Slowed, Nightcore, плавный Crossfade, выбор аудиовыхода и Discord Rich Presence.</p>
-      </article>
-
-      <article class="feat-card tilt-surface" data-tilt="panel">
-        <div class="feat-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-        </div>
-        <h3>Импорт, Лирика и Оффлайн</h3>
-        <p>Перенос плейлистов из Spotify, Яндекс Музыки и SoundCloud, синхронная караоке-лирика, Fullscreen плеер и скачивание в Offline Vault.</p>
-      </article>
-    </section>
-
-    <!-- Bottom CTA -->
-    <section class="cta tilt-surface" data-tilt="panel">
-      <div>
-        <h2 class="font-druk">Готов попробовать?</h2>
-        <p>Скачай portable-версию Norzify-Setup.exe — установка не требуется, обновления приходят автоматически.</p>
-      </div>
-      <a id="cta-download" href="https://github.com/norzigvx/norzify/releases/latest" class="btn btn-primary tilt-surface" data-tilt="btn">
-        Скачать последнюю версию
-      </a>
-    </section>
-
-    <footer>
-      <span>Norzify</span>
-      <span>·</span>
-      <a href="https://github.com/norzigvx/norzify">GitHub</a>
-      <span>·</span>
-      <a href="https://github.com/norzigvx/norzify/releases">Все релизы</a>
-    </footer>
+  <!-- Soft White Cosmic Bloom Backdrop -->
+  <div class="white-bloom-layer" aria-hidden="true">
+    <div class="bloom-top"></div>
+    <div id="bloom-core" class="bloom-core"></div>
   </div>
 
+  <!-- ==================== 100VH MINIMALIST HERO ==================== -->
+  <header class="hero-screen">
+    <div class="hero-brand">
+      <div class="hero-brand-name font-druk">Norzify</div>
+    </div>
+
+    <div class="hero-center">
+      <div class="btn-orbit-wrap" id="hero-btn-wrap">
+        <div class="btn-halo"></div>
+        <div class="btn-ring"></div>
+        <div class="btn-ring-2"></div>
+        <a
+          id="hero-download"
+          href="https://github.com/norzigvx/norzify/releases/latest"
+          class="download-hero-btn"
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v12" />
+            <path d="m7 11 5 5 5-5" />
+            <path d="M5 20h14" />
+          </svg>
+          <span>Скачать</span>
+        </a>
+      </div>
+      <div id="version-label" class="hero-version">Windows · Portable</div>
+    </div>
+
+    <a href="#details" class="scroll-cue" aria-label="Прокрутить вниз">
+      <div class="scroll-line"></div>
+    </a>
+  </header>
+
+  <!-- ==================== 3D SCROLL INFORMATION PANELS ==================== -->
+  <main id="details" class="content-stage">
+    <div class="scroll-3d-wrap">
+      <article class="scroll-3d-panel" data-3d-panel>
+        <div class="panel-bloom-accent"></div>
+        <div class="panel-index">01 · Потоки и музыка</div>
+        <h2 class="panel-title font-druk">Моя волна и гибридный стриминг</h2>
+        <p class="panel-desc">
+          SoundCloud, YouTube Music и ваша локальная Hi-Res библиотека в одном OLED-плеере.
+          Космическая «Моя волна» с живой сферой, реагирующей на бит, персональная подборка
+          «Возможно, вы слышали», актуальные чарты и мгновенный импорт плейлистов.
+        </p>
+        <div class="panel-tags">
+          <span class="panel-tag">Моя волна</span>
+          <span class="panel-tag">SoundCloud</span>
+          <span class="panel-tag">YouTube Music</span>
+          <span class="panel-tag">Чарты</span>
+          <span class="panel-tag">Локальная медиатека</span>
+        </div>
+      </article>
+    </div>
+
+    <div class="panel-grid-2">
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="panel-index">02 · 3D-Пространство</div>
+          <h2 class="panel-title font-druk">Карта вкуса и Fullscreen</h2>
+          <p class="panel-desc">
+            Интерактивное 3D-созвездие ваших любимых исполнителей с прогрессом изучения и сравнением с друзьями.
+            Полноэкранный 3D-космос с визуализаторами Spectrum, Mirror и Wave и живой синхронизированной лирикой.
+          </p>
+          <div class="panel-tags">
+            <span class="panel-tag">3D-Карта вкуса</span>
+            <span class="panel-tag">3D Fullscreen</span>
+            <span class="panel-tag">Synced Lyrics</span>
+          </div>
+        </article>
+      </div>
+
+      <div class="scroll-3d-wrap">
+        <article class="scroll-3d-panel" data-3d-panel>
+          <div class="panel-bloom-accent"></div>
+          <div class="panel-index">03 · Облако и друзья</div>
+          <h2 class="panel-title font-druk">Профили и комнаты</h2>
+          <p class="panel-desc">
+            Облачная синхронизация плейлистов, лайков, истории и статистики.
+            Комнаты «Слушать вместе» в реальном времени, совместимость вкусов, анимированные рамки,
+            кастомные градиенты ника и Discord Rich Presence.
+          </p>
+          <div class="panel-tags">
+            <span class="panel-tag">Облачные аккаунты</span>
+            <span class="panel-tag">Комнаты</span>
+            <span class="panel-tag">Discord RPC</span>
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <div class="scroll-3d-wrap">
+      <article class="scroll-3d-panel" data-3d-panel>
+        <div class="panel-bloom-accent"></div>
+        <div class="panel-index">04 · Кастомизация и скорость</div>
+        <h2 class="panel-title font-druk">Сделано под вас</h2>
+        <p class="panel-desc">
+          7 дизайнерских стилей сайдбара (включая минималистичный «Узкий док»), iOS-перетаскивание вкладок,
+          30+ тем, 10-полосный эквалайзер, Audio FX, Игровой режим для максимального FPS и встроенные автообновления.
+        </p>
+        <div class="panel-tags">
+          <span class="panel-tag">Узкий док</span>
+          <span class="panel-tag">30+ тем</span>
+          <span class="panel-tag">Эквалайзер & FX</span>
+          <span class="panel-tag">Игровой режим</span>
+          <span class="panel-tag">Автообновление</span>
+        </div>
+      </article>
+    </div>
+
+    <footer class="footer-cta">
+      <a
+        id="footer-download"
+        href="https://github.com/norzigvx/norzify/releases/latest"
+        class="download-hero-btn"
+        style="min-width: 220px; height: 60px; font-size: 15px;"
+      >
+        <span>Скачать</span>
+      </a>
+      <div class="footer-links">
+        <span>Norzify</span>
+        <span>·</span>
+        <a href="https://github.com/norzigvx/norzify" target="_blank" rel="noopener">GitHub</a>
+        <span>·</span>
+        <a href="https://github.com/norzigvx/norzify/releases" target="_blank" rel="noopener">Все релизы</a>
+      </div>
+    </footer>
+  </main>
+
   <script>
-    // 1. Continuous OLED Cosmos Starfield + Shooting Stars Canvas (matches Norzify app)
-    (function () {
-      const canvas = document.getElementById('cosmos-canvas');
-      if (!canvas) return;
+    // ==================== 1. 3D PARALLAX STARFIELD + SCROLL WARP ====================
+    (() => {
+      const canvas = document.getElementById('stars-canvas');
       const ctx = canvas.getContext('2d');
-      let width = window.innerWidth;
-      let height = window.innerHeight;
+      const bloomCore = document.getElementById('bloom-core');
+
+      let w = window.innerWidth;
+      let h = window.innerHeight;
       let dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      function resize() {
-        width = window.innerWidth;
-        height = window.innerHeight;
+      const resize = () => {
+        w = window.innerWidth;
+        h = window.innerHeight;
         dpr = Math.min(window.devicePixelRatio || 1, 2);
-        canvas.width = Math.round(width * dpr);
-        canvas.height = Math.round(height * dpr);
-      }
+        canvas.width = Math.round(w * dpr);
+        canvas.height = Math.round(h * dpr);
+      };
       resize();
       window.addEventListener('resize', resize);
 
-      const staticStars = Array.from({ length: 130 }, (_, i) => ({
-        x: Math.random(),
-        y: Math.random(),
-        r: Math.random() > 0.85 ? 1.5 : Math.random() > 0.45 ? 1.0 : 0.65,
-        phase: i * 1.3,
-        speed: 0.5 + Math.random() * 1.4
+      const STAR_COUNT = 240;
+      const DEPTH = 1400;
+      const stars = Array.from({ length: STAR_COUNT }, () => ({
+        x: (Math.random() - 0.5) * 2400,
+        y: (Math.random() - 0.5) * 2000,
+        z: Math.random() * DEPTH + 1,
+        size: 0.7 + Math.random() * 1.5,
+        twinkleOffset: Math.random() * Math.PI * 2
       }));
 
-      const shooting = [];
-      let nextSpawn = performance.now() + 500;
+      let mouseX = 0;
+      let mouseY = 0;
+      let smoothMX = 0;
+      let smoothMY = 0;
+      let lastScrollY = window.scrollY;
+      let scrollVelocity = 0;
 
-      function spawnStar() {
-        const startX = width * (0.2 + Math.random() * 0.85);
-        const startY = -10 + Math.random() * (height * 0.42);
-        const angle = Math.PI * 0.72 + (Math.random() - 0.5) * 0.14;
-        const speed = 7 + Math.random() * 6;
-        shooting.push({
-          x: startX,
-          y: startY,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          len: 95 + Math.random() * 90,
-          life: 0,
-          maxLife: 48 + Math.random() * 32,
-          w: 1.1 + Math.random() * 0.75
-        });
-      }
-      spawnStar();
+      window.addEventListener('mousemove', (e) => {
+        mouseX = (e.clientX / w - 0.5) * 2;
+        mouseY = (e.clientY / h - 0.5) * 2;
+      }, { passive: true });
 
-      let t = 0;
-      function frame(now) {
-        t += 0.016;
+      const tick = (now) => {
+        const currentScroll = window.scrollY;
+        const deltaScroll = currentScroll - lastScrollY;
+        lastScrollY = currentScroll;
+        scrollVelocity += (deltaScroll * 0.45 - scrollVelocity) * 0.14;
+
+        smoothMX += (mouseX - smoothMX) * 0.055;
+        smoothMY += (mouseY - smoothMY) * 0.055;
+
+        if (bloomCore) {
+          const bx = smoothMX * 38;
+          const by = smoothMY * 28 - Math.min(currentScroll * 0.16, 160);
+          bloomCore.style.transform = `translate(calc(-50% + ${bx.toFixed(1)}px), calc(-50% + ${by.toFixed(1)}px))`;
+        }
+
         ctx.save();
         ctx.scale(dpr, dpr);
-        ctx.clearRect(0, 0, width, height);
+        ctx.clearRect(0, 0, w, h);
 
-        for (const st of staticStars) {
-          const a = 0.14 + 0.36 * (0.5 + 0.5 * Math.sin(t * st.speed + st.phase));
-          ctx.beginPath();
-          ctx.arc(st.x * width, st.y * height, st.r, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(255, 255, 255, ${a.toFixed(3)})`;
-          ctx.fill();
-        }
+        const cx = w / 2;
+        const cy = h / 2;
+        const speed = 0.55 + Math.abs(scrollVelocity) * 1.45;
+        const dir = scrollVelocity < -0.5 ? -1 : 1;
 
-        if (now >= nextSpawn && shooting.length < 5) {
-          spawnStar();
-          nextSpawn = now + 950 + Math.random() * 1700;
-        }
-
-        for (let i = shooting.length - 1; i >= 0; i--) {
-          const s = shooting[i];
-          s.x += s.vx;
-          s.y += s.vy;
-          s.life += 1;
-          const prog = s.life / s.maxLife;
-          if (prog >= 1 || s.x < -200 || s.y > height + 200) {
-            shooting.splice(i, 1);
-            continue;
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          s.z -= speed * dir;
+          if (s.z <= 2) {
+            s.z = DEPTH;
+            s.x = (Math.random() - 0.5) * 2400;
+            s.y = (Math.random() - 0.5) * 2000;
+          } else if (s.z > DEPTH) {
+            s.z = 4;
+            s.x = (Math.random() - 0.5) * 2400;
+            s.y = (Math.random() - 0.5) * 2000;
           }
-          const alpha = prog < 0.16 ? prog / 0.16 : prog > 0.65 ? (1 - prog) / 0.35 : 1;
-          const mag = Math.hypot(s.vx, s.vy) || 1;
-          const tx = s.x - (s.vx / mag) * s.len * Math.min(1, prog * 2.4);
-          const ty = s.y - (s.vy / mag) * s.len * Math.min(1, prog * 2.4);
 
-          const grad = ctx.createLinearGradient(s.x, s.y, tx, ty);
-          grad.addColorStop(0, `rgba(255,255,255,${(0.92 * alpha).toFixed(3)})`);
-          grad.addColorStop(0.3, `rgba(215,230,255,${(0.4 * alpha).toFixed(3)})`);
-          grad.addColorStop(1, 'rgba(255,255,255,0)');
+          const k = 420 / s.z;
+          const px = cx + (s.x - smoothMX * 220) * k;
+          const py = cy + (s.y - smoothMY * 170) * k;
+
+          if (px < -20 || px > w + 20 || py < -20 || py > h + 20) continue;
+
+          const depthAlpha = Math.max(0, Math.min(1, 1 - s.z / DEPTH));
+          const twinkle = 0.65 + 0.35 * Math.sin(now * 0.0018 + s.twinkleOffset);
+          const alpha = depthAlpha * twinkle * 0.92;
+          const r = Math.max(0.55, s.size * k * 1.35);
+
+          // Subtle warp streak while scrolling fast
+          if (Math.abs(scrollVelocity) > 2.2) {
+            const kPrev = 420 / Math.min(DEPTH, s.z + Math.min(48, Math.abs(scrollVelocity) * 3.5));
+            const prevX = cx + (s.x - smoothMX * 220) * kPrev;
+            const prevY = cy + (s.y - smoothMY * 170) * kPrev;
+            ctx.beginPath();
+            ctx.moveTo(prevX, prevY);
+            ctx.lineTo(px, py);
+            ctx.strokeStyle = `rgba(255, 255, 255, ${(alpha * 0.55).toFixed(3)})`;
+            ctx.lineWidth = r;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+          }
 
           ctx.beginPath();
-          ctx.moveTo(s.x, s.y);
-          ctx.lineTo(tx, ty);
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = s.w;
-          ctx.lineCap = 'round';
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.arc(s.x, s.y, s.w * 1.15, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(255,255,255,${(0.9 * alpha).toFixed(3)})`;
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
           ctx.fill();
         }
 
         ctx.restore();
-        requestAnimationFrame(frame);
-      }
-      requestAnimationFrame(frame);
-    })();
-
-    // 2. Identical Norzify 3D Tilt + 1px Border Engine (dual panel+button tracking, zero edge-jitter, smooth 0.55s return)
-    (function () {
-      let activePanel = null;
-      let activePanelRect = null;
-      let activeBtn = null;
-      let activeBtnRect = null;
-      const leaveTimers = new WeakMap();
-
-      function clearEl(el) {
-        if (!el) return;
-        const prev = leaveTimers.get(el);
-        if (prev) clearTimeout(prev);
-        el.removeAttribute('data-t3d-active');
-        el.setAttribute('data-t3d-leaving', 'true');
-        el.style.setProperty('--t3d-rx', '0deg');
-        el.style.setProperty('--t3d-ry', '0deg');
-        const timer = setTimeout(() => {
-          if (!el.hasAttribute('data-t3d-active')) {
-            el.removeAttribute('data-t3d-leaving');
-          }
-          leaveTimers.delete(el);
-        }, 560);
-        leaveTimers.set(el, timer);
-      }
-
-      function inside(x, y, r, pad) {
-        return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
-      }
-
-      function apply(el, rect, cx, cy, isBtn) {
-        const prev = leaveTimers.get(el);
-        if (prev) {
-          clearTimeout(prev);
-          leaveTimers.delete(el);
-        }
-        el.removeAttribute('data-t3d-leaving');
-        const px = Math.max(0, Math.min(1, (cx - rect.left) / rect.width));
-        const py = Math.max(0, Math.min(1, (cy - rect.top) / rect.height));
-        let maxX = isBtn ? 6.5 : rect.width > 560 ? 2.4 : 5.2;
-        let maxY = isBtn ? 7.5 : rect.width > 560 ? 2.6 : 5.8;
-        el.setAttribute('data-t3d-active', 'true');
-        el.style.setProperty('--t3d-x', `${(px * 100).toFixed(1)}%`);
-        el.style.setProperty('--t3d-y', `${(py * 100).toFixed(1)}%`);
-        el.style.setProperty('--t3d-rx', `${((0.5 - py) * maxX).toFixed(2)}deg`);
-        el.style.setProperty('--t3d-ry', `${((px - 0.5) * maxY).toFixed(2)}deg`);
-      }
-
-      document.addEventListener('pointermove', (e) => {
-        const panel = e.target.closest('[data-tilt="panel"]');
-        if (activePanel && activePanelRect) {
-          if (inside(e.clientX, e.clientY, activePanelRect, 2) && (!panel || panel === activePanel)) {
-            apply(activePanel, activePanelRect, e.clientX, e.clientY, false);
-          } else {
-            clearEl(activePanel);
-            activePanel = null;
-            activePanelRect = null;
-            if (panel) {
-              activePanel = panel;
-              activePanelRect = panel.getBoundingClientRect();
-              apply(activePanel, activePanelRect, e.clientX, e.clientY, false);
-            }
-          }
-        } else if (panel) {
-          activePanel = panel;
-          activePanelRect = panel.getBoundingClientRect();
-          apply(activePanel, activePanelRect, e.clientX, e.clientY, false);
-        }
-
-        const btn = e.target.closest('[data-tilt="btn"]');
-        if (activeBtn && activeBtnRect) {
-          if (inside(e.clientX, e.clientY, activeBtnRect, 2) && (!btn || btn === activeBtn)) {
-            apply(activeBtn, activeBtnRect, e.clientX, e.clientY, true);
-          } else {
-            clearEl(activeBtn);
-            activeBtn = null;
-            activeBtnRect = null;
-            if (btn) {
-              activeBtn = btn;
-              activeBtnRect = btn.getBoundingClientRect();
-              apply(activeBtn, activeBtnRect, e.clientX, e.clientY, true);
-            }
-          }
-        } else if (btn) {
-          activeBtn = btn;
-          activeBtnRect = btn.getBoundingClientRect();
-          apply(activeBtn, activeBtnRect, e.clientX, e.clientY, true);
-        }
-      }, { passive: true });
-
-      const resetAll = () => {
-        clearEl(activePanel); activePanel = null; activePanelRect = null;
-        clearEl(activeBtn); activeBtn = null; activeBtnRect = null;
+        requestAnimationFrame(tick);
       };
-      document.addEventListener('pointerleave', resetAll, { passive: true });
-      window.addEventListener('scroll', resetAll, { passive: true });
-      window.addEventListener('blur', resetAll);
+      requestAnimationFrame(tick);
     })();
 
-    // 3. Auto-fetch latest GitHub release tag & direct .exe download link
+    // ==================== 2. MAGNETIC 3D HERO DOWNLOAD BUTTON ====================
+    (() => {
+      const btn = document.getElementById('hero-download');
+      if (!btn) return;
+      btn.addEventListener('mousemove', (e) => {
+        const r = btn.getBoundingClientRect();
+        const nx = (e.clientX - r.left) / r.width - 0.5;
+        const ny = (e.clientY - r.top) / r.height - 0.5;
+        btn.style.transform = `translate3d(${(nx * 10).toFixed(1)}px, ${(ny * 8).toFixed(1)}px, 0) rotateX(${(-ny * 12).toFixed(1)}deg) rotateY(${(nx * 14).toFixed(1)}deg) scale(1.045)`;
+      });
+      btn.addEventListener('mouseleave', () => {
+        btn.style.transform = '';
+      });
+    })();
+
+    // ==================== 3. 3D SCROLL PERSPECTIVE + CURSOR TILT PANELS ====================
+    (() => {
+      const panels = Array.from(document.querySelectorAll('[data-3d-panel]'));
+      const hoverState = new WeakMap();
+
+      panels.forEach((el) => {
+        hoverState.set(el, { rx: 0, ry: 0, active: false });
+        el.addEventListener('mousemove', (e) => {
+          const r = el.getBoundingClientRect();
+          const px = (e.clientX - r.left) / r.width;
+          const py = (e.clientY - r.top) / r.height;
+          el.style.setProperty('--mx', `${(px * 100).toFixed(1)}%`);
+          el.style.setProperty('--my', `${(py * 100).toFixed(1)}%`);
+          el.style.setProperty('--hover', '1');
+          hoverState.set(el, {
+            rx: (0.5 - py) * 9,
+            ry: (px - 0.5) * 9,
+            active: true
+          });
+        });
+        el.addEventListener('mouseleave', () => {
+          el.style.setProperty('--hover', '0');
+          hoverState.set(el, { rx: 0, ry: 0, active: false });
+        });
+      });
+
+      const updateScroll3D = () => {
+        const vh = window.innerHeight;
+        for (const el of panels) {
+          const r = el.getBoundingClientRect();
+          const center = r.top + r.height / 2;
+          // -1 (above viewport) .. 0 (center) .. +1 (below viewport)
+          const norm = (center - vh * 0.52) / (vh * 0.72);
+          const clamped = Math.max(-1.2, Math.min(1.2, norm));
+          const dist = Math.abs(clamped);
+
+          const scrollRotX = clamped * 16;
+          const scrollZ = -dist * 95;
+          const scrollY = clamped * 26;
+          const scale = Math.max(0.88, 1 - dist * 0.08);
+          const opacity = Math.max(0.06, Math.min(1, 1.15 - dist * 0.85));
+
+          const hs = hoverState.get(el) || { rx: 0, ry: 0 };
+          const totalRX = scrollRotX + hs.rx;
+          const totalRY = hs.ry;
+
+          el.style.opacity = opacity.toFixed(3);
+          el.style.transform = `translate3d(0, ${scrollY.toFixed(1)}px, ${scrollZ.toFixed(1)}px) rotateX(${totalRX.toFixed(2)}deg) rotateY(${totalRY.toFixed(2)}deg) scale(${scale.toFixed(3)})`;
+        }
+        requestAnimationFrame(updateScroll3D);
+      };
+      requestAnimationFrame(updateScroll3D);
+    })();
+
+    // ==================== 4. LIVE LATEST GITHUB RELEASE LINK ====================
     fetch('https://api.github.com/repos/norzigvx/norzify/releases/latest')
       .then((r) => (r.ok ? r.json() : null))
       .then((rel) => {
         if (!rel) return;
-        const badge = document.getElementById('version-badge');
-        if (badge && rel.tag_name) {
-          badge.textContent = `Windows · Portable · ${rel.tag_name}`;
+        const exe = (rel.assets || []).find((a) => /\.exe$/i.test(a.name || ''));
+        const url = exe ? exe.browser_download_url : rel.html_url;
+        if (url) {
+          const hBtn = document.getElementById('hero-download');
+          const fBtn = document.getElementById('footer-download');
+          if (hBtn) hBtn.href = url;
+          if (fBtn) fBtn.href = url;
         }
-        const exe = Array.isArray(rel.assets)
-          ? rel.assets.find((a) => a.name && a.name.toLowerCase().endsWith('.exe'))
-          : null;
-        const dlUrl = exe?.browser_download_url || rel.html_url;
-        if (dlUrl) {
-          ['hero-download', 'nav-download', 'cta-download'].forEach((id) => {
-            const a = document.getElementById(id);
-            if (a) a.href = dlUrl;
-          });
+        const ver = document.getElementById('version-label');
+        if (ver && rel.tag_name) {
+          ver.textContent = `${rel.tag_name} · Windows`;
         }
       })
       .catch(() => {});
