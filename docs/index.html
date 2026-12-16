@@ -22,6 +22,14 @@
       font-display: swap;
     }
 
+    @font-face {
+      font-family: 'Etude Noire';
+      src: url('./fonts/Etude-Noire-Regular.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+      font-display: swap;
+    }
+
     :root {
       --bg: #000000;
       --surface: rgba(12, 12, 16, 0.62);
@@ -340,17 +348,21 @@
 
     .bg-word {
       position: absolute;
-      font-family: 'Druk Wide Bold', 'Montserrat', sans-serif;
-      text-transform: uppercase;
+      font-family: 'Etude Noire', 'Montserrat', sans-serif;
+      font-style: italic;
+      font-weight: 400;
+      text-transform: none;
       color: rgba(255, 255, 255, 0.20);
-      letter-spacing: 0.08em;
+      letter-spacing: 0.03em;
       white-space: nowrap;
       user-select: none;
+      -webkit-font-smoothing: antialiased;
+      backface-visibility: hidden;
       text-shadow:
-        0 0 28px rgba(255, 255, 255, 0.32),
-        0 0 64px rgba(255, 255, 255, 0.14);
+        0 0 10px rgba(255, 255, 255, 0.28),
+        0 0 26px rgba(255, 255, 255, 0.18),
+        0 0 54px rgba(255, 255, 255, 0.10);
       will-change: transform;
-      transform-style: preserve-3d;
     }
 
     .hero-center {
@@ -1075,16 +1087,16 @@
   </div>
   <div id="cursor-aura" aria-hidden="true"></div>
 
-  <!-- 3D Floating Background Words (20% white, camera DOF blur & bloom) -->
+  <!-- 3D Floating Background Words (Etude Noire italic, 20% white, smooth bloom, zero pixelation) -->
   <div id="bg-words-layer" class="bg-words-layer" aria-hidden="true">
-    <span class="bg-word" data-depth="1.35" data-blur="2.2" style="left: 7%; top: 20%; font-size: clamp(18px, 2.3vw, 30px);">бесплатно</span>
-    <span class="bg-word" data-depth="0.95" data-blur="3.2" style="right: 8%; top: 24%; font-size: clamp(16px, 2vw, 26px);">удобно</span>
-    <span class="bg-word" data-depth="1.55" data-blur="1.6" style="left: 11%; top: 66%; font-size: clamp(20px, 2.6vw, 34px);">красиво</span>
-    <span class="bg-word" data-depth="1.15" data-blur="2.6" style="right: 10%; top: 62%; font-size: clamp(18px, 2.3vw, 30px);">нишево</span>
-    <span class="bg-word" data-depth="0.75" data-blur="3.8" style="left: 22%; top: 43%; font-size: clamp(14px, 1.6vw, 20px);">без рекламы</span>
-    <span class="bg-word" data-depth="1.25" data-blur="2.4" style="right: 19%; top: 44%; font-size: clamp(14px, 1.7vw, 22px);">минимализм</span>
-    <span class="bg-word" data-depth="0.85" data-blur="3.4" style="left: 18%; top: 82%; font-size: clamp(13px, 1.5vw, 19px);">твой вайб</span>
-    <span class="bg-word" data-depth="1.45" data-blur="1.9" style="right: 18%; top: 80%; font-size: clamp(14px, 1.6vw, 21px);">в моменте</span>
+    <span class="bg-word" data-depth="1.35" style="left: 8%; top: 20%; font-size: clamp(13px, 1.35vw, 18px);">бесплатно</span>
+    <span class="bg-word" data-depth="0.95" style="right: 9%; top: 24%; font-size: clamp(12px, 1.25vw, 17px);">удобно</span>
+    <span class="bg-word" data-depth="1.55" style="left: 12%; top: 66%; font-size: clamp(14px, 1.45vw, 19px);">красиво</span>
+    <span class="bg-word" data-depth="1.15" style="right: 11%; top: 62%; font-size: clamp(13px, 1.35vw, 18px);">нишево</span>
+    <span class="bg-word" data-depth="0.75" style="left: 22%; top: 43%; font-size: clamp(12px, 1.15vw, 15px);">без рекламы</span>
+    <span class="bg-word" data-depth="1.25" style="right: 20%; top: 44%; font-size: clamp(12px, 1.2vw, 16px);">минимализм</span>
+    <span class="bg-word" data-depth="0.85" style="left: 18%; top: 82%; font-size: clamp(12px, 1.15vw, 15px);">твой вайб</span>
+    <span class="bg-word" data-depth="1.45" style="right: 17%; top: 80%; font-size: clamp(12px, 1.2vw, 16px);">кастомизация</span>
   </div>
 
   <!-- ==================== FLOATING PARALLAX TOP TABS ==================== -->
@@ -1594,18 +1606,16 @@
           heroBrandTagline.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 14px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
         }
 
-        // 3D Floating Background Words (20% white, camera blur, bloom + 3D drift)
+        // 3D Floating Background Words (Etude Noire italic, 20% white, smooth bloom, zero pixelation)
         for (let wi = 0; wi < bgWords.length; wi++) {
           const wEl = bgWords[wi];
           const depth = parseFloat(wEl.getAttribute('data-depth') || '1');
-          const baseBlur = parseFloat(wEl.getAttribute('data-blur') || '2.4');
           const driftX = Math.sin(now * 0.00045 + wi * 1.7) * 14 * depth;
           const driftY = Math.cos(now * 0.00038 + wi * 2.1) * 10 * depth;
           const px = pointer.sx * 36 * depth + driftX;
           const py = pointer.sy * 24 * depth + driftY - currentScroll * 0.14 * depth;
-          const rx = -pointer.sy * 9 * depth;
-          const ry = pointer.sx * 11 * depth;
-          wEl.style.filter = `blur(${baseBlur.toFixed(1)}px)`;
+          const rx = -pointer.sy * 8 * depth;
+          const ry = pointer.sx * 10 * depth;
           wEl.style.transform = `translate3d(${px.toFixed(1)}px, ${py.toFixed(1)}px, 0) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
         }
 
