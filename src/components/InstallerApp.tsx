@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   FolderOpen,
@@ -7,12 +7,100 @@ import {
   Minus,
   Send,
   ExternalLink,
-  Sparkles,
   Download,
   Play,
   AlertCircle,
   CheckCircle2
 } from 'lucide-react';
+import { TiltCard3D } from './TiltCard3D';
+
+const CosmicInstallerCanvas: React.FC = () => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let raf = 0;
+    let w = window.innerWidth;
+    let h = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let mx = 0;
+    let my = 0;
+    let smx = 0;
+    let smy = 0;
+
+    const resize = () => {
+      w = window.innerWidth;
+      h = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    };
+    resize();
+    window.addEventListener('resize', resize);
+
+    const onMove = (e: MouseEvent) => {
+      mx = (e.clientX / w - 0.5) * 2;
+      my = (e.clientY / h - 0.5) * 2;
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+
+    const DEPTH = 1100;
+    const stars = Array.from({ length: 140 }, () => ({
+      x: (Math.random() - 0.5) * 1600,
+      y: (Math.random() - 0.5) * 1200,
+      z: Math.random() * DEPTH + 1,
+      size: 0.7 + Math.random() * 1.4,
+      phase: Math.random() * Math.PI * 2
+    }));
+
+    const tick = (now: number) => {
+      smx += (mx - smx) * 0.06;
+      smy += (my - smy) * 0.06;
+
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.save();
+        ctx.scale(dpr, dpr);
+        ctx.clearRect(0, 0, w, h);
+
+        const cx = w / 2;
+        const cy = h / 2;
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          s.z -= 0.7;
+          if (s.z <= 2) {
+            s.z = DEPTH;
+            s.x = (Math.random() - 0.5) * 1600;
+            s.y = (Math.random() - 0.5) * 1200;
+          }
+          const k = 340 / s.z;
+          const px = cx + (s.x - smx * 160) * k;
+          const py = cy + (s.y - smy * 120) * k;
+          if (px < -10 || px > w + 10 || py < -10 || py > h + 10) continue;
+
+          const alpha = Math.max(0, Math.min(1, 1 - s.z / DEPTH)) * (0.65 + 0.35 * Math.sin(now * 0.002 + s.phase)) * 0.85;
+          const r = Math.max(0.55, s.size * k * 1.2);
+          ctx.beginPath();
+          ctx.arc(px, py, r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', resize);
+      window.removeEventListener('mousemove', onMove);
+    };
+  }, []);
+
+  return <canvas ref={canvasRef} className="fixed inset-0 w-full h-full pointer-events-none z-0" />;
+};
 
 type InstallStep = 'ready' | 'installing' | 'done' | 'error';
 
@@ -54,10 +142,19 @@ export const InstallerApp: React.FC = () => {
   const [stage, setStage] = useState('Подготовка...');
   const [currentFile, setCurrentFile] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [appVersionLabel, setAppVersionLabel] = useState('v1.4.88');
 
   useEffect(() => {
     const htmlSplash = document.getElementById('boot-splash');
     if (htmlSplash) htmlSplash.remove();
+
+    window.norzi?.updaterGetInfo?.().then((info) => {
+      if (info?.buildNumber) {
+        setAppVersionLabel(`v1.4.${info.buildNumber}`);
+      } else if (info?.version) {
+        setAppVersionLabel(`v${info.version}`);
+      }
+    }).catch(() => {});
 
     window.norzi?.installerGetDefaultPath().then((p) => {
       if (p) setTargetDir(p);
@@ -121,33 +218,34 @@ export const InstallerApp: React.FC = () => {
   };
 
   return (
-    <div className="relative h-screen w-screen bg-black text-white overflow-hidden select-none flex flex-col border border-white/[0.12] rounded-none">
-      {/* True OLED Animated Grid + Soft White Bloom Orbs */}
+    <div className="relative h-screen w-screen bg-[#030306] text-white overflow-hidden select-none flex flex-col border border-white/[0.12] rounded-none">
+      {/* 3D Cosmic Starfield + Soft White Bloom */}
+      <CosmicInstallerCanvas />
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <div className="absolute inset-0 mono-grid-bg opacity-70" />
         <motion.div
-          animate={{ scale: [0.95, 1.08, 0.95], opacity: [0.55, 0.85, 0.55] }}
+          animate={{ scale: [0.95, 1.08, 0.95], opacity: [0.55, 0.88, 0.55] }}
           transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute -top-28 -left-20 w-[380px] h-[380px] rounded-full bg-white/[0.11] blur-[110px]"
+          className="absolute -top-28 -left-20 w-[400px] h-[400px] rounded-full bg-white/[0.12] blur-[115px]"
         />
         <motion.div
-          animate={{ scale: [1.06, 0.92, 1.06], opacity: [0.45, 0.75, 0.45] }}
+          animate={{ scale: [1.06, 0.92, 1.06], opacity: [0.45, 0.78, 0.45] }}
           transition={{ duration: 7.5, repeat: Infinity, ease: 'easeInOut' }}
-          className="absolute -bottom-32 -right-16 w-[400px] h-[400px] rounded-full bg-white/[0.09] blur-[120px]"
+          className="absolute -bottom-32 -right-16 w-[420px] h-[420px] rounded-full bg-white/[0.10] blur-[125px]"
         />
       </div>
 
       {/* Custom Frameless Title Bar */}
-      <header className="relative z-20 h-11 px-5 flex items-center justify-between border-b border-white/[0.08] bg-black/60 backdrop-blur-2xl app-drag shrink-0">
+      <header className="relative z-20 h-11 px-5 flex items-center justify-between border-b border-white/[0.08] bg-black/55 backdrop-blur-2xl app-drag shrink-0">
         <div className="flex items-center gap-2.5">
+          <img src="./icon.png" alt="Norzify" className="w-5 h-5 rounded-md object-cover" />
           <span
             style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
             className="text-xs font-bold tracking-[0.16em] uppercase text-white"
           >
             NORZIFY
           </span>
-          <span className="px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/[0.12] text-[9px] font-mono uppercase tracking-wider text-zinc-300">
-            SETUP v1.0
+          <span className="px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/[0.12] text-[9px] font-mono tracking-wider text-zinc-300">
+            {appVersionLabel}
           </span>
         </div>
 
@@ -183,21 +281,28 @@ export const InstallerApp: React.FC = () => {
               transition={{ duration: 0.25 }}
               className="flex-1 flex flex-col justify-between gap-4"
             >
-              {/* Brand Hero */}
-              <div className="space-y-1.5">
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.12] text-[10px] font-mono uppercase tracking-widest text-zinc-300">
-                  <Sparkles className="w-3 h-3 text-white" />
-                  <span>OLED Desktop Music Player</span>
-                </div>
-                <h1
-                  style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
-                  className="text-3xl font-bold tracking-wider uppercase text-white leading-tight drop-shadow-[0_0_24px_rgba(255,255,255,0.22)]"
+              {/* Brand Hero with 3D Icon */}
+              <div className="flex items-center gap-4">
+                <TiltCard3D
+                  maxTilt={14}
+                  lift={3}
+                  glowColor="rgba(255,255,255,0.22)"
+                  borderGlowColor="rgba(255,255,255,0.55)"
+                  className="w-16 h-16 rounded-2xl overflow-hidden shrink-0 shadow-[0_14px_38px_rgba(0,0,0,0.7)]"
                 >
-                  Установка Norzify
-                </h1>
-                <p className="text-xs text-zinc-400">
-                  Чистая локальная установка со своей базой данных, статистикой и мгновенным запуском.
-                </p>
+                  <img src="./icon.png" alt="Norzify" className="w-full h-full object-cover" />
+                </TiltCard3D>
+                <div className="space-y-1">
+                  <h1
+                    style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
+                    className="text-2xl sm:text-3xl font-bold tracking-wider uppercase text-white leading-tight drop-shadow-[0_0_24px_rgba(255,255,255,0.22)]"
+                  >
+                    Установка Norzify
+                  </h1>
+                  <p className="text-xs text-zinc-400">
+                    Чистая установка со своей базой данных и мгновенным запуском.
+                  </p>
+                </div>
               </div>
 
               {errorMsg && (
@@ -248,8 +353,14 @@ export const InstallerApp: React.FC = () => {
                 />
               </div>
 
-              {/* @programstool Promo Card */}
-              <div className="relative rounded-2xl bg-white/[0.04] border border-white/[0.12] p-3.5 flex items-center justify-between gap-4 overflow-hidden">
+              {/* @programstool 3D Promo Card */}
+              <TiltCard3D
+                maxTilt={5}
+                lift={2}
+                glowColor="rgba(255,255,255,0.12)"
+                borderGlowColor="rgba(255,255,255,0.45)"
+                className="relative rounded-2xl bg-white/[0.04] backdrop-blur-xl border border-white/[0.12] p-3.5 flex items-center justify-between gap-4 overflow-hidden"
+              >
                 <div className="absolute -right-8 -top-8 w-32 h-32 rounded-full bg-white/[0.10] blur-2xl pointer-events-none" />
                 <div className="flex items-center gap-3 min-w-0 relative z-10">
                   <div className="w-10 h-10 rounded-xl bg-white text-black flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(255,255,255,0.3)]">
@@ -282,7 +393,7 @@ export const InstallerApp: React.FC = () => {
                   <span>Открыть</span>
                   <ExternalLink className="w-3 h-3" />
                 </motion.button>
-              </div>
+              </TiltCard3D>
 
               {/* Footer Action */}
               <div className="flex items-center justify-between gap-3 pt-1">
