@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Play,
@@ -154,10 +155,26 @@ export const HomeView: React.FC = () => {
   } = usePlayerStore();
 
   const [waveCfgOpen, setWaveCfgOpen] = useState(false);
+  const waveCfgBtnRef = useRef<HTMLButtonElement | null>(null);
+  const [waveCfgPos, setWaveCfgPos] = useState<{ top: number; left: number; openUp: boolean }>({
+    top: 0,
+    left: 0,
+    openUp: false
+  });
   const [isCoverLight, setIsCoverLight] = useState(false);
   const [sphereHoverTilt, setSphereHoverTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, hovered: false });
   const [diversityPulse, setDiversityPulse] = useState<{ seq: number; dir: 'up' | 'down' } | null>(null);
-  const waveDiversity = Math.max(0, Math.min(80, settings.waveDiversity ?? 20));
+  const lastPulseAtRef = useRef(0);
+  const savedWaveDiversity = Math.max(0, Math.min(80, settings.waveDiversity ?? 20));
+  const [draftDiversity, setDraftDiversity] = useState<number>(savedWaveDiversity);
+  const draftDiversityRef = useRef<number>(savedWaveDiversity);
+
+  useEffect(() => {
+    setDraftDiversity(savedWaveDiversity);
+    draftDiversityRef.current = savedWaveDiversity;
+  }, [savedWaveDiversity]);
+
+  const waveDiversity = draftDiversity;
   const waveDiversityRatio = waveDiversity / 80;
 
   const getDiversityLabel = (val: number) => {
@@ -167,16 +184,38 @@ export const HomeView: React.FC = () => {
     return 'Максимум новых + TikTok';
   };
 
-  const applyDiversityChange = (nextVal: number, triggerWaveRefresh = false) => {
+  const triggerDiversityFx = (dir: 'up' | 'down', force = false) => {
+    const now = Date.now();
+    if (!force && now - lastPulseAtRef.current < 150) return;
+    lastPulseAtRef.current = now;
+    setDiversityPulse({ seq: now + Math.random(), dir });
+  };
+
+  const handleDiversityDrag = (nextVal: number) => {
     const clamped = Math.max(0, Math.min(80, Math.round(nextVal)));
-    if (clamped !== waveDiversity) {
-      setDiversityPulse({ seq: Date.now() + Math.random(), dir: clamped > waveDiversity ? 'up' : 'down' });
-      updateSettings({ waveDiversity: clamped });
+    const prev = draftDiversityRef.current;
+    if (clamped === prev) return;
+    draftDiversityRef.current = clamped;
+    setDraftDiversity(clamped);
+    triggerDiversityFx(clamped > prev ? 'up' : 'down', false);
+  };
+
+  const commitDiversity = (nextVal: number, forceFx = false) => {
+    const clamped = Math.max(0, Math.min(80, Math.round(nextVal)));
+    const prevSaved = savedWaveDiversity;
+    const prevDraft = draftDiversityRef.current;
+    draftDiversityRef.current = clamped;
+    setDraftDiversity(clamped);
+    if (forceFx && clamped !== prevDraft) {
+      triggerDiversityFx(clamped > prevDraft ? 'up' : 'down', true);
     }
-    if (triggerWaveRefresh && isWaveActive) {
-      setTimeout(() => {
-        startWave(waveMood);
-      }, 120);
+    if (clamped !== prevSaved) {
+      updateSettings({ waveDiversity: clamped });
+      if (isWaveActive) {
+        setTimeout(() => {
+          startWave(waveMood);
+        }, 120);
+      }
     }
   };
 
@@ -196,9 +235,28 @@ export const HomeView: React.FC = () => {
 
   useEffect(() => {
     if (!waveCfgOpen) return;
+    const updatePos = () => {
+      const btn = waveCfgBtnRef.current;
+      if (!btn) return;
+      const rect = btn.getBoundingClientRect();
+      const popoverWidth = 316;
+      const half = popoverWidth / 2;
+      const left = Math.max(half + 12, Math.min(window.innerWidth - half - 12, rect.left + rect.width / 2));
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const openUp = spaceBelow < 380 && rect.top > 380;
+      const top = openUp ? rect.top - 10 : rect.bottom + 10;
+      setWaveCfgPos({ top, left, openUp });
+    };
+    updatePos();
     const close = () => setWaveCfgOpen(false);
     window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
+    window.addEventListener('resize', updatePos);
+    window.addEventListener('scroll', updatePos, true);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('resize', updatePos);
+      window.removeEventListener('scroll', updatePos, true);
+    };
   }, [waveCfgOpen]);
 
   // Measure center luminance of currentTrack cover so the Pause/Play icon auto-adapts (dark on light cover, white on dark cover)
@@ -896,6 +954,7 @@ export const HomeView: React.FC = () => {
                 {/* Settings & Refresh Controls */}
                 <div className="mt-2.5 flex items-center gap-2 relative" onClick={(e) => e.stopPropagation()}>
                   <motion.button
+                    ref={waveCfgBtnRef}
                     whileHover={{ scale: 1.06 }}
                     whileTap={{ scale: 0.93 }}
                     onClick={() => setWaveCfgOpen((v) => !v)}
@@ -965,313 +1024,290 @@ export const HomeView: React.FC = () => {
                     )}
                   </AnimatePresence>
 
-                  {/* Popover: Mood + Language + 3D Diversity */}
-                  <AnimatePresence>
-                    {waveCfgOpen && (
-                      <motion.div
-                        onClick={(e) => e.stopPropagation()}
-                        initial={{ opacity: 0, y: 10, scale: 0.94 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 6, scale: 0.94 }}
-                        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                        style={{
-                          boxShadow: isLightTheme
-                            ? `0 22px 50px rgba(0,0,0,0.16), 0 0 36px ${bloomRgba(activeBloom, 0.18 + waveDiversityRatio * 0.18)}`
-                            : `0 24px 60px rgba(0,0,0,0.78), 0 0 ${24 + waveDiversityRatio * 30}px ${bloomRgba(activeBloom, 0.22 + waveDiversityRatio * 0.26)}`
-                        }}
-                        className={`absolute left-1/2 -translate-x-1/2 top-12 w-[312px] rounded-2xl border p-3.5 z-50 space-y-3.5 text-left backdrop-blur-2xl ${
-                          isLightTheme
-                            ? 'bg-white/95 border-black/12 text-black'
-                            : 'bg-[#0B0B12]/95 border-white/15 text-white'
-                        }`}
-                      >
-                        {/* 3D Diversity Slider with ChatGPT-style cover-colored Energy Surge */}
-                        <TiltCard3D
-                          maxTilt={7}
-                          lift={2}
-                          className={`relative rounded-2xl border p-3 overflow-hidden transition-colors ${
-                            isLightTheme
-                              ? 'bg-black/[0.03] border-black/[0.08]'
-                              : 'bg-white/[0.04] border-white/[0.10]'
-                          }`}
-                          style={{
-                            boxShadow: `inset 0 0 ${14 + waveDiversityRatio * 24}px ${bloomRgba(activeBloom, 0.14 + waveDiversityRatio * 0.28)}`
-                          }}
-                        >
-                          {/* Ambient cover-color bloom glow behind slider */}
+                  {/* Popover rendered via Portal above ALL panels & sections */}
+                  {typeof document !== 'undefined' &&
+                    createPortal(
+                      <AnimatePresence>
+                        {waveCfgOpen && (
                           <motion.div
-                            className="pointer-events-none absolute -inset-4 rounded-3xl blur-2xl"
-                            animate={{
-                              opacity: 0.22 + waveDiversityRatio * 0.55,
-                              scale: 0.92 + waveDiversityRatio * 0.22
-                            }}
-                            transition={{ duration: 0.35, ease: 'easeOut' }}
+                            onClick={(e) => e.stopPropagation()}
+                            initial={{ opacity: 0, y: waveCfgPos.openUp ? 10 : -8, scale: 0.94 }}
+                            animate={{ opacity: 1, y: 0, scale: 1 }}
+                            exit={{ opacity: 0, y: waveCfgPos.openUp ? 8 : -6, scale: 0.94 }}
+                            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
                             style={{
-                              background: `radial-gradient(circle at ${12 + waveDiversityRatio * 76}% 55%, ${bloomRgba(activeBloom, 0.65)}, transparent 72%)`
+                              position: 'fixed',
+                              left: waveCfgPos.left,
+                              top: waveCfgPos.top,
+                              transform: waveCfgPos.openUp ? 'translate(-50%, -100%)' : 'translate(-50%, 0)',
+                              zIndex: 99999,
+                              boxShadow: isLightTheme
+                                ? `0 22px 50px rgba(0,0,0,0.18), 0 0 36px ${bloomRgba(activeBloom, 0.2 + waveDiversityRatio * 0.2)}`
+                                : `0 26px 70px rgba(0,0,0,0.88), 0 0 ${26 + waveDiversityRatio * 34}px ${bloomRgba(activeBloom, 0.24 + waveDiversityRatio * 0.28)}`
                             }}
-                          />
-
-                          {/* ChatGPT-like Energy Surge Sweep Wave on increase / decrease */}
-                          <AnimatePresence>
-                            {diversityPulse && (
-                              <motion.div
-                                key={diversityPulse.seq}
-                                initial={{
-                                  x: diversityPulse.dir === 'up' ? '-115%' : '115%',
-                                  opacity: 0.95
-                                }}
-                                animate={{
-                                  x: diversityPulse.dir === 'up' ? '135%' : '-135%',
-                                  opacity: 0
-                                }}
-                                exit={{ opacity: 0 }}
-                                transition={{ duration: 0.62, ease: [0.16, 1, 0.3, 1] }}
-                                className="pointer-events-none absolute inset-y-0 w-2/3 blur-md"
-                                style={{
-                                  background: `linear-gradient(90deg, transparent, ${bloomRgba(activeBloom, diversityPulse.dir === 'up' ? 0.85 : 0.45)}, rgba(255,255,255,${diversityPulse.dir === 'up' ? 0.45 : 0.15}), transparent)`
-                                }}
-                              />
-                            )}
-                          </AnimatePresence>
-
-                          {/* Expanding radial ring burst on level boost (ChatGPT reasoning upgrade vibe) */}
-                          <AnimatePresence>
-                            {diversityPulse && diversityPulse.dir === 'up' && (
-                              <motion.div
-                                key={`ring-${diversityPulse.seq}`}
-                                initial={{ scale: 0.35, opacity: 0.85 }}
-                                animate={{ scale: 2.4, opacity: 0 }}
-                                exit={{ opacity: 0 }}
-                                transition={{ duration: 0.68, ease: [0.16, 1, 0.3, 1] }}
-                                className="pointer-events-none absolute top-1/2 -translate-y-1/2 w-24 h-24 rounded-full"
-                                style={{
-                                  left: `calc(${waveDiversityRatio * 100}% - 48px)`,
-                                  border: `2px solid ${bloomRgba(activeBloom, 0.9)}`,
-                                  boxShadow: `0 0 26px ${bloomRgba(activeBloom, 0.8)}`
-                                }}
-                              />
-                            )}
-                          </AnimatePresence>
-
-                          <motion.div
-                            key={diversityPulse ? `card-${diversityPulse.seq}` : 'card-idle'}
-                            initial={
-                              diversityPulse
-                                ? {
-                                    scale: diversityPulse.dir === 'up' ? 1.028 : 0.985
-                                  }
-                                : false
-                            }
-                            animate={{ scale: 1 }}
-                            transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                            className="relative z-10 space-y-2.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div>
-                                <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
-                                  Разнообразие
-                                </div>
-                                <div className={`text-[11px] font-medium ${isLightTheme ? 'text-zinc-600' : 'text-zinc-300'}`}>
-                                  {getDiversityLabel(waveDiversity)}
-                                </div>
-                              </div>
-
-                              <div
-                                className="relative h-7 min-w-[54px] px-2.5 rounded-xl border flex items-center justify-center overflow-hidden"
-                                style={{
-                                  borderColor: bloomRgba(activeBloom, 0.45 + waveDiversityRatio * 0.45),
-                                  background: bloomRgba(activeBloom, 0.14 + waveDiversityRatio * 0.22),
-                                  boxShadow: `0 0 ${10 + waveDiversityRatio * 18}px ${bloomRgba(activeBloom, 0.35 + waveDiversityRatio * 0.4)}`
-                                }}
-                              >
-                                <AnimatePresence mode="popLayout" initial={false}>
-                                  <motion.span
-                                    key={waveDiversity}
-                                    initial={{
-                                      y: diversityPulse?.dir === 'down' ? -12 : 12,
-                                      opacity: 0,
-                                      scale: 0.85
-                                    }}
-                                    animate={{ y: 0, opacity: 1, scale: 1 }}
-                                    exit={{
-                                      y: diversityPulse?.dir === 'down' ? 12 : -12,
-                                      opacity: 0,
-                                      scale: 0.85
-                                    }}
-                                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                                    className="text-xs font-extrabold font-mono tracking-tight text-white drop-shadow"
-                                  >
-                                    {waveDiversity}%
-                                  </motion.span>
-                                </AnimatePresence>
-                              </div>
-                            </div>
-
-                            {/* Custom glowing 3D slider track */}
-                            <div className="relative h-7 flex items-center">
-                              <div className={`w-full h-2 rounded-full overflow-hidden ${isLightTheme ? 'bg-black/10' : 'bg-white/10'}`}>
-                                <motion.div
-                                  className="h-full rounded-full"
-                                  animate={{ width: `${waveDiversityRatio * 100}%` }}
-                                  transition={{ type: 'spring', stiffness: 360, damping: 30 }}
-                                  style={{
-                                    background: `linear-gradient(90deg, ${bloomRgba(activeBloom, 0.55)}, ${bloomRgba(activeBloom, 1)})`,
-                                    boxShadow: `0 0 ${10 + waveDiversityRatio * 18}px ${bloomRgba(activeBloom, 0.85)}`
-                                  }}
-                                />
-                              </div>
-
-                              {/* Glowing thumb */}
-                              <motion.div
-                                className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-2"
-                                animate={{
-                                  left: `${waveDiversityRatio * 100}%`,
-                                  scale: diversityPulse ? (diversityPulse.dir === 'up' ? 1.28 : 0.92) : 1
-                                }}
-                                transition={{ type: 'spring', stiffness: 420, damping: 24 }}
-                                style={{
-                                  borderColor: bloomRgba(activeBloom, 0.95),
-                                  boxShadow: `0 0 ${12 + waveDiversityRatio * 18}px ${bloomRgba(activeBloom, 0.95)}`
-                                }}
-                              />
-
-                              <input
-                                type="range"
-                                min={0}
-                                max={80}
-                                step={5}
-                                value={waveDiversity}
-                                onChange={(e) => applyDiversityChange(Number(e.target.value), false)}
-                                onPointerUp={(e) => applyDiversityChange(Number((e.target as HTMLInputElement).value), true)}
-                                onTouchEnd={(e) => applyDiversityChange(Number((e.target as HTMLInputElement).value), true)}
-                                className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
-                                aria-label="Разнообразие Моей волны"
-                              />
-                            </div>
-
-                            {/* Quick step pills 0% .. 80% */}
-                            <div className="grid grid-cols-5 gap-1">
-                              {[0, 20, 40, 60, 80].map((preset) => {
-                                const isSel = waveDiversity === preset;
-                                return (
-                                  <button
-                                    key={preset}
-                                    type="button"
-                                    onClick={() => applyDiversityChange(preset, true)}
-                                    style={
-                                      isSel
-                                        ? {
-                                            background: bloomRgba(activeBloom, 0.28),
-                                            borderColor: bloomRgba(activeBloom, 0.8),
-                                            boxShadow: `0 0 14px ${bloomRgba(activeBloom, 0.45)}`
-                                          }
-                                        : undefined
-                                    }
-                                    className={`py-1 rounded-lg text-[10px] font-bold font-mono border transition-all ${
-                                      isSel
-                                        ? 'text-white scale-[1.03]'
-                                        : isLightTheme
-                                          ? 'bg-black/[0.04] hover:bg-black/[0.08] text-zinc-600 border-black/[0.06]'
-                                          : 'bg-white/[0.04] hover:bg-white/[0.10] text-zinc-400 hover:text-white border-white/[0.08]'
-                                    }`}
-                                  >
-                                    {preset}%
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </motion.div>
-                        </TiltCard3D>
-
-                        <div>
-                          <div className="px-1 pb-1.5 text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
-                            Настроение
-                          </div>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {MOODS.map((m) => {
-                              const active = waveMood === m.id;
-                              return (
-                                <button
-                                  key={m.id}
-                                  type="button"
-                                  onClick={() => setWaveMood(m.id)}
-                                  className={`py-1.5 px-1.5 rounded-xl text-[11px] font-semibold transition-all border truncate ${
-                                    active
-                                      ? isLightTheme
-                                        ? 'bg-black text-white border-black'
-                                        : 'bg-white text-black border-white'
-                                      : isLightTheme
-                                        ? 'bg-black/[0.04] hover:bg-black/[0.08] text-zinc-700 border-black/[0.06]'
-                                        : 'bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 border-white/[0.08]'
-                                  }`}
-                                >
-                                  {m.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div>
-                          <div className="px-1 pb-1.5 text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
-                            Язык треков
-                          </div>
-                          <div className="grid grid-cols-2 gap-1.5 mb-1.5">
-                            {(
-                              [
-                                { id: 'ru' as WaveLanguage, title: 'Русские треки', flag: <RuFlagIcon className="w-7 h-4.5 rounded shadow" /> },
-                                { id: 'en' as WaveLanguage, title: 'Английские треки', flag: <EnFlagIcon className="w-7 h-4.5 rounded shadow" /> }
-                              ]
-                            ).map((opt) => {
-                              const active = waveLanguage === opt.id;
-                              return (
-                                <button
-                                  key={opt.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setWaveLanguage(opt.id);
-                                    setWaveCfgOpen(false);
-                                  }}
-                                  title={opt.title}
-                                  className={`h-10 rounded-xl border flex items-center justify-center transition-all ${
-                                    active
-                                      ? isLightTheme
-                                        ? 'bg-black/10 border-black ring-1 ring-black/30'
-                                        : 'bg-white border-white ring-2 ring-white/35'
-                                      : isLightTheme
-                                        ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/[0.08]'
-                                        : 'bg-white/[0.05] hover:bg-white/[0.12] border-white/[0.10]'
-                                  }`}
-                                >
-                                  {opt.flag}
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setWaveLanguage('auto');
-                              setWaveCfgOpen(false);
-                            }}
-                            className={`w-full px-3 py-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors border ${
-                              waveLanguage === 'auto'
-                                ? isLightTheme
-                                  ? 'bg-black text-white border-black'
-                                  : 'bg-white text-black border-white'
-                                : isLightTheme
-                                  ? 'bg-black/[0.04] hover:bg-black/[0.08] text-zinc-700 border-black/[0.06]'
-                                  : 'bg-white/[0.04] hover:bg-white/[0.10] text-zinc-300 border-white/[0.08]'
+                            className={`w-[316px] rounded-2xl border p-3.5 space-y-3.5 text-left backdrop-blur-2xl ${
+                              isLightTheme
+                                ? 'bg-white/95 border-black/12 text-black'
+                                : 'bg-[#0B0B12]/96 border-white/15 text-white'
                             }`}
                           >
-                            <Globe className="w-3.5 h-3.5" />
-                            <span>Не выбирать</span>
-                          </button>
-                        </div>
-                      </motion.div>
+                            {/* 3D Diversity Slider with ChatGPT-style cover-colored Energy Surge */}
+                            <div
+                              className={`relative rounded-2xl border p-3 overflow-hidden transition-all duration-300 ${
+                                isLightTheme
+                                  ? 'bg-black/[0.03] border-black/[0.08]'
+                                  : 'bg-white/[0.04] border-white/[0.10]'
+                              }`}
+                              style={{
+                                transform: 'perspective(900px) translateZ(0)',
+                                boxShadow: `inset 0 0 ${14 + waveDiversityRatio * 26}px ${bloomRgba(activeBloom, 0.14 + waveDiversityRatio * 0.3)}`
+                              }}
+                            >
+                              {/* Ambient cover-color bloom glow behind slider */}
+                              <motion.div
+                                className="pointer-events-none absolute -inset-4 rounded-3xl blur-2xl"
+                                animate={{
+                                  opacity: 0.22 + waveDiversityRatio * 0.58,
+                                  scale: 0.92 + waveDiversityRatio * 0.24
+                                }}
+                                transition={{ duration: 0.28, ease: 'easeOut' }}
+                                style={{
+                                  background: `radial-gradient(circle at ${12 + waveDiversityRatio * 76}% 55%, ${bloomRgba(activeBloom, 0.68)}, transparent 72%)`
+                                }}
+                              />
+
+                              {/* ChatGPT-like Energy Surge Sweep Wave on increase / decrease */}
+                              <AnimatePresence>
+                                {diversityPulse && (
+                                  <motion.div
+                                    key={diversityPulse.seq}
+                                    initial={{
+                                      x: diversityPulse.dir === 'up' ? '-115%' : '115%',
+                                      opacity: 0.95
+                                    }}
+                                    animate={{
+                                      x: diversityPulse.dir === 'up' ? '135%' : '-135%',
+                                      opacity: 0
+                                    }}
+                                    exit={{ opacity: 0 }}
+                                    transition={{ duration: 0.56, ease: [0.16, 1, 0.3, 1] }}
+                                    className="pointer-events-none absolute inset-y-0 w-2/3 blur-md"
+                                    style={{
+                                      background: `linear-gradient(90deg, transparent, ${bloomRgba(activeBloom, diversityPulse.dir === 'up' ? 0.88 : 0.45)}, rgba(255,255,255,${diversityPulse.dir === 'up' ? 0.48 : 0.16}), transparent)`
+                                    }}
+                                  />
+                                )}
+                              </AnimatePresence>
+
+                              {/* Expanding radial ring burst on level boost (ChatGPT reasoning upgrade vibe) */}
+                              <AnimatePresence>
+                                {diversityPulse && diversityPulse.dir === 'up' && (
+                                  <motion.div
+                                    key={`ring-${diversityPulse.seq}`}
+                                    initial={{ scale: 0.35, opacity: 0.85 }}
+                                    animate={{ scale: 2.4, opacity: 0 }}
+                                    exit={{ opacity: 0 }}
+                                    transition={{ duration: 0.62, ease: [0.16, 1, 0.3, 1] }}
+                                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 w-24 h-24 rounded-full"
+                                    style={{
+                                      left: `calc(${waveDiversityRatio * 100}% - 48px)`,
+                                      border: `2px solid ${bloomRgba(activeBloom, 0.92)}`,
+                                      boxShadow: `0 0 26px ${bloomRgba(activeBloom, 0.82)}`
+                                    }}
+                                  />
+                                )}
+                              </AnimatePresence>
+
+                              {/* Stable content wrapper (never remounts input during drag!) */}
+                              <div className="relative z-10 space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div>
+                                    <div className="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                                      Разнообразие
+                                    </div>
+                                    <div className={`text-[11px] font-medium ${isLightTheme ? 'text-zinc-600' : 'text-zinc-300'}`}>
+                                      {getDiversityLabel(waveDiversity)}
+                                    </div>
+                                  </div>
+
+                                  <div
+                                    className="relative h-7 min-w-[54px] px-2.5 rounded-xl border flex items-center justify-center overflow-hidden transition-shadow duration-200"
+                                    style={{
+                                      borderColor: bloomRgba(activeBloom, 0.45 + waveDiversityRatio * 0.45),
+                                      background: bloomRgba(activeBloom, 0.14 + waveDiversityRatio * 0.24),
+                                      boxShadow: `0 0 ${10 + waveDiversityRatio * 20}px ${bloomRgba(activeBloom, 0.35 + waveDiversityRatio * 0.45)}`
+                                    }}
+                                  >
+                                    <span className="text-xs font-extrabold font-mono tracking-tight text-white drop-shadow">
+                                      {waveDiversity}%
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {/* Smooth 0..80% glowing slider track */}
+                                <div className="relative h-7 flex items-center select-none">
+                                  <div className={`w-full h-2 rounded-full overflow-hidden ${isLightTheme ? 'bg-black/10' : 'bg-white/12'}`}>
+                                    <div
+                                      className="h-full rounded-full transition-[width] duration-75 ease-out"
+                                      style={{
+                                        width: `${waveDiversityRatio * 100}%`,
+                                        background: `linear-gradient(90deg, ${bloomRgba(activeBloom, 0.55)}, ${bloomRgba(activeBloom, 1)})`,
+                                        boxShadow: `0 0 ${10 + waveDiversityRatio * 18}px ${bloomRgba(activeBloom, 0.88)}`
+                                      }}
+                                    />
+                                  </div>
+
+                                  {/* Glowing thumb */}
+                                  <div
+                                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-2 transition-[left,transform] duration-75 ease-out"
+                                    style={{
+                                      left: `${waveDiversityRatio * 100}%`,
+                                      borderColor: bloomRgba(activeBloom, 0.95),
+                                      boxShadow: `0 0 ${12 + waveDiversityRatio * 18}px ${bloomRgba(activeBloom, 0.95)}`
+                                    }}
+                                  />
+
+                                  <input
+                                    type="range"
+                                    min={0}
+                                    max={80}
+                                    step={1}
+                                    value={waveDiversity}
+                                    onChange={(e) => handleDiversityDrag(Number(e.target.value))}
+                                    onPointerUp={(e) => commitDiversity(Number((e.target as HTMLInputElement).value), false)}
+                                    onMouseUp={(e) => commitDiversity(Number((e.target as HTMLInputElement).value), false)}
+                                    onTouchEnd={(e) => commitDiversity(Number((e.target as HTMLInputElement).value), false)}
+                                    onKeyUp={(e) => commitDiversity(Number((e.target as HTMLInputElement).value), false)}
+                                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-20"
+                                    aria-label="Разнообразие Моей волны"
+                                  />
+                                </div>
+
+                                {/* Quick step pills 0% .. 80% */}
+                                <div className="grid grid-cols-5 gap-1">
+                                  {[0, 20, 40, 60, 80].map((preset) => {
+                                    const isSel = waveDiversity === preset;
+                                    return (
+                                      <button
+                                        key={preset}
+                                        type="button"
+                                        onClick={() => commitDiversity(preset, true)}
+                                        style={
+                                          isSel
+                                            ? {
+                                                background: bloomRgba(activeBloom, 0.28),
+                                                borderColor: bloomRgba(activeBloom, 0.82),
+                                                boxShadow: `0 0 14px ${bloomRgba(activeBloom, 0.48)}`
+                                              }
+                                            : undefined
+                                        }
+                                        className={`py-1 rounded-lg text-[10px] font-bold font-mono border transition-all ${
+                                          isSel
+                                            ? 'text-white scale-[1.03]'
+                                            : isLightTheme
+                                              ? 'bg-black/[0.04] hover:bg-black/[0.08] text-zinc-600 border-black/[0.06]'
+                                              : 'bg-white/[0.04] hover:bg-white/[0.10] text-zinc-400 hover:text-white border-white/[0.08]'
+                                        }`}
+                                      >
+                                        {preset}%
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="px-1 pb-1.5 text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                                Настроение
+                              </div>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {MOODS.map((m) => {
+                                  const active = waveMood === m.id;
+                                  return (
+                                    <button
+                                      key={m.id}
+                                      type="button"
+                                      onClick={() => setWaveMood(m.id)}
+                                      className={`py-1.5 px-1.5 rounded-xl text-[11px] font-semibold transition-all border truncate ${
+                                        active
+                                          ? isLightTheme
+                                            ? 'bg-black text-white border-black'
+                                            : 'bg-white text-black border-white'
+                                          : isLightTheme
+                                            ? 'bg-black/[0.04] hover:bg-black/[0.08] text-zinc-700 border-black/[0.06]'
+                                            : 'bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 border-white/[0.08]'
+                                      }`}
+                                    >
+                                      {m.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="px-1 pb-1.5 text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">
+                                Язык треков
+                              </div>
+                              <div className="grid grid-cols-2 gap-1.5 mb-1.5">
+                                {(
+                                  [
+                                    { id: 'ru' as WaveLanguage, title: 'Русские треки', flag: <RuFlagIcon className="w-7 h-4.5 rounded shadow" /> },
+                                    { id: 'en' as WaveLanguage, title: 'Английские треки', flag: <EnFlagIcon className="w-7 h-4.5 rounded shadow" /> }
+                                  ]
+                                ).map((opt) => {
+                                  const active = waveLanguage === opt.id;
+                                  return (
+                                    <button
+                                      key={opt.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setWaveLanguage(opt.id);
+                                        setWaveCfgOpen(false);
+                                      }}
+                                      title={opt.title}
+                                      className={`h-10 rounded-xl border flex items-center justify-center transition-all ${
+                                        active
+                                          ? isLightTheme
+                                            ? 'bg-black/10 border-black ring-1 ring-black/30'
+                                            : 'bg-white border-white ring-2 ring-white/35'
+                                          : isLightTheme
+                                            ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/[0.08]'
+                                            : 'bg-white/[0.05] hover:bg-white/[0.12] border-white/[0.10]'
+                                      }`}
+                                    >
+                                      {opt.flag}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setWaveLanguage('auto');
+                                  setWaveCfgOpen(false);
+                                }}
+                                className={`w-full px-3 py-1.5 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-colors border ${
+                                  waveLanguage === 'auto'
+                                    ? isLightTheme
+                                      ? 'bg-black text-white border-black'
+                                      : 'bg-white text-black border-white'
+                                    : isLightTheme
+                                      ? 'bg-black/[0.04] hover:bg-black/[0.08] text-zinc-700 border-black/[0.06]'
+                                      : 'bg-white/[0.04] hover:bg-white/[0.10] text-zinc-300 border-white/[0.08]'
+                                }`}
+                              >
+                                <Globe className="w-3.5 h-3.5" />
+                                <span>Не выбирать</span>
+                              </button>
+                            </div>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>,
+                      document.body
                     )}
-                  </AnimatePresence>
                 </div>
               </div>
             </div>
