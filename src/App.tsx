@@ -305,15 +305,16 @@ export const App: React.FC = () => {
           maxY = 1.2;
         }
       } else {
-        if (rect.width > 580 || rect.height > 360) {
-          maxX = 1.8;
-          maxY = 1.8;
+        if (rect.width > 540 || rect.height > 320 || el.hasAttribute('data-glow-only')) {
+          // Large panels (Search results, Settings, Stats lists): disable 3D deformation, keep edge border glow!
+          maxX = 0;
+          maxY = 0;
         } else if (rect.width > 280) {
-          maxX = 3.6;
-          maxY = 4.0;
+          maxX = 3.2;
+          maxY = 3.6;
         } else {
-          maxX = 5.2;
-          maxY = 5.8;
+          maxX = 5.0;
+          maxY = 5.4;
         }
       }
       const rx = ((0.5 - py) * maxX).toFixed(2);
@@ -555,6 +556,13 @@ export const App: React.FC = () => {
       else if (cmd === 'next') s.nextTrack(false);
       else if (cmd === 'prev') s.prevTrack();
       else if (cmd === 'close') window.norzi?.closeMiniWidget?.();
+      else if (typeof cmd === 'string' && cmd.startsWith('seek:')) {
+        const sec = parseFloat(cmd.slice(5));
+        if (Number.isFinite(sec) && sec >= 0) {
+          s.seek(sec);
+          pushState(true);
+        }
+      }
     });
     return () => {
       unsubStore();

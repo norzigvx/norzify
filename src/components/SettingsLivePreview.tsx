@@ -30,46 +30,42 @@ export const SettingsLivePreview: React.FC<SettingsLivePreviewProps> = ({ tab, s
 
   return (
     <TiltCard3D
-      maxTilt={5}
-      lift={3}
-      glowColor={bloomRgba(bloom, 0.16)}
-      borderGlowColor={bloomRgba(bloom, 0.58)}
+      maxTilt={0}
+      lift={0}
+      glowColor={bloomRgba(bloom, 0.14)}
+      borderGlowColor={bloomRgba(bloom, 0.55)}
       style={{
-        boxShadow: `0 18px 48px rgba(0,0,0,0.48), 0 0 42px ${bloomRgba(bloom, 0.14)}`
+        boxShadow: `0 18px 48px rgba(0,0,0,0.42), 0 0 36px ${bloomRgba(bloom, 0.12)}`
       }}
-      className="relative rounded-[24px] mono-surface px-4 py-3.5 overflow-hidden border border-white/[0.10]"
+      className="relative rounded-3xl mono-surface px-5 sm:px-6 py-4.5 min-h-[84px] overflow-hidden border border-white/[0.10] flex items-center"
     >
-      {/* Ambient bloom wash inside preview card */}
+      {/* Subtle cover-color bloom wash inside preview card */}
       <div
         aria-hidden="true"
         style={{
-          background: `radial-gradient(ellipse 65% 95% at 88% 50%, ${bloomRgba(bloom, 0.28)} 0%, transparent 72%)`,
+          background: `radial-gradient(ellipse 60% 95% at 90% 50%, ${bloomRgba(bloom, 0.24)} 0%, transparent 72%)`,
           transition: 'background 0.7s ease'
         }}
         className="pointer-events-none absolute inset-0 z-0"
       />
 
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-        {/* Left: Contextual Title & Current Live Parameters */}
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="text-[10px] font-mono uppercase tracking-[0.22em] text-zinc-400">
-            Живое 3D-превью · {tab === 'appearance' ? `Вид / ${subTab}` : tab}
-          </div>
-
+      <div className="relative z-10 w-full flex flex-wrap items-center justify-between gap-4">
+        {/* Left: Clean Live Parameters without AI label */}
+        <div className="min-w-0 flex-1">
           {tab === 'appearance' && subTab === 'general' && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-200">
-              <span className="px-2 py-0.5 rounded-lg bg-white/[0.08] border border-white/[0.10] font-semibold">
+              <span className="px-3 py-1.5 rounded-xl bg-white/[0.08] border border-white/[0.10] font-semibold">
                 Сайдбар: {settings.sidebarStyle || 'classic'}
               </span>
-              <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] text-zinc-300">
+              <span className="px-3 py-1.5 rounded-xl bg-white/[0.06] border border-white/[0.06] text-zinc-300">
                 Шрифт: {settings.fontFamily || 'montserrat'}
               </span>
-              <span className="px-2 py-0.5 rounded-lg bg-white/[0.06] text-zinc-300">
+              <span className="px-3 py-1.5 rounded-xl bg-white/[0.06] border border-white/[0.06] text-zinc-300">
                 Масштаб: {Math.round((settings.uiScale || 1) * 100)}%
               </span>
               {sidebarEditMode && (
-                <span className="px-2 py-0.5 rounded-lg bg-white text-black font-bold animate-pulse">
-                  Режим перетаскивания iOS
+                <span className="px-3 py-1.5 rounded-xl bg-white text-black font-bold">
+                  Редактирование порядка
                 </span>
               )}
             </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
+import { motion, Reorder } from 'framer-motion';
 import {
   Home,
   Search,
@@ -287,79 +287,81 @@ export const Sidebar: React.FC = () => {
           className="absolute inset-0 pointer-events-none z-0 transition-opacity duration-300"
         />
 
-        {/* Left: Primary Navigation Icon Buttons (no text!) */}
+        {/* Left: Primary Navigation Icon Buttons (real-time Reorder in edit mode!) */}
         <div className="relative z-10 flex items-center gap-1.5 shrink-0">
-          {navItems.map((item, idx) => {
-            const isActive = activeView === item.id;
-            const jiggleCls = sidebarEditMode ? (idx % 2 === 0 ? 'ios-jiggle-odd' : 'ios-jiggle-even') : '';
-            return (
-              <div
-                key={item.id}
-                draggable={sidebarEditMode}
-                onDragStart={(e) => {
-                  if (!sidebarEditMode) return;
-                  setDragTabId(item.id);
-                  e.dataTransfer.effectAllowed = 'move';
-                }}
-                onDragOver={(e) => {
-                  if (!sidebarEditMode) return;
-                  e.preventDefault();
-                  if (dragOverTabId !== item.id) setDragOverTabId(item.id);
-                }}
-                onDrop={(e) => {
-                  if (!sidebarEditMode) return;
-                  e.preventDefault();
-                  if (dragTabId) reorderSidebarTabs(dragTabId, item.id);
-                  setDragTabId(null);
-                  setDragOverTabId(null);
-                }}
-                onDragEnd={() => {
-                  setDragTabId(null);
-                  setDragOverTabId(null);
-                }}
-                className={`relative rounded-xl ${jiggleCls} ${
-                  sidebarEditMode ? 'cursor-grab active:cursor-grabbing' : ''
-                } ${dragOverTabId === item.id && dragTabId !== item.id ? 'ring-2 ring-white/80 scale-105' : ''}`}
-              >
-                <motion.button
-                  whileTap={{ scale: 0.92 }}
-                  onClick={() => {
-                    if (!sidebarEditMode) setActiveView(item.id);
-                  }}
-                  data-active-tab={isActive && settings.tabStyle === 'pill' ? 'true' : undefined}
-                  title={sidebarEditMode ? `Перетащите «${item.label}»` : item.label}
-                  className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
-                    isActive
-                      ? settings.tabStyle === 'pill'
-                        ? 'text-black'
-                        : 'text-white'
-                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
-                  }`}
-                >
-                  {isActive && settings.tabStyle === 'pill' && (
-                    <motion.div
-                      layoutId="topbar-active-bg"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 bg-white rounded-xl"
-                    />
-                  )}
-                  {isActive && settings.tabStyle !== 'pill' && (
-                    <motion.div
-                      layoutId="topbar-active-bg"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 bg-white/[0.14] border border-white/25 rounded-xl"
-                    />
-                  )}
-                  <span className="relative z-10">{item.icon}</span>
-                  {item.badge !== undefined && item.badge > 0 && (
-                    <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-white text-black text-[9px] font-mono font-bold flex items-center justify-center z-20">
-                      {item.badge}
-                    </span>
-                  )}
-                </motion.button>
-              </div>
-            );
-          })}
+          {sidebarEditMode ? (
+            <Reorder.Group
+              axis="x"
+              values={navItems.map((i) => i.id)}
+              onReorder={(newIds) => updateSettings({ sidebarOrder: newIds })}
+              className="flex items-center gap-1.5"
+            >
+              {navItems.map((item, idx) => {
+                const isActive = activeView === item.id;
+                const jiggleCls = idx % 2 === 0 ? 'ios-jiggle-odd' : 'ios-jiggle-even';
+                return (
+                  <Reorder.Item
+                    key={item.id}
+                    value={item.id}
+                    whileDrag={{ scale: 1.14, zIndex: 50 }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                    className={`relative rounded-xl cursor-grab active:cursor-grabbing ${jiggleCls}`}
+                  >
+                    <div
+                      title={`Перетащите «${item.label}»`}
+                      className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
+                        isActive ? 'bg-white/[0.18] text-white border border-white/25' : 'text-zinc-300 bg-white/[0.06]'
+                      }`}
+                    >
+                      <span className="relative z-10">{item.icon}</span>
+                    </div>
+                  </Reorder.Item>
+                );
+              })}
+            </Reorder.Group>
+          ) : (
+            navItems.map((item) => {
+              const isActive = activeView === item.id;
+              return (
+                <div key={item.id} className="relative rounded-xl">
+                  <motion.button
+                    whileTap={{ scale: 0.92 }}
+                    onClick={() => setActiveView(item.id)}
+                    data-active-tab={isActive && settings.tabStyle === 'pill' ? 'true' : undefined}
+                    title={item.label}
+                    className={`relative w-9 h-9 rounded-xl flex items-center justify-center transition-colors ${
+                      isActive
+                        ? settings.tabStyle === 'pill'
+                          ? 'text-black'
+                          : 'text-white'
+                        : 'text-zinc-400 hover:text-white hover:bg-white/[0.07]'
+                    }`}
+                  >
+                    {isActive && settings.tabStyle === 'pill' && (
+                      <motion.div
+                        layoutId="topbar-active-bg"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 bg-white rounded-xl"
+                      />
+                    )}
+                    {isActive && settings.tabStyle !== 'pill' && (
+                      <motion.div
+                        layoutId="topbar-active-bg"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 bg-white/[0.14] border border-white/25 rounded-xl"
+                      />
+                    )}
+                    <span className="relative z-10">{item.icon}</span>
+                    {item.badge !== undefined && item.badge > 0 && (
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-white text-black text-[9px] font-mono font-bold flex items-center justify-center z-20">
+                        {item.badge}
+                      </span>
+                    )}
+                  </motion.button>
+                </div>
+              );
+            })
+          )}
           {sidebarEditMode && (
             <button
               type="button"
@@ -501,17 +503,18 @@ export const Sidebar: React.FC = () => {
       return '148, 163, 255';
     })();
 
-    const renderZenIcon = (id: NavView, active: boolean) => {
+    const renderZenIcon = (id: string, active: boolean, isCenter = false) => {
+      const sz = isCenter ? 'w-[26px] h-[26px]' : 'w-[20px] h-[20px]';
       if (id === 'discover') {
         return (
-          <svg viewBox="0 0 24 24" className="w-[21px] h-[21px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <svg viewBox="0 0 24 24" className={sz} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
             <path d="M7.5 4.8L18.6 10.6C19.8 11.2 19.8 12.8 18.6 13.4L7.5 19.2C6.2 19.9 4.8 18.9 4.8 17.5V6.5C4.8 5.1 6.2 4.1 7.5 4.8Z" fill={active ? 'currentColor' : 'none'} />
           </svg>
         );
       }
       if (id === 'search') {
         return (
-          <svg viewBox="0 0 24 24" className="w-[21px] h-[21px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
+          <svg viewBox="0 0 24 24" className={sz} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
             <circle cx="11" cy="11" r="6.8" strokeDasharray="34 7" />
             <path d="M16.5 16.5L20 20" />
           </svg>
@@ -519,19 +522,44 @@ export const Sidebar: React.FC = () => {
       }
       if (id === 'library') {
         return (
-          <svg viewBox="0 0 24 24" className="w-[21px] h-[21px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+          <svg viewBox="0 0 24 24" className={sz} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
             <path d="M3.5 7.5C3.5 6.1 4.6 5 6 5H9.6L11.4 7H18C19.4 7 20.5 8.1 20.5 9.5V16.8C20.5 18.2 19.4 19.3 18 19.3H6C4.6 19.3 3.5 18.2 3.5 16.8V7.5Z" fill={active ? 'currentColor' : 'none'} />
             <path d="M8 12.5H16" stroke={active ? '#09090d' : 'currentColor'} />
           </svg>
         );
       }
       if (id === 'taste-map') {
-        return <Orbit className="w-[21px] h-[21px]" strokeWidth={active ? 2.2 : 1.75} />;
+        return <Orbit className={sz} strokeWidth={active ? 2.2 : 1.75} />;
       }
-      return <Users className="w-[20px] h-[20px]" strokeWidth={active ? 2.2 : 1.75} />;
+      if (id === 'playlists-hub') {
+        return (
+          <svg viewBox="0 0 24 24" className={sz} fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+            <rect x="4" y="5" width="7" height="7" rx="2" fill={active ? 'currentColor' : 'none'} />
+            <rect x="13" y="5" width="7" height="7" rx="2" />
+            <rect x="4" y="14" width="7" height="7" rx="2" />
+            <path d="M16.5 14.5V20.5M13.5 17.5H19.5" />
+          </svg>
+        );
+      }
+      return <Users className={sz} strokeWidth={active ? 2.2 : 1.75} />;
     };
 
-    const middleNav = navItems.filter((n) => n.id !== 'home');
+    const ZEN_DEFAULT_CENTER = ['taste-map', 'library', 'discover', 'friends', 'playlists-hub'];
+    const ZEN_LABELS: Record<string, string> = {
+      'taste-map': 'Карта вкуса',
+      library: 'Медиатека',
+      discover: 'Сейчас играет',
+      friends: 'Друзья',
+      'playlists-hub': 'Ваши плейлисты'
+    };
+    const rawZenOrder = Array.isArray(settings.zenRailOrder) && settings.zenRailOrder.length === 5
+      ? settings.zenRailOrder.filter((id) => ZEN_DEFAULT_CENTER.includes(id))
+      : ZEN_DEFAULT_CENTER;
+    const zenCenterIds = [
+      ...rawZenOrder,
+      ...ZEN_DEFAULT_CENTER.filter((id) => !rawZenOrder.includes(id))
+    ].slice(0, 5);
+    const isSearchActive = activeView === 'search';
 
     return (
       <aside
@@ -542,7 +570,7 @@ export const Sidebar: React.FC = () => {
               ? `0 20px 50px rgba(0,0,0,0.72), 0 0 ${Math.round(18 + zenBloom * 44)}px rgba(${zenBloomRgb}, ${(zenBloom * 0.42).toFixed(2)})`
               : '0 20px 50px rgba(0,0,0,0.72)'
         }}
-        className="relative w-[62px] m-2.5 h-[calc(100%-20px)] rounded-[28px] backdrop-blur-2xl border border-white/[0.09] flex flex-col items-center justify-between py-4 shrink-0 select-none z-20 overflow-visible"
+        className="relative w-[64px] m-2.5 h-[calc(100%-20px)] rounded-[28px] backdrop-blur-2xl border border-white/[0.09] flex flex-col items-center justify-between py-4 shrink-0 select-none z-20 overflow-visible"
       >
         {/* Adjustable Glass Opacity Background Layer */}
         <div
@@ -565,13 +593,17 @@ export const Sidebar: React.FC = () => {
           />
         )}
 
-        {/* Top: Minimal Brand Wave + Home */}
-        <div className="relative z-10 flex flex-col items-center gap-4">
+        {/* Top: Brand Wave (= Home!) + Search right below it */}
+        <div className="relative z-10 flex flex-col items-center gap-3.5">
           <button
             type="button"
             onClick={() => setActiveView('home')}
-            className="w-10 h-10 rounded-2xl flex items-center justify-center text-white hover:scale-105 transition-transform"
-            title="Norzify"
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center transition-all cursor-pointer ${
+              isHomeActive
+                ? 'text-white scale-110 bg-white/[0.12] drop-shadow-[0_0_12px_rgba(255,255,255,0.45)]'
+                : 'text-white/80 hover:text-white hover:scale-105'
+            }`}
+            title="Главная — Norzify"
           >
             <svg viewBox="0 0 24 24" className="w-6 h-6" fill="currentColor">
               <path d="M4 7.5C6.8 5.2 10.6 5.2 13.4 7.5C15.8 9.4 18.2 9.4 20 7.9V10.6C18.1 12.1 15.6 12.1 13.1 10.1C10.5 8.1 6.9 8.1 4 10.3V7.5ZM4 13.4C6.8 11.1 10.6 11.1 13.4 13.4C15.8 15.3 18.2 15.3 20 13.8V16.5C18.1 18 15.6 18 13.1 16C10.5 14 6.9 14 4 16.2V13.4Z" />
@@ -580,111 +612,108 @@ export const Sidebar: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setActiveView('home')}
-            className={`w-10 h-10 rounded-2xl flex items-center justify-center transition-all ${
-              isHomeActive
-                ? 'text-white scale-105 drop-shadow-[0_0_12px_rgba(255,255,255,0.45)]'
-                : 'text-zinc-500 hover:text-zinc-200'
+            onClick={() => setActiveView('search')}
+            className={`w-10 h-10 rounded-2xl flex items-center justify-center transition-all cursor-pointer ${
+              isSearchActive
+                ? 'text-white scale-105 bg-white/[0.10] shadow-[0_0_18px_rgba(255,255,255,0.16)]'
+                : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]'
             }`}
-            title="Главная"
+            title="Поиск"
           >
-            <svg viewBox="0 0 24 24" className="w-[23px] h-[23px]" fill="none">
-              <path
-                d="M12 3.2L4.2 9.5C3.6 10 3.3 10.7 3.4 11.5L4.3 18.3C4.5 19.6 5.6 20.5 6.9 20.5H17.1C18.4 20.5 19.5 19.6 19.7 18.3L20.6 11.5C20.7 10.7 20.4 10 19.8 9.5L12 3.2Z"
-                fill={isHomeActive ? 'currentColor' : 'none'}
-                stroke="currentColor"
-                strokeWidth="1.9"
-              />
-              <path
-                d="M12 13.5V16.8"
-                stroke={isHomeActive ? '#0a0a0d' : 'currentColor'}
-                strokeWidth="2.2"
-                strokeLinecap="round"
-              />
-            </svg>
+            {renderZenIcon('search', isSearchActive, false)}
           </button>
         </div>
 
-        {/* Center: Vertically Centered Minimal Icons + Playlists Hub Icon */}
-        <nav className="relative z-10 flex flex-col items-center gap-3">
+        {/* Center: 5 Icons with Dynamic Enlarged Center Slot (idx === 2) + Real-time Reorder */}
+        <nav className="relative z-10 flex flex-col items-center gap-2.5">
           {sidebarEditMode && (
             <button
               type="button"
               onClick={() => setSidebarEditMode(false)}
-              className="px-2 py-0.5 rounded-full bg-white text-black text-[9px] font-bold shadow-lg hover:bg-zinc-200 transition-colors mb-0.5"
+              className="px-2.5 py-0.5 rounded-full bg-white text-black text-[9px] font-bold shadow-lg hover:bg-zinc-200 transition-colors mb-1 cursor-pointer"
               title="Завершить редактирование"
             >
               OK
             </button>
           )}
-          {middleNav.map((item, idx) => {
-            const active = activeView === item.id;
-            const jiggleCls = sidebarEditMode ? (idx % 2 === 0 ? 'ios-jiggle-odd' : 'ios-jiggle-even') : '';
-            return (
-              <div
-                key={item.id}
-                draggable={sidebarEditMode}
-                onDragStart={(e) => {
-                  if (!sidebarEditMode) return;
-                  setDragTabId(item.id);
-                  e.dataTransfer.effectAllowed = 'move';
-                }}
-                onDragOver={(e) => {
-                  if (!sidebarEditMode) return;
-                  e.preventDefault();
-                  if (dragOverTabId !== item.id) setDragOverTabId(item.id);
-                }}
-                onDrop={(e) => {
-                  if (!sidebarEditMode) return;
-                  e.preventDefault();
-                  if (dragTabId) reorderSidebarTabs(dragTabId, item.id);
-                  setDragTabId(null);
-                  setDragOverTabId(null);
-                }}
-                onDragEnd={() => {
-                  setDragTabId(null);
-                  setDragOverTabId(null);
-                }}
-                className={`rounded-2xl ${jiggleCls} ${
-                  sidebarEditMode ? 'cursor-grab active:cursor-grabbing' : ''
-                } ${dragOverTabId === item.id && dragTabId !== item.id ? 'ring-2 ring-white/85 scale-110' : ''}`}
-              >
-                <button
+          {sidebarEditMode ? (
+            <Reorder.Group
+              axis="y"
+              values={zenCenterIds}
+              onReorder={(newIds) => updateSettings({ zenRailOrder: newIds })}
+              className="flex flex-col items-center gap-2.5"
+            >
+              {zenCenterIds.map((id, idx) => {
+                const isCenter = idx === 2;
+                const active = id === 'playlists-hub' ? isPlaylistsActive : activeView === id;
+                const jiggleCls = idx % 2 === 0 ? 'ios-jiggle-odd' : 'ios-jiggle-even';
+                return (
+                  <Reorder.Item
+                    key={id}
+                    value={id}
+                    whileDrag={{ scale: 1.16, zIndex: 50 }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                    className={`rounded-2xl cursor-grab active:cursor-grabbing ${jiggleCls}`}
+                  >
+                    <div
+                      title={`Перетащите «${ZEN_LABELS[id] || id}»`}
+                      style={
+                        isCenter
+                          ? {
+                              boxShadow: `0 0 22px rgba(${zenBloomRgb}, 0.35), inset 0 0 12px rgba(255,255,255,0.10)`
+                            }
+                          : undefined
+                      }
+                      className={`relative rounded-2xl flex items-center justify-center transition-all ${
+                        isCenter
+                          ? 'w-12 h-12 bg-white/[0.14] border border-white/25 text-white'
+                          : active
+                            ? 'w-10 h-10 text-white bg-white/[0.10]'
+                            : 'w-10 h-10 text-zinc-300 bg-white/[0.05]'
+                      }`}
+                    >
+                      {renderZenIcon(id, active, isCenter)}
+                    </div>
+                  </Reorder.Item>
+                );
+              })}
+            </Reorder.Group>
+          ) : (
+            zenCenterIds.map((id, idx) => {
+              const isCenter = idx === 2;
+              const active = id === 'playlists-hub' ? isPlaylistsActive : activeView === id;
+              return (
+                <motion.button
+                  key={id}
+                  layout
+                  transition={{ type: 'spring', stiffness: 420, damping: 30 }}
                   type="button"
-                  onClick={() => {
-                    if (!sidebarEditMode) setActiveView(item.id);
-                  }}
-                  className={`relative w-10 h-10 rounded-2xl flex items-center justify-center transition-all ${
-                    active
-                      ? 'text-white scale-105 bg-white/[0.10] shadow-[0_0_18px_rgba(255,255,255,0.16)]'
-                      : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]'
+                  onClick={() => setActiveView(id as NavView)}
+                  style={
+                    isCenter
+                      ? {
+                          boxShadow: active
+                            ? `0 0 26px rgba(${zenBloomRgb}, 0.55), inset 0 0 16px rgba(255,255,255,0.16)`
+                            : `0 0 18px rgba(${zenBloomRgb}, 0.24), inset 0 0 10px rgba(255,255,255,0.08)`
+                        }
+                      : undefined
+                  }
+                  className={`relative rounded-2xl flex items-center justify-center transition-all cursor-pointer ${
+                    isCenter
+                      ? active
+                        ? 'w-12 h-12 text-white bg-white/[0.18] border border-white/30 scale-105'
+                        : 'w-12 h-12 text-zinc-200 hover:text-white bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14]'
+                      : active
+                        ? 'w-10 h-10 text-white scale-105 bg-white/[0.10] shadow-[0_0_18px_rgba(255,255,255,0.16)]'
+                        : 'w-10 h-10 text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]'
                   }`}
-                  title={sidebarEditMode ? `Перетащите «${item.label}»` : item.label}
+                  title={ZEN_LABELS[id] || id}
                 >
-                  {renderZenIcon(item.id, active)}
-                </button>
-              </div>
-            );
-          })}
-
-          {/* Dedicated 3D Cosmic Playlists Hub Button */}
-          <button
-            type="button"
-            onClick={() => setActiveView('playlists-hub')}
-            className={`relative w-10 h-10 rounded-2xl flex items-center justify-center transition-all ${
-              isPlaylistsActive
-                ? 'text-white scale-105 bg-white/[0.10] shadow-[0_0_18px_rgba(255,255,255,0.16)]'
-                : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]'
-            }`}
-            title="Ваши плейлисты"
-          >
-            <svg viewBox="0 0 24 24" className="w-[21px] h-[21px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <rect x="4" y="5" width="7" height="7" rx="2" fill={isPlaylistsActive ? 'currentColor' : 'none'} />
-              <rect x="13" y="5" width="7" height="7" rx="2" />
-              <rect x="4" y="14" width="7" height="7" rx="2" />
-              <path d="M16.5 14.5V20.5M13.5 17.5H19.5" />
-            </svg>
-          </button>
+                  {renderZenIcon(id, active, isCenter)}
+                </motion.button>
+              );
+            })
+          )}
         </nav>
 
         {/* Bottom: Hex Settings + User Avatar with Green Online Dot */}
@@ -844,96 +873,103 @@ export const Sidebar: React.FC = () => {
             </button>
           </div>
         )}
-        {navItems.map((item, idx) => {
-          const isActive = activeView === item.id;
-          const jiggleCls = sidebarEditMode ? (idx % 2 === 0 ? 'ios-jiggle-odd' : 'ios-jiggle-even') : '';
-          return (
-            <div
-              key={item.id}
-              draggable={sidebarEditMode}
-              onDragStart={(e) => {
-                if (!sidebarEditMode) return;
-                setDragTabId(item.id);
-                e.dataTransfer.effectAllowed = 'move';
-              }}
-              onDragOver={(e) => {
-                if (!sidebarEditMode) return;
-                e.preventDefault();
-                if (dragOverTabId !== item.id) setDragOverTabId(item.id);
-              }}
-              onDrop={(e) => {
-                if (!sidebarEditMode) return;
-                e.preventDefault();
-                if (dragTabId) reorderSidebarTabs(dragTabId, item.id);
-                setDragTabId(null);
-                setDragOverTabId(null);
-              }}
-              onDragEnd={() => {
-                setDragTabId(null);
-                setDragOverTabId(null);
-              }}
-              className={`rounded-xl ${jiggleCls} ${
-                sidebarEditMode ? 'cursor-grab active:cursor-grabbing' : ''
-              } ${dragOverTabId === item.id && dragTabId !== item.id ? 'ring-2 ring-white/80 scale-[1.03]' : ''}`}
-            >
-              <motion.button
-                whileTap={{ scale: 0.97 }}
-                onClick={() => {
-                  if (!sidebarEditMode) setActiveView(item.id);
-                }}
-                data-active-tab={isActive && settings.tabStyle === 'pill' ? 'true' : undefined}
-                className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors overflow-hidden ${
-                  isActive
-                    ? settings.tabStyle === 'pill'
-                      ? 'text-black'
-                      : 'text-white'
-                    : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
-                }`}
-                title={sidebarEditMode ? `Перетащите «${item.label}»` : sidebarCollapsed ? item.label : undefined}
-              >
-                {isActive && settings.tabStyle === 'pill' && (
-                  <motion.div
-                    layoutId="sidebar-active-bg"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 bg-white rounded-xl"
-                  />
-                )}
-                {isActive && settings.tabStyle === 'glass' && (
-                  <motion.div
-                    layoutId="sidebar-active-bg"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 bg-white/[0.12] border border-white/20 rounded-xl"
-                  />
-                )}
-                {isActive && settings.tabStyle === 'minimal' && (
-                  <motion.div
-                    layoutId="sidebar-active-bg"
-                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                    className="absolute left-0 top-2 bottom-2 w-1 bg-white rounded-full"
-                  />
-                )}
-
-                <span className="relative z-10">{item.icon}</span>
-                {!sidebarCollapsed && (
-                  <>
-                    <span className="relative z-10 truncate flex-1 text-left">{item.label}</span>
-                    {item.badge !== undefined && item.badge > 0 && (
-                      <span
-                        className={`relative z-10 text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
-                          isActive && settings.tabStyle === 'pill'
-                            ? 'bg-black/15 text-black'
-                            : 'bg-white/[0.08] text-zinc-300'
-                        }`}
-                      >
-                        {item.badge}
-                      </span>
+        {sidebarEditMode ? (
+          <Reorder.Group
+            axis="y"
+            values={navItems.map((i) => i.id)}
+            onReorder={(newIds) => updateSettings({ sidebarOrder: newIds })}
+            className="space-y-1"
+          >
+            {navItems.map((item, idx) => {
+              const isActive = activeView === item.id;
+              const jiggleCls = idx % 2 === 0 ? 'ios-jiggle-odd' : 'ios-jiggle-even';
+              return (
+                <Reorder.Item
+                  key={item.id}
+                  value={item.id}
+                  whileDrag={{ scale: 1.04, zIndex: 50 }}
+                  transition={{ type: 'spring', stiffness: 500, damping: 32 }}
+                  className={`rounded-xl cursor-grab active:cursor-grabbing ${jiggleCls}`}
+                >
+                  <div
+                    className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium border transition-colors ${
+                      isActive
+                        ? 'bg-white/[0.14] border-white/25 text-white'
+                        : 'bg-white/[0.04] border-white/[0.08] text-zinc-200'
+                    }`}
+                    title={`Перетащите «${item.label}»`}
+                  >
+                    <span className="relative z-10">{item.icon}</span>
+                    {!sidebarCollapsed && (
+                      <span className="relative z-10 truncate flex-1 text-left">{item.label}</span>
                     )}
-                  </>
-                )}
-              </motion.button>
-            </div>
-          );
-        })}
+                  </div>
+                </Reorder.Item>
+              );
+            })}
+          </Reorder.Group>
+        ) : (
+          navItems.map((item) => {
+            const isActive = activeView === item.id;
+            return (
+              <div key={item.id} className="rounded-xl">
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  onClick={() => setActiveView(item.id)}
+                  data-active-tab={isActive && settings.tabStyle === 'pill' ? 'true' : undefined}
+                  className={`relative w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors overflow-hidden ${
+                    isActive
+                      ? settings.tabStyle === 'pill'
+                        ? 'text-black'
+                        : 'text-white'
+                      : 'text-zinc-400 hover:text-white hover:bg-white/[0.05]'
+                  }`}
+                  title={sidebarCollapsed ? item.label : undefined}
+                >
+                  {isActive && settings.tabStyle === 'pill' && (
+                    <motion.div
+                      layoutId="sidebar-active-bg"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 bg-white rounded-xl"
+                    />
+                  )}
+                  {isActive && settings.tabStyle === 'glass' && (
+                    <motion.div
+                      layoutId="sidebar-active-bg"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute inset-0 bg-white/[0.12] border border-white/20 rounded-xl"
+                    />
+                  )}
+                  {isActive && settings.tabStyle === 'minimal' && (
+                    <motion.div
+                      layoutId="sidebar-active-bg"
+                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                      className="absolute left-0 top-2 bottom-2 w-1 bg-white rounded-full"
+                    />
+                  )}
+
+                  <span className="relative z-10">{item.icon}</span>
+                  {!sidebarCollapsed && (
+                    <>
+                      <span className="relative z-10 truncate flex-1 text-left">{item.label}</span>
+                      {item.badge !== undefined && item.badge > 0 && (
+                        <span
+                          className={`relative z-10 text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
+                            isActive && settings.tabStyle === 'pill'
+                              ? 'bg-black/15 text-black'
+                              : 'bg-white/[0.08] text-zinc-300'
+                          }`}
+                        >
+                          {item.badge}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </motion.button>
+              </div>
+            );
+          })
+        )}
       </nav>
 
       {/* Playlists section (Right-click for custom cover PNG/JPG/WEBP!) */}

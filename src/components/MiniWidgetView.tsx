@@ -38,21 +38,44 @@ export const MiniWidgetView: React.FC = () => {
     duration: 0
   });
 
+  const [dragPct, setDragPct] = useState<number | null>(null);
+
   useEffect(() => {
     document.getElementById('boot-splash')?.remove();
+    document.documentElement.setAttribute('data-mini-widget', 'true');
     document.documentElement.style.background = 'transparent';
+    document.documentElement.style.backgroundColor = 'transparent';
     document.body.style.background = 'transparent';
+    document.body.style.backgroundColor = 'transparent';
+    const rootEl = document.getElementById('root');
+    if (rootEl) {
+      rootEl.style.background = 'transparent';
+      rootEl.style.backgroundColor = 'transparent';
+    }
     const unsub = window.norzi?.onMiniWidgetState?.((s: MiniWidgetState) => {
       if (s) setState(s);
     });
     window.norzi?.sendMiniWidgetCommand?.('sync' as any);
-    return () => unsub?.();
+    return () => {
+      document.documentElement.removeAttribute('data-mini-widget');
+      unsub?.();
+    };
   }, []);
 
-  const pct =
+  const basePct =
     state.duration > 0
       ? Math.max(0, Math.min(100, (state.currentTime / state.duration) * 100))
       : 0;
+  const pct = dragPct !== null ? dragPct : basePct;
+
+  const commitSeek = (nextPct: number) => {
+    if (state.duration > 0) {
+      const targetSec = Math.max(0, Math.min(state.duration, (nextPct / 100) * state.duration));
+      window.norzi?.sendMiniWidgetCommand?.(`seek:${targetSec.toFixed(2)}` as any);
+      setState((prev) => ({ ...prev, currentTime: targetSec }));
+    }
+    setDragPct(null);
+  };
 
   const trackKey = `${state.title}::${state.artist}`;
 
@@ -201,15 +224,43 @@ export const MiniWidgetView: React.FC = () => {
           </div>
         </div>
 
-        {/* Sleek Edge-to-Edge Progress Glow Line */}
-        <div className="absolute bottom-0 left-0 right-0 h-[3px] bg-white/10 z-20">
-          <div
-            className="h-full transition-[width] duration-300"
-            style={{
-              width: `${pct}%`,
-              background: '#ffffff',
-              boxShadow: `0 0 10px ${bloomRgba(state.bloomColor, 0.95)}`
-            }}
+        {/* Interactive Seekable Edge-to-Edge Progress Bar */}
+        <div
+          style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+          className="app-no-drag group/seek absolute bottom-0 left-0 right-0 h-5 flex items-end z-30 cursor-pointer"
+          title="Перемотать трек"
+        >
+          <div className="relative w-full h-[3px] group-hover/seek:h-[5px] bg-white/15 transition-[height] duration-150">
+            <div
+              className="h-full transition-[width] duration-100"
+              style={{
+                width: `${pct}%`,
+                background: '#ffffff',
+                boxShadow: `0 0 10px ${bloomRgba(state.bloomColor, 0.95)}`
+              }}
+            />
+            <div
+              className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-white opacity-0 group-hover/seek:opacity-100 transition-opacity shadow"
+              style={{
+                left: `${pct}%`,
+                boxShadow: `0 0 10px ${bloomRgba(state.bloomColor, 1)}`
+              }}
+            />
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={0.5}
+            value={pct}
+            disabled={state.duration <= 0}
+            onChange={(e) => setDragPct(Number(e.target.value))}
+            onPointerUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+            onMouseUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+            onTouchEnd={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+            className="app-no-drag absolute inset-0 w-full h-full opacity-0 cursor-pointer z-40"
+            aria-label="Перемотка трека"
           />
         </div>
       </div>

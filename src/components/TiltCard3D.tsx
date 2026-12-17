@@ -51,9 +51,11 @@ export const TiltCard3D: React.FC<TiltCard3DProps> = ({
     const rect = baseRectRef.current || el.getBoundingClientRect();
     const px = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const py = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    const isLargePanel = rect.width > 540 && rect.height > 320;
+    const effTilt = isLargePanel || maxTilt <= 0 ? 0 : maxTilt;
     setTilt({
-      rx: (0.5 - py) * maxTilt,
-      ry: (px - 0.5) * maxTilt * 1.15,
+      rx: (0.5 - py) * effTilt,
+      ry: (px - 0.5) * effTilt * 1.15,
       gx: px * 100,
       gy: py * 100,
       hovered: true
@@ -68,6 +70,8 @@ export const TiltCard3D: React.FC<TiltCard3DProps> = ({
   };
 
   const isHovered = active && tilt.hovered;
+  const hasDeform = Math.abs(tilt.rx) > 0.001 || Math.abs(tilt.ry) > 0.001;
+  const effectiveLift = hasDeform ? lift : 0;
 
   return (
     <div
@@ -79,11 +83,12 @@ export const TiltCard3D: React.FC<TiltCard3DProps> = ({
       onClick={onClick}
       style={{
         ...style,
-        transform: isHovered
-          ? `perspective(950px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) translateY(-${lift}px)`
-          : active
-            ? 'perspective(950px) rotateX(0deg) rotateY(0deg) translateY(0px)'
-            : undefined,
+        transform:
+          isHovered && hasDeform
+            ? `perspective(950px) rotateX(${tilt.rx.toFixed(2)}deg) rotateY(${tilt.ry.toFixed(2)}deg) translateY(-${effectiveLift}px)`
+            : active
+              ? 'perspective(950px) rotateX(0deg) rotateY(0deg) translateY(0px)'
+              : undefined,
         transition: isHovered
           ? 'transform 0.09s ease-out, box-shadow 0.25s ease'
           : active

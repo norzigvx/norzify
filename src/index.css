@@ -1541,6 +1541,14 @@ button:disabled,
   will-change: transform, opacity;
 }
 
+html[data-mini-widget='true'],
+html[data-mini-widget='true'] body,
+html[data-mini-widget='true'] #root {
+  background: transparent !important;
+  background-color: transparent !important;
+  overflow: hidden !important;
+}
+
 /* ==================== GLOBAL 3D TILT + 1PX CURSOR-LIT BORDER ENGINE ==================== */
 html[data-3d-tilt='true'] [data-t3d-static='true'] {
   position: relative;

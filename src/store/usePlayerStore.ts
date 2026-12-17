@@ -412,6 +412,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   cosmicDust: true,
   gameMode: false,
   sidebarOrder: ['home', 'discover', 'search', 'taste-map', 'library', 'friends'],
+  zenRailOrder: ['taste-map', 'library', 'discover', 'friends', 'playlists-hub'],
   hiddenSidebarTabs: [],
   followedArtists: [],
   waveKineticStyle: 'nebula',

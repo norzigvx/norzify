@@ -907,6 +907,8 @@ function registerIpcHandlers(): void {
       height: 236,
       frame: false,
       transparent: true,
+      thickFrame: false,
+      roundedCorners: false,
       alwaysOnTop: true,
       resizable: false,
       skipTaskbar: true,

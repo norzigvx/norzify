@@ -272,6 +272,7 @@ export interface AppSettings {
   cosmicDust: boolean;
   gameMode: boolean;
   sidebarOrder: string[];
+  zenRailOrder?: string[];
   hiddenSidebarTabs: string[];
   followedArtists: Array<{ name: string; avatarUrl: string | null; followedAt: number }>;
   waveKineticStyle: 'orbital' | 'pulse' | 'nebula' | 'minimal';

@@ -1374,10 +1374,7 @@ export const HomeView: React.FC = () => {
       {(settings.followedArtists?.length || 0) > 0 && (
         <section className="space-y-3.5">
           <div className="flex items-center justify-between">
-            <h2
-              style={{ fontFamily: "'Druk Wide Bold', 'Montserrat', sans-serif" }}
-              className="text-base sm:text-lg text-white tracking-tight"
-            >
+            <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
               Подписки на исполнителей
             </h2>
             <span className="text-[11px] font-mono text-zinc-500">
@@ -1420,10 +1417,9 @@ export const HomeView: React.FC = () => {
       {(homeRecs.albums.length > 0 || isHomeRecsLoading) && (
         <section>
           <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2.5">
-              <Disc3 className="w-4 h-4 text-zinc-400" />
-              <h2 className="text-lg font-extrabold font-display tracking-tight text-white">Альбомы для вас</h2>
-            </div>
+            <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
+              Альбомы для вас
+            </h2>
             <button
               onClick={() => loadHomeRecs(true)}
               className="text-[11px] text-zinc-400 hover:text-white flex items-center gap-1.5 transition-colors"
@@ -1451,10 +1447,9 @@ export const HomeView: React.FC = () => {
       {homeRecs.tracks.length > 0 && (
         <section>
           <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2.5">
-              <Sparkles className="w-4 h-4 text-zinc-400" />
-              <h2 className="text-lg font-extrabold font-display tracking-tight text-white">Рекомендации треков</h2>
-            </div>
+            <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
+              Рекомендации треков
+            </h2>
             <span className="text-[10px] font-medium uppercase tracking-widest text-zinc-500">
               На основе прослушиваний
             </span>

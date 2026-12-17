@@ -587,27 +587,25 @@ export const SearchView: React.FC = () => {
         className="pointer-events-none absolute inset-0 z-0 transition-[background] duration-700"
       />
 
-      {/* Top elastic spacer: smoothly centers search bar when empty, collapses to 0 when searching */}
-      <motion.div
-        animate={{ flexGrow: hasQuery ? 0 : 1 }}
-        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full pointer-events-none"
+      {/* Top elastic spacer: pure CSS flex transition (zero Framer layout lag!) */}
+      <div
+        style={{ flexGrow: hasQuery ? 0 : 1 }}
+        className="w-full pointer-events-none transition-[flex-grow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
       />
 
-      {/* Unified Animated Search Container: reliably glides between center and top */}
-      <motion.div
-        animate={{ maxWidth: hasQuery ? '100%' : '42rem' }}
-        transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
-        className={`relative z-20 shrink-0 w-full mx-auto ${hasQuery ? 'mb-3' : ''}`}
+      {/* Unified Animated Search Container: silky CSS width transition */}
+      <div
+        style={{ maxWidth: hasQuery ? '100%' : '42rem' }}
+        className={`relative z-20 shrink-0 w-full mx-auto transition-[max-width,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${hasQuery ? 'mb-3' : ''}`}
       >
         <AnimatePresence initial={false}>
           {!hasQuery && (
             <motion.h1
               key="search-hero-title"
-              initial={{ opacity: 0, y: 10 }}
+              initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -12, height: 0, marginBottom: 0 }}
-              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
               className="text-center text-3xl sm:text-4xl font-display font-bold tracking-tight text-white mb-5 overflow-hidden"
             >
               Что послушаем?
@@ -615,9 +613,9 @@ export const SearchView: React.FC = () => {
           )}
         </AnimatePresence>
 
-        {/* Single Persistent Search Bar Row (NEVER unmounts -> zero focus loss, silky glide!) */}
-        <motion.div layout transition={springLayout} className="flex items-center gap-2.5">
-          <motion.div layout transition={springLayout} className="relative flex-1 group">
+        {/* Single Persistent Search Bar Row (no heavy FLIP layout thrash on cancel!) */}
+        <div className="flex items-center gap-2.5">
+          <div className="relative flex-1 group">
             {/* Soft outer bloom directly behind the search pill */}
             <motion.div
               animate={{ opacity: hasQuery ? (hasTrackBloom ? 0.35 : 0.12) : hasTrackBloom ? 0.9 : 0.65 }}
@@ -699,18 +697,24 @@ export const SearchView: React.FC = () => {
                 }`}
               />
               {isSearching ? (
-                <Loader2 className="w-4 h-4 text-white animate-spin absolute right-3.5 top-1/2 -translate-y-1/2 z-10" />
+                <div className="pointer-events-none absolute inset-y-0 right-3.5 flex items-center z-10">
+                  <Loader2 className="w-4 h-4 text-white animate-spin" />
+                </div>
               ) : hasQuery ? (
-                <button
-                  onClick={() => setSearch('')}
-                  className="p-1 rounded-full text-zinc-400 hover:text-white absolute right-2.5 top-1/2 -translate-y-1/2 z-10"
-                  title="Очистить поиск"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="absolute inset-y-0 right-2.5 flex items-center z-10">
+                  <button
+                    type="button"
+                    data-no-3d="true"
+                    onClick={() => setSearch('')}
+                    className="w-7 h-7 rounded-full text-zinc-400 hover:text-white hover:bg-white/[0.10] flex items-center justify-center transition-colors cursor-pointer"
+                    title="Очистить поиск"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               ) : null}
             </TiltCard3D>
-          </motion.div>
+          </div>
 
           {/* Icon-only Service Filters + Sort (smoothly slide in ONLY after user types!) */}
           <AnimatePresence initial={false}>
@@ -797,7 +801,7 @@ export const SearchView: React.FC = () => {
               </motion.div>
             )}
           </AnimatePresence>
-        </motion.div>
+        </div>
 
         {!isOnline && (
           <div className="mt-3 px-4 py-2.5 rounded-2xl bg-white/[0.06] border border-white/[0.14] flex items-center justify-center gap-2.5 text-xs text-zinc-300">
@@ -858,13 +862,12 @@ export const SearchView: React.FC = () => {
             </motion.div>
           )}
         </AnimatePresence>
-      </motion.div>
+      </div>
 
-      {/* Bottom elastic spacer: balances vertical centering when empty */}
-      <motion.div
-        animate={{ flexGrow: hasQuery ? 0 : 1 }}
-        transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full pointer-events-none"
+      {/* Bottom elastic spacer: pure CSS flex transition */}
+      <div
+        style={{ flexGrow: hasQuery ? 0 : 1 }}
+        className="w-full pointer-events-none transition-[flex-grow] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
       />
 
       {/* Progressive Scrollable Search Results (mounted cleanly only when hasQuery is true) */}
