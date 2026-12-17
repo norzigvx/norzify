@@ -1541,6 +1541,13 @@ button:disabled,
   will-change: transform, opacity;
 }
 
+[data-profile-panel-glass='true'] .mono-surface {
+  backdrop-filter: blur(22px) saturate(145%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(145%) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11), 0 18px 46px rgba(0, 0, 0, 0.36);
+}
+
 html[data-mini-widget='true'],
 html[data-mini-widget='true'] body,
 html[data-mini-widget='true'] #root {

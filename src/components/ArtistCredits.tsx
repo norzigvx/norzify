@@ -31,7 +31,7 @@ export const ArtistCredits: React.FC<ArtistCreditsProps> = ({
 
     const initial: Record<string, string | null> = {};
     const missing: string[] = [];
-    for (const name of artists.slice(0, 3)) {
+    for (const name of artists.slice(0, 6)) {
       const key = name.toLowerCase();
       if (avatarMemCache.has(key)) {
         initial[name] = avatarMemCache.get(key) ?? null;
@@ -72,53 +72,43 @@ export const ArtistCredits: React.FC<ArtistCreditsProps> = ({
   if (artists.length === 0) return null;
 
   return (
-    <div className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
-      {showAvatars && (
-        <div className="flex items-center -space-x-1.5 shrink-0">
-          {artists.slice(0, 3).map((name) => {
-            const url = avatars[name];
-            return (
-              <button
-                key={name}
-                type="button"
-                onClick={(e) => {
-                  if (stopPropagation) e.stopPropagation();
-                  onSelectArtist(name);
-                }}
-                title={`Открыть профиль: ${name}`}
-                className={`${avatarSizeClass} rounded-full overflow-hidden bg-zinc-900 border border-white/25 shrink-0 flex items-center justify-center text-[8px] font-bold text-zinc-200 uppercase hover:scale-110 hover:z-10 transition-transform relative`}
-              >
-                {url ? (
-                  <img src={url} alt={name} className="w-full h-full object-cover" />
-                ) : (
-                  name.charAt(0)
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      <div className="truncate min-w-0 flex items-center flex-wrap gap-x-0.5">
-        {artists.map((name, idx) => (
-          <React.Fragment key={name}>
+    <div className="flex items-center flex-nowrap overflow-hidden whitespace-nowrap min-w-0 max-w-full gap-x-1">
+      {artists.map((name, idx) => {
+        const url = avatars[name];
+        const isLast = idx === artists.length - 1;
+        return (
+          <React.Fragment key={`${name}_${idx}`}>
             <button
               type="button"
+              data-no-3d="true"
               onClick={(e) => {
                 if (stopPropagation) e.stopPropagation();
                 onSelectArtist(name);
               }}
               title={`Открыть профиль: ${name}`}
-              className={`hover:underline transition-colors truncate max-w-full text-left ${textClassName}`}
+              className={`group/ac inline-flex items-center gap-1 min-w-0 ${
+                isLast ? 'shrink truncate' : 'shrink-0'
+              } hover:underline transition-colors text-left cursor-pointer ${textClassName}`}
             >
-              {name}
+              {showAvatars && (
+                <span
+                  className={`${avatarSizeClass} rounded-full overflow-hidden bg-zinc-900 border border-white/25 shrink-0 inline-flex items-center justify-center text-[8px] font-bold text-zinc-200 uppercase`}
+                >
+                  {url ? (
+                    <img src={url} alt={name} className="w-full h-full object-cover" />
+                  ) : (
+                    name.charAt(0)
+                  )}
+                </span>
+              )}
+              <span className="truncate">{name}</span>
             </button>
-            {idx < artists.length - 1 && (
-              <span className="text-zinc-500 select-none mr-1">,</span>
+            {!isLast && (
+              <span className="text-zinc-500 select-none shrink-0 -ml-0.5 mr-0.5">,</span>
             )}
           </React.Fragment>
-        ))}
-      </div>
+        );
+      })}
     </div>
   );
 };

@@ -1186,6 +1186,44 @@ export const SettingsView: React.FC = () => {
                       checked={settings.cosmicDust ?? true}
                       onChange={() => updateSettings({ cosmicDust: !(settings.cosmicDust ?? true) })}
                     />
+
+                    {/* Search Results Panel Opacity & Bloom */}
+                    <div className="pt-3 mt-2 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-zinc-200 font-medium">Плотность панели поиска</span>
+                          <span className="font-mono text-zinc-400">
+                            {Math.round((settings.searchPanelOpacity ?? 0.62) * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={20}
+                          max={95}
+                          step={5}
+                          value={Math.round((settings.searchPanelOpacity ?? 0.62) * 100)}
+                          onChange={(e) => updateSettings({ searchPanelOpacity: Number(e.target.value) / 100 })}
+                          className="w-full accent-white cursor-pointer"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-zinc-200 font-medium">Блум результатов поиска</span>
+                          <span className="font-mono text-zinc-400">
+                            {Math.round((settings.searchPanelBloom ?? 0.45) * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          value={Math.round((settings.searchPanelBloom ?? 0.45) * 100)}
+                          onChange={(e) => updateSettings({ searchPanelBloom: Number(e.target.value) / 100 })}
+                          className="w-full accent-white cursor-pointer"
+                        />
+                      </div>
+                    </div>
                     <ToggleRow
                       title="Винил-вращение обложки"
                       subtitle="Плавное вращение круглой обложки в плеере во время воспроизведения"
@@ -2561,17 +2599,20 @@ export const SettingsView: React.FC = () => {
                         >
                           {profPanelTheme.mode === 'default'
                             ? 'Стандарт'
-                            : profPanelTheme.mode === 'solid'
-                              ? 'Статичный'
-                              : 'Градиент'}
+                            : profPanelTheme.mode === 'glass'
+                              ? 'Стекло'
+                              : profPanelTheme.mode === 'solid'
+                                ? 'Статичный'
+                                : 'Градиент'}
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {(
                           [
                             { id: 'default', label: 'Стандарт' },
-                            { id: 'solid', label: 'Статичный цвет' },
+                            { id: 'glass', label: 'Стекло' },
+                            { id: 'solid', label: 'Цвет' },
                             { id: 'gradient', label: 'Градиент' }
                           ] as const
                         ).map((opt) => {
@@ -2580,8 +2621,14 @@ export const SettingsView: React.FC = () => {
                             <button
                               key={opt.id}
                               type="button"
-                              onClick={() => setProfPanelTheme((p) => ({ ...p, mode: opt.id }))}
-                              className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all ${
+                              onClick={() =>
+                                setProfPanelTheme((p) => ({
+                                  ...p,
+                                  mode: opt.id,
+                                  dim: opt.id === 'glass' ? (p.dim === 78 || p.dim === undefined ? 28 : p.dim) : (p.dim ?? 78)
+                                }))
+                              }
+                              className={`py-2 px-3 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
                                 active
                                   ? 'bg-white text-black border-white shadow'
                                   : 'bg-white/[0.04] text-zinc-300 hover:text-white border-white/[0.08]'
@@ -2591,6 +2638,25 @@ export const SettingsView: React.FC = () => {
                             </button>
                           );
                         })}
+                      </div>
+
+                      {/* Panel Dim / Opacity Slider (Cloud synced, visible to everyone!) */}
+                      <div className="pt-2 space-y-1.5">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-zinc-300 font-medium">Затемнение / плотность панелей (видно всем)</span>
+                          <span className="font-mono text-white font-semibold">
+                            {profPanelTheme.dim ?? (profPanelTheme.mode === 'glass' ? 28 : 78)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={95}
+                          step={5}
+                          value={profPanelTheme.dim ?? (profPanelTheme.mode === 'glass' ? 28 : 78)}
+                          onChange={(e) => setProfPanelTheme((p) => ({ ...p, dim: Number(e.target.value) }))}
+                          className="w-full accent-white cursor-pointer"
+                        />
                       </div>
 
                       {profPanelTheme.mode !== 'default' && (
@@ -2695,12 +2761,13 @@ export const SettingsView: React.FC = () => {
                           </label>
                         )}
                       </div>
-                      <div className="grid grid-cols-3 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {(
                           [
                             { id: 'profile', label: 'Цвет профиля' },
                             { id: 'track', label: 'Цвет трека' },
-                            { id: 'custom', label: 'Свой цвет' }
+                            { id: 'custom', label: 'Свой цвет' },
+                            { id: 'transparent', label: 'Прозрачный' }
                           ] as const
                         ).map((opt) => {
                           const active = (settings.profileStatsBloomMode || 'profile') === opt.id;

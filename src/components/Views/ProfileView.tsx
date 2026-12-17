@@ -38,6 +38,7 @@ import {
   AvatarFrameOverlay,
   ProfileCardFrameOverlay,
   decodeProfileFrames,
+  getProfilePanelSurfaceBg,
   isProfilePanelLight
 } from '../ProfileFrames';
 
@@ -318,12 +319,15 @@ export const ProfileView: React.FC = () => {
   // Always use the user's chosen profile accentColor (and isolate Profile strictly to OLED!)
   const accentColor = (user.accentColor || '#FFFFFF').trim();
   const statsBloomMode = settings.profileStatsBloomMode || 'profile';
+  const isTransparentStatsBloom = statsBloomMode === 'transparent';
   const statsBloom =
-    statsBloomMode === 'track'
-      ? coverBloomColor || accentColor
-      : statsBloomMode === 'custom'
-        ? settings.profileStatsBloomColor || accentColor
-        : accentColor;
+    statsBloomMode === 'transparent'
+      ? 'rgba(255,255,255,0)'
+      : statsBloomMode === 'track'
+        ? coverBloomColor || accentColor
+        : statsBloomMode === 'custom'
+          ? settings.profileStatsBloomColor || accentColor
+          : accentColor;
   const isLightAccent =
     accentColor.toLowerCase() === '#ffffff' || accentColor.toLowerCase() === '#e4e4e7';
   const hoursListened = (stats.totalSeconds / 3600).toFixed(1);
@@ -339,12 +343,7 @@ export const ProfileView: React.FC = () => {
     WebkitTextStroke: panelIsLight ? '1.8px rgba(9, 9, 11, 0.92)' : '1.8px rgba(255, 255, 255, 0.94)',
     paintOrder: 'stroke fill'
   };
-  const customSurfaceBg =
-    panelTheme.mode === 'solid'
-      ? panelTheme.c1
-      : panelTheme.mode === 'gradient'
-        ? `linear-gradient(135deg, ${panelTheme.c1} 0%, ${panelTheme.c2} 100%)`
-        : 'rgba(16, 16, 20, 0.78)';
+  const customSurfaceBg = getProfilePanelSurfaceBg(panelTheme);
   const showProfileBloom = panelTheme.bloom !== false;
 
   const copyId = () => {
@@ -363,6 +362,7 @@ export const ProfileView: React.FC = () => {
       data-theme="oled"
       data-profile-bloom={showProfileBloom ? 'on' : 'off'}
       data-profile-panel-light={panelIsLight ? 'true' : 'false'}
+      data-profile-panel-glass={panelTheme.mode === 'glass' || isTransparentStatsBloom ? 'true' : 'false'}
       className="relative h-full overflow-y-auto text-white sidebar-safe-inset"
       style={
         {

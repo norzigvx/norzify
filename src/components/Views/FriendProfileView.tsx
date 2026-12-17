@@ -38,6 +38,7 @@ import {
   AvatarFrameOverlay,
   ProfileCardFrameOverlay,
   decodeProfileFrames,
+  getProfilePanelSurfaceBg,
   isProfilePanelLight
 } from '../ProfileFrames';
 import { getNickGradientStyle } from '../NickGradients';
@@ -345,12 +346,7 @@ export const FriendProfileView: React.FC = () => {
     WebkitTextStroke: panelIsLight ? '2.4px rgba(9, 9, 11, 0.94)' : '2.4px rgba(255, 255, 255, 0.96)',
     paintOrder: 'stroke fill'
   };
-  const customSurfaceBg =
-    panelTheme.mode === 'solid'
-      ? panelTheme.c1
-      : panelTheme.mode === 'gradient'
-        ? `linear-gradient(135deg, ${panelTheme.c1} 0%, ${panelTheme.c2} 100%)`
-        : 'rgba(16, 16, 20, 0.78)';
+  const customSurfaceBg = getProfilePanelSurfaceBg(panelTheme);
   const showProfileBloom = panelTheme.bloom !== false;
 
   const uniqueCoverItems = (
@@ -390,6 +386,7 @@ export const FriendProfileView: React.FC = () => {
       data-theme="oled"
       data-profile-bloom={showProfileBloom ? 'on' : 'off'}
       data-profile-panel-light={panelIsLight ? 'true' : 'false'}
+      data-profile-panel-glass={panelTheme.mode === 'glass' ? 'true' : 'false'}
       className="relative h-full overflow-y-auto text-white sidebar-safe-inset"
       style={
         {
@@ -940,16 +937,15 @@ export const FriendProfileView: React.FC = () => {
           onOpenArtist={(a) => openArtistProfile(a)}
         />
 
-        {/* ==================== FRIENDS + ROOMS + COMPATIBILITY + FAVORITE TRACK ==================== */}
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-4 items-stretch">
-          {/* Left Column: Friends + Room Time */}
-          <div className="md:col-span-1 xl:col-span-3 flex flex-col gap-4">
+        {/* ==================== COMPATIBILITY + FAVORITE TRACK + RIGHT-SIDE FRIENDS (NO SCROLLBAR!) ==================== */}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-12 gap-4 items-start">
+          {/* Right Side Column: Friends (ALL fit without scrollbar!) + Room Time */}
+          <div className="md:col-span-2 xl:col-span-4 xl:order-last flex flex-col gap-4">
             {/* Friends Panel */}
             <motion.div
               initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1 }}
-              className="flex-1"
             >
               <TiltCard3D
                 maxTilt={7}
@@ -959,7 +955,7 @@ export const FriendProfileView: React.FC = () => {
                   borderColor: `${accentColor}28`,
                   boxShadow: `0 16px 40px rgba(0,0,0,0.34)`
                 }}
-                className="h-full rounded-3xl mono-surface border p-5 sm:p-6 flex flex-col gap-3.5 overflow-hidden"
+                className="rounded-3xl mono-surface border p-5 sm:p-6 flex flex-col gap-3.5 overflow-hidden"
               >
                 <div className="relative z-10 flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
@@ -974,12 +970,16 @@ export const FriendProfileView: React.FC = () => {
                 </div>
 
                 {userFriends.length === 0 ? (
-                  <div className="relative z-10 flex-1 flex flex-col items-center justify-center py-5 text-center gap-2 text-zinc-400">
+                  <div className="relative z-10 flex flex-col items-center justify-center py-5 text-center gap-2 text-zinc-400">
                     <Users className="w-5 h-5 opacity-60" />
                     <span className="text-xs">Список друзей пуст</span>
                   </div>
                 ) : (
-                  <div className="relative z-10 space-y-2.5 max-h-[240px] overflow-y-auto px-1 py-1">
+                  <div
+                    className={`relative z-10 grid gap-2.5 ${
+                      userFriends.length > 4 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
+                    }`}
+                  >
                     {userFriends.map((mf) => {
                       const mfOnline = isOnline(mf.last_seen);
                       const mfDec = decodeProfileFrames(mf.badge);
@@ -988,11 +988,11 @@ export const FriendProfileView: React.FC = () => {
                           key={mf.id}
                           type="button"
                           onClick={() => openFriendProfile(mf.id)}
-                          className="relative w-full flex items-center gap-3 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.06] hover:border-white/[0.16] transition-all text-left cursor-pointer overflow-visible"
+                          className="relative w-full flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.09] border border-white/[0.06] hover:border-white/[0.16] transition-all text-left cursor-pointer overflow-visible min-w-0"
                         >
                           <ProfileCardFrameOverlay frameId={mfDec.cardFrame} compact />
-                          <div className="relative w-10 h-10 shrink-0">
-                            <div className="w-10 h-10 rounded-full overflow-hidden bg-zinc-900 border border-white/15 flex items-center justify-center">
+                          <div className="relative w-9 h-9 shrink-0">
+                            <div className="w-9 h-9 rounded-full overflow-hidden bg-zinc-900 border border-white/15 flex items-center justify-center">
                               {mf.avatar_url ? (
                                 <img src={mf.avatar_url} alt={mf.display_name} className="w-full h-full object-cover" />
                               ) : (
@@ -1013,7 +1013,7 @@ export const FriendProfileView: React.FC = () => {
                             >
                               {mf.display_name}
                             </div>
-                            <div className="text-[11px] text-zinc-400 truncate">@{mf.username}</div>
+                            <div className="text-[10.5px] text-zinc-400 truncate">@{mf.username}</div>
                           </div>
                         </button>
                       );
@@ -1079,7 +1079,7 @@ export const FriendProfileView: React.FC = () => {
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.12 }}
-            className="md:col-span-1 xl:col-span-4"
+            className="md:col-span-1 xl:col-span-3"
           >
             <TiltCard3D
               maxTilt={7}

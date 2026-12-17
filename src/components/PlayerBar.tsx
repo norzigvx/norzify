@@ -39,6 +39,7 @@ import { audioEngine, usePlayerStore } from '../store/usePlayerStore';
 import { formatDuration, isTrackExplicit, extractReleaseYear, openTrackSourceUrl } from '../utils/format';
 import { SourceBadge } from './SourceBadge';
 import { ArtistCredits } from './ArtistCredits';
+import { splitArtists } from '../utils/artists';
 import { CloudProfile, getCloudFriendships } from '../services/cloudService';
 
 interface ParsedOutputDevice {
@@ -722,8 +723,14 @@ export const PlayerBar: React.FC = () => {
 
       {/* Left: Animated Cover + Marquee Title + Clickable Artist + [+] Playlist + Like + Dislike */}
       <div
-        className={`flex items-center overflow-visible ${
-          isCapsuleFill ? 'gap-2 min-w-0 max-w-full justify-self-start' : 'gap-3 w-[30%] min-w-[250px]'
+        className={`flex items-center overflow-visible transition-[width,max-width] duration-300 ${
+          isCapsuleFill
+            ? 'gap-2 min-w-0 max-w-full justify-self-start'
+            : currentTrack &&
+                (splitArtists(currentTrack.artist, currentTrack.title).length >= 3 ||
+                  (currentTrack.artist || '').length > 26)
+              ? 'gap-3 w-[36%] min-w-[290px]'
+              : 'gap-3 w-[30%] min-w-[250px]'
         }`}
       >
         <AnimatePresence mode="wait" custom={trackDirection}>
@@ -734,7 +741,15 @@ export const PlayerBar: React.FC = () => {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: trackDirection * -18 }}
             transition={{ duration: 0.22, ease: 'easeOut' }}
-            className={`flex items-center gap-3 min-w-0 ${isCapsuleFill ? 'max-w-[240px]' : 'flex-1'}`}
+            className={`flex items-center gap-3 min-w-0 transition-[max-width] duration-300 ${
+              isCapsuleFill
+                ? currentTrack &&
+                  (splitArtists(currentTrack.artist, currentTrack.title).length >= 3 ||
+                    (currentTrack.artist || '').length > 26)
+                  ? 'max-w-[340px]'
+                  : 'max-w-[240px]'
+                : 'flex-1'
+            }`}
           >
             {showCover && (
               <motion.button
@@ -743,7 +758,7 @@ export const PlayerBar: React.FC = () => {
                 animate={isVinyl && isPlaying ? { rotate: 360 } : { rotate: 0 }}
                 transition={isVinyl && isPlaying ? { repeat: Infinity, duration: 9, ease: 'linear' } : { duration: 0.3 }}
                 onClick={() => currentTrack && setImmersiveOpen(true)}
-                className={`relative overflow-hidden bg-zinc-950 border border-white/[0.12] shrink-0 group ${
+                className={`relative self-center overflow-hidden bg-zinc-950 border border-white/[0.12] shrink-0 group ${
                   isCompact ? 'w-11 h-11' : 'w-14 h-14'
                 } ${isVinyl ? 'rounded-full' : 'rounded-xl'}`}
                 title="Полноэкранный режим"
@@ -824,13 +839,13 @@ export const PlayerBar: React.FC = () => {
                       </div>
                     )}
                   </div>
-                  <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+                  <div className="flex items-center flex-nowrap overflow-hidden whitespace-nowrap gap-1.5 mt-0.5 min-w-0 h-[18px]">
                     <ArtistCredits
                       artist={currentTrack.artist}
                       title={currentTrack.title}
                       showAvatars={showArtistAvatar}
                       avatarSizeClass="w-4 h-4"
-                      textClassName="text-xs font-normal text-zinc-300/90 hover:text-white"
+                      textClassName="text-xs font-normal text-zinc-300/90 hover:text-white leading-none"
                       onSelectArtist={(name) => openArtistProfile(name)}
                     />
                     {extractReleaseYear(currentTrack.releaseDate) && !isCapsuleFill && (

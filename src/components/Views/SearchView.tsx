@@ -154,6 +154,7 @@ export const SearchView: React.FC = () => {
     stats,
     recentTracks,
     user,
+    settings,
     currentTrack,
     coverBloomColor,
     isSearching,
@@ -880,7 +881,26 @@ export const SearchView: React.FC = () => {
           className="relative z-10 flex-1 overflow-y-auto pr-1 space-y-4 pb-6"
           >
             {/* ==================== 1. ТРЕКИ (потоковая загрузка сверху вниз) ==================== */}
-            <section className="rounded-2xl mono-surface p-3">
+            <section
+              style={{
+                background: `rgba(10, 10, 16, ${(settings.searchPanelOpacity ?? 0.62).toFixed(2)})`,
+                boxShadow:
+                  (settings.searchPanelBloom ?? 0.45) > 0.01
+                    ? `0 18px 48px rgba(0,0,0,0.42), 0 0 ${Math.round(18 + (settings.searchPanelBloom ?? 0.45) * 44)}px ${bloomRgba(activeBloomBase, (settings.searchPanelBloom ?? 0.45) * 0.28)}`
+                    : undefined
+              }}
+              className="relative rounded-2xl mono-surface backdrop-blur-2xl p-3 overflow-hidden"
+            >
+              {(settings.searchPanelBloom ?? 0.45) > 0.01 && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    background: `radial-gradient(ellipse 70% 55% at 50% 0%, ${bloomRgba(activeBloomBase, (settings.searchPanelBloom ?? 0.45) * 0.24)} 0%, transparent 72%)`
+                  }}
+                  className="pointer-events-none absolute inset-0 z-0"
+                />
+              )}
+              <div className="relative z-10">
               {progressiveTracks.length > 0 && (
                 <div className="flex items-center justify-between mb-1 px-2 pt-0.5">
                   <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-widest text-zinc-300">
@@ -898,11 +918,21 @@ export const SearchView: React.FC = () => {
                 disableInternalScroll
                 emptyText={isSearching ? 'Загружаем треки...' : 'Ничего не найдено'}
               />
+              </div>
             </section>
 
         {/* ==================== 2. ИСПОЛНИТЕЛИ (большой аватар + имя и треки снизу) ==================== */}
         {searchQuery.trim().length > 0 && searchArtists.length > 0 && (
-          <section className="rounded-2xl mono-surface p-4">
+          <section
+            style={{
+              background: `rgba(10, 10, 16, ${(settings.searchPanelOpacity ?? 0.62).toFixed(2)})`,
+              boxShadow:
+                (settings.searchPanelBloom ?? 0.45) > 0.01
+                  ? `0 18px 48px rgba(0,0,0,0.42), 0 0 ${Math.round(14 + (settings.searchPanelBloom ?? 0.45) * 34)}px ${bloomRgba(activeBloomBase, (settings.searchPanelBloom ?? 0.45) * 0.22)}`
+                  : undefined
+            }}
+            className="rounded-2xl mono-surface backdrop-blur-2xl p-4"
+          >
             <div className="flex items-center justify-between mb-3 px-1">
               <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-widest text-zinc-300">
                 <Users className="w-3.5 h-3.5 text-white" />

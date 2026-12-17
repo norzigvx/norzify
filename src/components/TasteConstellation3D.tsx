@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Play, Pause, Check, Lock, X, Music2, ArrowUpRight, ArrowLeft, GitCompare } from 'lucide-react';
+import { Play, Pause, Check, Lock, X, Music2, ArrowUpRight, ArrowLeft, GitCompare, Search } from 'lucide-react';
 import { ArtistProfile, Track } from '../types';
 import {
   ArtistExplorationState,
@@ -229,6 +229,11 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
   const [exploration, setExploration] = useState<ArtistExplorationState>(() => loadLocalExploration(uidKey));
   const [knownListenedKeys, setKnownListenedKeys] = useState<Set<string>>(() => new Set());
   const [knownTracksByArtist, setKnownTracksByArtist] = useState<Record<string, Track[]>>({});
+  const coverBloomColor = usePlayerStore((s) => s.coverBloomColor);
+  const [mapQuery, setMapQuery] = useState('');
+  const [mapSearchOpen, setMapSearchOpen] = useState(false);
+  const [searchParallax, setSearchParallax] = useState({ x: 0, y: 0 });
+  const trackBloom = coverBloomColor || accentColor;
 
   const imgCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const accentRef = useRef(accentColor);
@@ -1366,6 +1371,11 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             y: e.clientY - rect.top,
             inside: true
           };
+          if (rect.width > 0 && rect.height > 0) {
+            const nx = (e.clientX - rect.left) / rect.width - 0.5;
+            const ny = (e.clientY - rect.top) / rect.height - 0.5;
+            setSearchParallax({ x: -nx * 14, y: -ny * 10 });
+          }
           if (dragRef.current.active) {
             const dx = e.clientX - dragRef.current.lastX;
             const dy = e.clientY - dragRef.current.lastY;
@@ -1415,6 +1425,169 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
         } ${cursorOnStar ? 'cursor-pointer' : dragRef.current.active ? 'cursor-grabbing' : 'cursor-grab'}`}
       >
         <canvas ref={canvasRef} className="w-full h-full block" />
+
+        {/* 3D Floating Parallax Artist Search inside Taste Map */}
+        {nodes.length > 1 && (() => {
+          const artistNodes = nodes.slice(1);
+          const q = mapQuery.trim().toLowerCase();
+          const mapMatches = q
+            ? artistNodes
+                .filter((n) => n.artist.toLowerCase().includes(q))
+                .sort((a, b) => {
+                  const aStarts = a.artist.toLowerCase().startsWith(q) ? 0 : 1;
+                  const bStarts = b.artist.toLowerCase().startsWith(q) ? 0 : 1;
+                  if (aStarts !== bStarts) return aStarts - bStarts;
+                  return b.plays - a.plays;
+                })
+                .slice(0, 7)
+            : artistNodes.slice(0, 6);
+          const firstStartsMatch = q
+            ? mapMatches.find((n) => n.artist.toLowerCase().startsWith(q))
+            : null;
+          const mapGhostSuffix =
+            firstStartsMatch && mapQuery.length > 0 && firstStartsMatch.artist.length > mapQuery.length
+              ? firstStartsMatch.artist.slice(mapQuery.length)
+              : '';
+
+          const teleportToNode = (nodeIdx: number) => {
+            hoverHoldRef.current = { idx: -1, startedAt: 0 };
+            setSelectedIdx(nodeIdx);
+            setMapSearchOpen(false);
+            setMapQuery('');
+          };
+
+          return (
+            <div
+              data-artist-panel="true"
+              style={{
+                transform: `translate3d(calc(-50% + ${searchParallax.x.toFixed(1)}px), ${searchParallax.y.toFixed(1)}px, 0)`,
+                transition: 'transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)'
+              }}
+              className="absolute top-3 left-1/2 z-30 w-[min(360px,calc(100%-32px))] cursor-default"
+            >
+              <TiltCard3D
+                maxTilt={8}
+                lift={2}
+                glowColor={hexOrRgbToRgba(trackBloom, 0.22)}
+                borderGlowColor={hexOrRgbToRgba(trackBloom, 0.72)}
+                style={{
+                  borderColor: hexOrRgbToRgba(trackBloom, 0.34),
+                  boxShadow: `0 16px 40px rgba(0,0,0,0.55), 0 0 28px ${hexOrRgbToRgba(trackBloom, 0.22)}`
+                }}
+                className="relative rounded-full overflow-hidden bg-[#0a0a10]/82 backdrop-blur-2xl border"
+              >
+                {/* Inner track-color bloom */}
+                <div
+                  style={{
+                    background: `radial-gradient(ellipse 80% 130% at 50% 0%, ${hexOrRgbToRgba(trackBloom, 0.32)} 0%, transparent 72%)`
+                  }}
+                  className="pointer-events-none absolute inset-0"
+                />
+                <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none" />
+
+                {/* 30% opacity inline ghost autocomplete */}
+                {mapGhostSuffix && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-[5] pl-10 pr-9 flex items-center text-xs whitespace-pre overflow-hidden"
+                  >
+                    <span className="invisible">{mapQuery}</span>
+                    <span className="text-white/30 truncate">{mapGhostSuffix}</span>
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  value={mapQuery}
+                  onFocus={() => setMapSearchOpen(true)}
+                  onBlur={() => setTimeout(() => setMapSearchOpen(false), 160)}
+                  onChange={(e) => {
+                    setMapQuery(e.target.value);
+                    setMapSearchOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (
+                      firstStartsMatch &&
+                      (e.key === 'Tab' ||
+                        (e.key === 'ArrowRight' &&
+                          e.currentTarget.selectionStart === mapQuery.length &&
+                          e.currentTarget.selectionEnd === mapQuery.length))
+                    ) {
+                      e.preventDefault();
+                      setMapQuery(firstStartsMatch.artist);
+                      return;
+                    }
+                    if (e.key === 'Enter' && mapMatches.length > 0) {
+                      e.preventDefault();
+                      teleportToNode(mapMatches[0].index);
+                    } else if (e.key === 'Escape') {
+                      setMapSearchOpen(false);
+                      setMapQuery('');
+                    }
+                  }}
+                  placeholder="Найти артиста на карте..."
+                  className="relative z-10 w-full h-10 pl-10 pr-9 bg-transparent text-xs text-white placeholder-zinc-400 focus:outline-none"
+                />
+
+                {mapQuery && (
+                  <div className="absolute inset-y-0 right-2 flex items-center z-10">
+                    <button
+                      type="button"
+                      data-no-3d="true"
+                      onClick={() => setMapQuery('')}
+                      className="w-6 h-6 rounded-full text-zinc-400 hover:text-white hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+              </TiltCard3D>
+
+              {/* Dropdown: strictly artists from this Taste Map */}
+              <AnimatePresence>
+                {mapSearchOpen && mapMatches.length > 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 6, scale: 0.97 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: 4, scale: 0.97 }}
+                    transition={{ duration: 0.16 }}
+                    style={{
+                      borderColor: hexOrRgbToRgba(trackBloom, 0.28),
+                      boxShadow: `0 20px 50px rgba(0,0,0,0.72), 0 0 26px ${hexOrRgbToRgba(trackBloom, 0.16)}`
+                    }}
+                    className="mt-2 rounded-2xl bg-[#0a0a10]/92 backdrop-blur-2xl border p-1.5 space-y-0.5 overflow-hidden"
+                  >
+                    {mapMatches.map((node) => {
+                      const av = node.coverUrl;
+                      return (
+                        <button
+                          key={node.artistKey}
+                          type="button"
+                          data-no-3d="true"
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            teleportToNode(node.index);
+                          }}
+                          className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl hover:bg-white/[0.09] transition-colors text-left cursor-pointer"
+                        >
+                          <div className="w-7 h-7 rounded-full overflow-hidden bg-zinc-900 border border-white/15 shrink-0 flex items-center justify-center">
+                            {av ? (
+                              <img src={av} alt={node.artist} className="w-full h-full object-cover" />
+                            ) : (
+                              <Music2 className="w-3.5 h-3.5 text-zinc-500" />
+                            )}
+                          </div>
+                          <span className="text-xs font-semibold text-white truncate flex-1">{node.artist}</span>
+                          <span className="text-[10px] font-mono text-zinc-400 shrink-0">{node.plays} просл.</span>
+                        </button>
+                      );
+                    })}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          );
+        })()}
 
         {/* Right-Side Animated Artist Statistics & Track Exploration Drawer */}
         <AnimatePresence mode="wait">

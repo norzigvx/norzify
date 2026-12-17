@@ -15,7 +15,8 @@ import {
   ListMusic,
   User,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  ArrowRight
 } from 'lucide-react';
 import { audioEngine, usePlayerStore } from '../../store/usePlayerStore';
 import { Track } from '../../types';
@@ -115,8 +116,11 @@ export const DiscoverView: React.FC = () => {
     setSearch,
     runSearch,
     startWave,
-    setToast
+    setToast,
+    queue,
+    queueIndex
   } = usePlayerStore();
+  const nextUpTrack = queueIndex >= 0 && queueIndex + 1 < queue.length ? queue[queueIndex + 1] : null;
 
   const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
   const nowPlayingStyle = settings.nowPlayingStyle || 'nebula';
@@ -553,12 +557,30 @@ export const DiscoverView: React.FC = () => {
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-2.5">
-                  <div
-                    className={`text-2xl sm:text-3xl font-bold truncate leading-tight ${
-                      isLightTheme ? 'text-zinc-950' : 'text-white'
-                    }`}
-                  >
-                    {currentTrack ? currentTrack.title : 'Музыка на паузе'}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      className={`text-2xl sm:text-3xl font-bold truncate leading-tight ${
+                        isLightTheme ? 'text-zinc-950' : 'text-white'
+                      }`}
+                    >
+                      {currentTrack ? currentTrack.title : 'Музыка на паузе'}
+                    </div>
+                    {currentTrack && nextUpTrack && (
+                      <button
+                        type="button"
+                        data-no-3d="true"
+                        onClick={() => playTrack(nextUpTrack, queue)}
+                        title={`Включить следующий: ${nextUpTrack.title} — ${nextUpTrack.artist}`}
+                        className={`hidden md:inline-flex items-center gap-2 shrink-0 max-w-[230px] opacity-45 hover:opacity-95 blur-[0.8px] hover:blur-0 transition-all duration-250 cursor-pointer group/next ${
+                          isLightTheme ? 'text-zinc-700 hover:text-black' : 'text-zinc-300 hover:text-white'
+                        }`}
+                      >
+                        <ArrowRight className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover/next:translate-x-0.5" />
+                        <span className="text-sm sm:text-base font-semibold truncate">
+                          {nextUpTrack.title}
+                        </span>
+                      </button>
+                    )}
                   </div>
                   {currentTrack ? (
                     <ArtistCredits

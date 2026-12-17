@@ -465,25 +465,35 @@ function registerIpcHandlers(): void {
       return viralTiktokCache.tracks;
     }
 
-    // Russian popular TikTok hits from SoundCloud + personalized queries from user's taste
-    const queries: string[] = [
+    // Rotating pool of Russian TikTok & SoundCloud viral queries so "Обновить" always brings fresh tracks!
+    const allBaseQueries: string[] = [
       'русские хиты тикток 2025',
       'тикток тренды россия',
       'русский рэп тикток хиты',
       'популярные русские треки тикток',
-      'зафоршенные русские треки тикток'
+      'зафоршенные русские треки тикток',
+      'саундклауд тикток хиты',
+      'тикток музыка 2026 россия',
+      'форс тикток саундклауд',
+      'русский андеграунд тикток',
+      'тренды тикток рэп'
     ];
-    for (const a of topUserArtists.slice(0, 3)) {
+    const shuffledBase = [...allBaseQueries].sort(() => Math.random() - 0.5);
+    const queries: string[] = shuffledBase.slice(0, 5);
+
+    const shuffledArtists = [...topUserArtists].sort(() => Math.random() - 0.5);
+    for (const a of shuffledArtists.slice(0, 3)) {
       queries.push(`${a} тикток`);
-      queries.push(`${a} хит`);
+      queries.push(Math.random() > 0.5 ? `${a} soundcloud` : `${a} хит`);
     }
 
+    const prevShownIds = force && viralTiktokCache ? new Set(viralTiktokCache.tracks.map((t) => t.id)) : new Set<string>();
     const userArtistSet = new Set(topUserArtists.map((a) => a.toLowerCase()));
     const hasCyrillic = (s: string) => /[а-яё]/i.test(s || '');
 
     try {
       const results = await Promise.all(
-        queries.map((q) => soundcloud.search(q, 10).catch(() => [] as DbTrack[]))
+        queries.map((q) => soundcloud.search(q, 14).catch(() => [] as DbTrack[]))
       );
       const seen = new Set<string>();
       const artistCount = new Map<string, number>();
@@ -495,7 +505,6 @@ function registerIpcHandlers(): void {
           if (!t || !t.sourceUrl || !t.title) continue;
           if ((t.duration || 0) < 45 || (t.duration || 0) > 420) continue;
           if (soundcloud.isUrlKnownSnipped(t.sourceUrl)) continue;
-          // Exclude low-effort slowed/reverb/nightcore spam unless nothing else
           if (/\b(8d audio|bass boosted|earrape|1 hour|10 hours)\b/i.test(t.title)) continue;
 
           const normTitle = t.title.toLowerCase().replace(/[^a-zа-яё0-9]+/gi, '').slice(0, 26);
@@ -508,18 +517,21 @@ function registerIpcHandlers(): void {
           const trackArtists = splitCollab(t.artist).map((x) => x.toLowerCase());
           const matchesTaste = trackArtists.some((a) => userArtistSet.has(a));
           const ruBonus = hasCyrillic(t.title) || hasCyrillic(t.artist) ? 1_200_000 : 0;
-          // Strongly prefer Russian TikTok tracks or tracks aligned with user's taste
           if (!ruBonus && !matchesTaste && !isTasteQuery) continue;
 
           seen.add(key);
           artistCount.set(normArtist, (artistCount.get(normArtist) || 0) + 1);
 
           const plays = t.playbackCount || t.popularity || 0;
+          const repeatPenalty = prevShownIds.has(t.id) ? -4_500_000 : 0;
+          const jitter = Math.random() * 1_600_000;
           const score =
             (t.coverUrl ? 1_500_000 : 0) +
             ruBonus +
-            (matchesTaste ? 1_800_000 : isTasteQuery ? 900_000 : 0) +
-            Math.min(plays, 5_000_000);
+            (matchesTaste ? 1_400_000 : isTasteQuery ? 800_000 : 0) +
+            Math.min(plays, 4_000_000) +
+            repeatPenalty +
+            jitter;
           pool.push({ track: t, score });
         }
       }

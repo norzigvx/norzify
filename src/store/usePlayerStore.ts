@@ -405,6 +405,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   profileBgBlur: 6,
   profileStatsBloomMode: 'profile',
   profileStatsBloomColor: '#8B5CF6',
+  searchPanelOpacity: 0.62,
+  searchPanelBloom: 0.45,
   ambientScreensaver: true,
   ambientIdleMinutes: 2,
   autoCacheOnExit: true,
@@ -1150,11 +1152,45 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (playSeq === myPlaySeq) set({ coverPalette, coverBloomColor: coverPalette.cssPrimary });
       });
 
-      // 5-second loading watchdog: auto-skip to next track if track fails to load within 5 seconds
+      // Smart 3s retry + 2s final watchdog (5s total):
+      // If track stalls for 3s, automatically restart playback once; if still not playing after +2s (5s total), skip!
+      let retriedOnce = false;
+      let loadFinished = false;
+      const clearLoadTimers = () => {
+        loadFinished = true;
+        window.clearTimeout(retryWatchdog);
+        window.clearTimeout(loadWatchdog);
+      };
+
+      const startPlaybackAttempt = async (allowCrossfade: boolean) => {
+        const url = window.norzi ? await window.norzi.resolvePlaybackUrl(track) : track.sourceUrl || '';
+        if (playSeq !== myPlaySeq || loadFinished) return false;
+        await audioEngine.playUrl(url, track.replayGainDb || 0, allowCrossfade, track.duration || 0);
+        if (playSeq !== myPlaySeq || loadFinished) return false;
+        return true;
+      };
+
+      const retryWatchdog = window.setTimeout(() => {
+        if (playSeq === myPlaySeq && !loadFinished && get().isLoadingTrack && !retriedOnce) {
+          retriedOnce = true;
+          audioEngine.stopImmediately();
+          startPlaybackAttempt(false)
+            .then((ok) => {
+              if (!ok) return;
+              clearLoadTimers();
+              set({ isLoadingTrack: false, isPlaying: true, duration: track.duration || get().duration });
+            })
+            .catch(() => {
+              // Let the 5s final watchdog skip cleanly if retry also fails
+            });
+        }
+      }, 3000);
+
       const loadWatchdog = window.setTimeout(() => {
-        if (playSeq === myPlaySeq && get().isLoadingTrack) {
+        if (playSeq === myPlaySeq && !loadFinished && get().isLoadingTrack) {
+          clearLoadTimers();
           if (get().queue.length > 1) {
-            get().setToast('Трек грузится дольше 5 сек — переключаем на следующий');
+            get().setToast('Трек не загрузился за 5 сек — переключаем на следующий');
             get().nextTrack(true);
           } else {
             set({ isLoadingTrack: false, isPlaying: false });
@@ -1164,15 +1200,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }, 5000);
 
       try {
-        const url = window.norzi ? await window.norzi.resolvePlaybackUrl(track) : track.sourceUrl || '';
-        if (playSeq !== myPlaySeq) {
-          window.clearTimeout(loadWatchdog);
-          return; // User already switched to another track
-        }
-
-        await audioEngine.playUrl(url, track.replayGainDb || 0, shouldCrossfade, track.duration || 0);
-        window.clearTimeout(loadWatchdog);
-        if (playSeq !== myPlaySeq) return;
+        const ok = await startPlaybackAttempt(shouldCrossfade);
+        clearLoadTimers();
+        if (!ok) return;
 
         set({ isLoadingTrack: false, isPlaying: true, duration: track.duration || get().duration });
         // Reset smart play-counting session (play is recorded only after >= 15s real listening!)
@@ -1213,7 +1243,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
         get().refillWaveIfNeeded();
       } catch (err: any) {
-        window.clearTimeout(loadWatchdog);
+        clearLoadTimers();
         if (playSeq !== myPlaySeq || err?.name === 'AbortError') return;
         set({ isLoadingTrack: false, isPlaying: false });
         get().setToast(err?.message || 'Ошибка воспроизведения');

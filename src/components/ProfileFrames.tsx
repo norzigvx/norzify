@@ -403,27 +403,58 @@ const AVATAR_PNG_MAP: Partial<
 };
 
 export interface ProfilePanelTheme {
-  mode: 'default' | 'solid' | 'gradient';
+  mode: 'default' | 'solid' | 'gradient' | 'glass';
   c1: string;
   c2: string;
   bloom: boolean;
+  dim?: number;
 }
 
 export const DEFAULT_PROFILE_PANEL_THEME: ProfilePanelTheme = {
   mode: 'default',
   c1: '#121218',
   c2: '#1f1633',
-  bloom: true
+  bloom: true,
+  dim: 78
 };
 
-export function getProfilePanelStyle(theme?: ProfilePanelTheme | null): React.CSSProperties {
-  if (!theme || theme.mode === 'default') return {};
-  if (theme.mode === 'solid') {
-    return { background: theme.c1 };
+function hexToRgbaStr(hex: string, alpha: number): string {
+  const clean = (hex || '').replace('#', '').trim();
+  const a = Math.max(0, Math.min(1, alpha)).toFixed(2);
+  if (!/^[0-9a-f]{6}$/i.test(clean)) return `rgba(16, 16, 20, ${a})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+export function getProfilePanelSurfaceBg(theme?: ProfilePanelTheme | null): string {
+  const pt = theme || DEFAULT_PROFILE_PANEL_THEME;
+  const fallbackDim = pt.mode === 'glass' ? 28 : 78;
+  const alpha = Math.max(0, Math.min(95, Number(pt.dim ?? fallbackDim))) / 100;
+  if (pt.mode === 'glass') {
+    return hexToRgbaStr(pt.c1 || '#0c0c14', alpha);
   }
-  return {
-    background: `linear-gradient(135deg, ${theme.c1} 0%, ${theme.c2} 100%)`
-  };
+  if (pt.mode === 'solid') {
+    return hexToRgbaStr(pt.c1, alpha);
+  }
+  if (pt.mode === 'gradient') {
+    return `linear-gradient(135deg, ${hexToRgbaStr(pt.c1, alpha)} 0%, ${hexToRgbaStr(pt.c2, alpha)} 100%)`;
+  }
+  return `rgba(16, 16, 20, ${alpha.toFixed(2)})`;
+}
+
+export function getProfilePanelStyle(theme?: ProfilePanelTheme | null): React.CSSProperties {
+  if (!theme) return {};
+  const bg = getProfilePanelSurfaceBg(theme);
+  if (theme.mode === 'glass') {
+    return {
+      background: bg,
+      backdropFilter: 'blur(20px) saturate(140%)',
+      WebkitBackdropFilter: 'blur(20px) saturate(140%)'
+    };
+  }
+  return { background: bg };
 }
 
 function hexLuminance(hex: string): number {
@@ -437,6 +468,9 @@ function hexLuminance(hex: string): number {
 
 export function isProfilePanelLight(theme?: ProfilePanelTheme | null): boolean {
   if (!theme || theme.mode === 'default') return false;
+  const dim = Number(theme.dim ?? (theme.mode === 'glass' ? 28 : 78));
+  if (theme.mode === 'glass') return dim >= 58 && hexLuminance(theme.c1) > 0.58;
+  if (dim < 45) return false;
   if (theme.mode === 'solid') return hexLuminance(theme.c1) > 0.55;
   return (hexLuminance(theme.c1) + hexLuminance(theme.c2)) * 0.5 > 0.55;
 }
@@ -448,7 +482,8 @@ export function encodeProfileFrames(
   panelTheme?: ProfilePanelTheme
 ): string {
   const pt = panelTheme || DEFAULT_PROFILE_PANEL_THEME;
-  const hasCustomPanel = pt.mode !== 'default' || pt.bloom === false;
+  const dimVal = Math.max(0, Math.min(95, Math.round(Number(pt.dim ?? (pt.mode === 'glass' ? 28 : 78)))));
+  const hasCustomPanel = pt.mode !== 'default' || pt.bloom === false || dimVal !== 78;
   if (avatarFrame === 'none' && cardFrame === 'none' && nickGradient === 'none' && !hasCustomPanel) {
     return '';
   }
@@ -458,7 +493,7 @@ export function encodeProfileFrames(
   }
   const c1 = /^#[0-9a-f]{6}$/i.test(pt.c1) ? pt.c1 : DEFAULT_PROFILE_PANEL_THEME.c1;
   const c2 = /^#[0-9a-f]{6}$/i.test(pt.c2) ? pt.c2 : DEFAULT_PROFILE_PANEL_THEME.c2;
-  return `${base}|p:${pt.mode},${c1},${c2},${pt.bloom ? 1 : 0}`;
+  return `${base}|p:${pt.mode},${c1},${c2},${pt.bloom ? 1 : 0},${dimVal}`;
 }
 
 export function decodeProfileFrames(badge?: string | null): {
@@ -490,11 +525,18 @@ export function decodeProfileFrames(badge?: string | null): {
   let panelTheme: ProfilePanelTheme = { ...DEFAULT_PROFILE_PANEL_THEME };
   if (ptRaw && ptRaw.startsWith('p:')) {
     const parts = ptRaw.slice(2).split(',');
-    const mode = parts[0] === 'solid' || parts[0] === 'gradient' ? parts[0] : 'default';
+    const mode =
+      parts[0] === 'solid' || parts[0] === 'gradient' || parts[0] === 'glass' ? parts[0] : 'default';
     const c1 = /^#[0-9a-f]{6}$/i.test(parts[1] || '') ? parts[1] : DEFAULT_PROFILE_PANEL_THEME.c1;
     const c2 = /^#[0-9a-f]{6}$/i.test(parts[2] || '') ? parts[2] : DEFAULT_PROFILE_PANEL_THEME.c2;
     const bloom = parts[3] === '0' ? false : true;
-    panelTheme = { mode, c1, c2, bloom };
+    const parsedDim = parts[4] !== undefined ? Number(parts[4]) : NaN;
+    const dim = Number.isFinite(parsedDim)
+      ? Math.max(0, Math.min(95, Math.round(parsedDim)))
+      : mode === 'glass'
+        ? 28
+        : 78;
+    panelTheme = { mode, c1, c2, bloom, dim };
   }
 
   return { avatarFrame: validAf, cardFrame: validCf, nickGradient: validNg, panelTheme };

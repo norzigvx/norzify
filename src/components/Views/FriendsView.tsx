@@ -24,7 +24,8 @@ import {
   Hash,
   Plus,
   Clock,
-  ListMusic
+  ListMusic,
+  Orbit
 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
@@ -92,8 +93,10 @@ export const FriendsView: React.FC = () => {
     refreshRoomParticipants,
     refreshSharedPlaylists,
     openFriendProfile,
+    openUserTasteMap,
     setToast
   } = usePlayerStore();
+  const [friendFilter, setFriendFilter] = useState<'all' | 'online' | 'listening'>('all');
 
   const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
 
@@ -721,6 +724,89 @@ export const FriendsView: React.FC = () => {
               </section>
             )}
 
+            {/* ==================== ЖИВАЯ СВОДКА ДРУЗЕЙ (3 KPI-ПЛИТКИ) ==================== */}
+            {accepted.length > 0 && (() => {
+              const onlineList = accepted.filter((it) => isRecentlyOnline(it.friend.last_seen));
+              const listeningNow = onlineList.filter((it) => Boolean(it.friend.current_track));
+              const inRoomList = onlineList.filter((it) => Boolean(it.friend.active_room_id));
+              const mixQueue = accepted
+                .map((it) => it.friend.current_track)
+                .filter((t): t is NonNullable<typeof t> => Boolean(t));
+              return (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+                  <TiltCard3D
+                    maxTilt={7}
+                    lift={2}
+                    onClick={() => setFriendFilter((f) => (f === 'online' ? 'all' : 'online'))}
+                    className={`rounded-2xl mono-surface border p-4 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
+                      friendFilter === 'online' ? 'border-emerald-400/50' : 'border-white/[0.08]'
+                    }`}
+                  >
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                        В сети сейчас
+                      </div>
+                      <div className="text-2xl font-bold text-white mt-1 tabular-nums">{onlineList.length}</div>
+                    </div>
+                    <div className="flex items-center -space-x-2">
+                      {onlineList.slice(0, 4).map((it) => (
+                        <div
+                          key={`on-${it.id}`}
+                          className="w-8 h-8 rounded-full overflow-hidden border-2 border-black bg-zinc-900 flex items-center justify-center"
+                        >
+                          {it.friend.avatar_url ? (
+                            <img src={it.friend.avatar_url} alt="" className="w-full h-full object-cover" />
+                          ) : (
+                            <User className="w-3.5 h-3.5 text-zinc-500" />
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </TiltCard3D>
+
+                  <TiltCard3D
+                    maxTilt={7}
+                    lift={2}
+                    onClick={() => {
+                      if (mixQueue.length > 0) playTrack(mixQueue[0], mixQueue);
+                      else setFriendFilter('listening');
+                    }}
+                    className="rounded-2xl mono-surface border border-white/[0.08] p-4 flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                        Микс друзей
+                      </div>
+                      <div className="text-2xl font-bold text-white mt-1 tabular-nums">
+                        {listeningNow.length}{' '}
+                        <span className="text-xs font-normal text-zinc-400">в эфире</span>
+                      </div>
+                    </div>
+                    <div className="w-10 h-10 rounded-xl bg-white/[0.08] border border-white/[0.12] flex items-center justify-center text-white shrink-0">
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
+                    </div>
+                  </TiltCard3D>
+
+                  <TiltCard3D
+                    maxTilt={7}
+                    lift={2}
+                    onClick={() => setSocialTab('rooms')}
+                    className="rounded-2xl mono-surface border border-white/[0.08] p-4 flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <div>
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
+                        В комнатах
+                      </div>
+                      <div className="text-2xl font-bold text-white mt-1 tabular-nums">{inRoomList.length}</div>
+                    </div>
+                    <div className="w-10 h-10 rounded-xl bg-white/[0.08] border border-white/[0.12] flex items-center justify-center text-emerald-400 shrink-0">
+                      <Radio className="w-4 h-4" />
+                    </div>
+                  </TiltCard3D>
+                </div>
+              );
+            })()}
+
             {/* ==================== ЧТО СЛУШАЮТ ДРУЗЬЯ ==================== */}
             {(() => {
               const listeningFriends = accepted
@@ -738,6 +824,16 @@ export const FriendsView: React.FC = () => {
                       <h2 className="text-base font-bold text-white">Что слушают друзья</h2>
                       <span className="text-xs font-mono text-zinc-400">({listeningFriends.length})</span>
                     </div>
+                    {liveQueue.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => playTrack(liveQueue[0], liveQueue)}
+                        className="h-7 px-3 rounded-xl bg-white text-black text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-zinc-200 transition-colors cursor-pointer"
+                      >
+                        <Play className="w-3 h-3 fill-current" />
+                        <span>Слушать всё</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -830,11 +926,148 @@ export const FriendsView: React.FC = () => {
               );
             })()}
 
+            {/* ==================== КАРТЫ ВКУСА ДРУЗЕЙ ==================== */}
+            {accepted.length > 0 && (
+              <section className="space-y-3">
+                <div className="flex items-center justify-between px-1">
+                  <div className="flex items-center gap-2">
+                    <Orbit className="w-4 h-4 text-zinc-300" />
+                    <h2 className="text-base font-bold text-white">Карты вкуса друзей</h2>
+                  </div>
+                  <span className="text-[11px] text-zinc-400">3D-созвездия и сравнение</span>
+                </div>
+                <div className="flex items-stretch gap-3.5 overflow-x-auto py-2 px-1 -mx-1">
+                  {accepted.slice(0, 12).map((item) => {
+                    const fr = item.friend;
+                    const frAccent = (fr.accent_color || '#8B5CF6').trim();
+                    const { nickGradient } = decodeProfileFrames(fr.badge);
+                    return (
+                      <TiltCard3D
+                        key={`tm-${item.id}`}
+                        maxTilt={10}
+                        lift={4}
+                        onClick={() => openUserTasteMap(fr.id)}
+                        style={{
+                          borderColor: `${frAccent}38`,
+                          background: `radial-gradient(circle at 22% 20%, ${frAccent}28 0%, rgba(10,10,16,0.92) 72%)`
+                        }}
+                        className="group relative w-44 shrink-0 rounded-2xl border p-3.5 flex flex-col justify-between gap-3 overflow-hidden cursor-pointer"
+                      >
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 opacity-40 bg-pattern-stars"
+                        />
+                        <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                          <div
+                            style={{ borderColor: frAccent }}
+                            className="w-9 h-9 rounded-full overflow-hidden bg-zinc-900 border-2 shrink-0 flex items-center justify-center"
+                          >
+                            {fr.avatar_url ? (
+                              <img src={fr.avatar_url} alt={fr.display_name} className="w-full h-full object-cover" />
+                            ) : (
+                              <User className="w-4 h-4 text-zinc-500" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div
+                              style={getNickGradientStyle(nickGradient)}
+                              className="text-xs font-bold text-white truncate"
+                            >
+                              {fr.display_name}
+                            </div>
+                            <div className="text-[10px] text-zinc-400 truncate">@{fr.username}</div>
+                          </div>
+                        </div>
+                        <div className="relative z-10 flex items-center justify-between text-[11px] font-semibold text-zinc-200 group-hover:text-white">
+                          <span>Открыть карту</span>
+                          <Orbit className="w-3.5 h-3.5 transition-transform duration-500 group-hover:rotate-90" style={{ color: frAccent }} />
+                        </div>
+                      </TiltCard3D>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* ==================== НЕДАВНИЕ ТРЕКИ ДРУЗЕЙ (ОФФЛАЙН-ЛЕНТА) ==================== */}
+            {(() => {
+              const recentOffline = accepted.filter(
+                (it) => !isRecentlyOnline(it.friend.last_seen) && Boolean(it.friend.current_track)
+              );
+              if (recentOffline.length === 0) return null;
+              const q = recentOffline
+                .map((it) => it.friend.current_track)
+                .filter((t): t is NonNullable<typeof t> => Boolean(t));
+              return (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between px-1">
+                    <div className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-zinc-400" />
+                      <h2 className="text-base font-bold text-white">Недавняя музыка друзей</h2>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {recentOffline.slice(0, 6).map((item) => {
+                      const fr = item.friend;
+                      const tr = fr.current_track!;
+                      return (
+                        <button
+                          key={`rec-${item.id}`}
+                          type="button"
+                          onClick={() => playTrack(tr, q)}
+                          className="group flex items-center gap-3 p-2.5 rounded-2xl mono-surface border border-white/[0.08] hover:border-white/20 text-left transition-all cursor-pointer min-w-0"
+                        >
+                          <div className="relative w-11 h-11 rounded-xl overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center">
+                            {tr.coverUrl ? (
+                              <img src={tr.coverUrl} alt="" className="w-full h-full object-cover" />
+                            ) : (
+                              <Headphones className="w-4 h-4 text-zinc-500" />
+                            )}
+                            <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                              <Play className="w-3.5 h-3.5 fill-white text-white ml-0.5" />
+                            </div>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-white truncate">{tr.title}</div>
+                            <div className="text-[11px] text-zinc-400 truncate">{tr.artist}</div>
+                            <div className="text-[10px] text-zinc-500 truncate mt-0.5">Слушал(а): {fr.display_name}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })()}
+
             {/* Accepted Friends List */}
             <section className="space-y-3">
-              <div className="flex items-center justify-between px-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <h2 className="text-base font-bold text-white">Ваши друзья</h2>
-                {loading && <Loader2 className="w-4 h-4 animate-spin text-zinc-400" />}
+                <div className="flex items-center gap-1.5">
+                  {loading && <Loader2 className="w-4 h-4 animate-spin text-zinc-400 mr-1" />}
+                  {accepted.length > 0 &&
+                    (
+                      [
+                        { id: 'all', label: 'Все' },
+                        { id: 'online', label: 'Онлайн' },
+                        { id: 'listening', label: 'Слушают' }
+                      ] as const
+                    ).map((f) => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => setFriendFilter(f.id)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                          friendFilter === f.id
+                            ? 'bg-white text-black border-white'
+                            : 'bg-white/[0.04] hover:bg-white/[0.10] text-zinc-300 border-white/[0.08]'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                </div>
               </div>
 
               {(!hasLoadedOnce || loading) && accepted.length === 0 ? (
@@ -852,7 +1085,14 @@ export const FriendsView: React.FC = () => {
                 </div>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2">
-                  {accepted.map((item) => {
+                  {accepted
+                    .filter((it) => {
+                      if (friendFilter === 'online') return isRecentlyOnline(it.friend.last_seen);
+                      if (friendFilter === 'listening')
+                        return isRecentlyOnline(it.friend.last_seen) && Boolean(it.friend.current_track);
+                      return true;
+                    })
+                    .map((item) => {
                     const fr = item.friend;
                     const online = isRecentlyOnline(fr.last_seen);
                     const liveTrack = online && fr.is_playing && fr.current_track ? fr.current_track : null;

@@ -263,8 +263,10 @@ export interface AppSettings {
   progressStyle: ProgressStyle;
   profileBgDim: number;
   profileBgBlur: number;
-  profileStatsBloomMode: 'profile' | 'track' | 'custom';
+  profileStatsBloomMode: 'profile' | 'track' | 'custom' | 'transparent';
   profileStatsBloomColor: string;
+  searchPanelOpacity?: number;
+  searchPanelBloom?: number;
   ambientScreensaver: boolean;
   ambientIdleMinutes: number;
   autoCacheOnExit: boolean;
