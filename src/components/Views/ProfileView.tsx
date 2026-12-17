@@ -61,6 +61,16 @@ function formatDuration(sec: number): string {
   return `${m}:${s < 10 ? '0' : ''}${s}`;
 }
 
+function getContrastInk(hex: string): string {
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec((hex || '').trim());
+  if (!m) return '#09090B';
+  const r = parseInt(m[1], 16) / 255;
+  const g = parseInt(m[2], 16) / 255;
+  const b = parseInt(m[3], 16) / 255;
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  return lum > 0.52 ? '#09090B' : '#FFFFFF';
+}
+
 interface MiniCoverItem {
   coverUrl: string;
   title: string;
@@ -407,149 +417,136 @@ export const ProfileView: React.FC = () => {
       )}
 
       {/* Main Content Container */}
-      <div className="relative z-10 max-w-[1440px] mx-auto px-6 sm:px-8 py-6 pb-14 space-y-5">
-        {/* ==================== HERO PROFILE CARD (3D TILT + 1PX BORDER RIM) ==================== */}
+      <div className="relative z-10 max-w-[1320px] mx-auto px-5 sm:px-8 py-6 pb-14 space-y-6">
+        {/* ==================== HERO PROFILE CARD ==================== */}
         <motion.div
-          initial={{ opacity: 0, y: 24, scale: 0.975 }}
+          initial={{ opacity: 0, y: 18, scale: 0.985 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
-          transition={{ type: 'spring', stiffness: 260, damping: 26, mass: 0.9 }}
-          className={cardFrame !== 'none' ? 'mt-16 mb-3' : 'mt-2'}
+          transition={{ type: 'spring', stiffness: 280, damping: 28, mass: 0.9 }}
+          className={cardFrame !== 'none' ? 'mt-16 mb-2' : 'mt-1'}
         >
           <TiltCard3D
-            maxTilt={4.5}
+            maxTilt={3.5}
             lift={2}
             style={{
-              borderColor: `${accentColor}3A`,
-              boxShadow: `0 24px 70px rgba(0,0,0,0.48), 0 0 44px ${accentColor}1A`
+              borderColor: `${accentColor}30`,
+              boxShadow: `0 20px 60px rgba(0,0,0,0.45)`
             }}
-            className="rounded-[28px] mono-surface border"
+            className="rounded-3xl mono-surface border"
           >
           <ProfileCardFrameOverlay frameId={cardFrame} />
-          {/* Gradient / Custom Banner with Subtle Noise Texture */}
-          <div className="relative h-44 sm:h-52 rounded-t-[27px] overflow-hidden">
+          {/* Banner */}
+          <div className="relative h-40 sm:h-48 rounded-t-[23px] overflow-hidden">
             {user.bannerUrl ? (
               <img src={user.bannerUrl} alt="Banner" className="w-full h-full object-cover" />
             ) : (
               <div
                 style={{
                   background: isLightAccent
-                    ? `radial-gradient(circle at 22% 20%, rgba(255,255,255,0.22) 0%, transparent 55%), radial-gradient(circle at 80% 30%, rgba(255,255,255,0.12) 0%, transparent 55%), linear-gradient(135deg, rgba(255,255,255,0.08) 0%, var(--bg-base) 100%)`
-                    : `radial-gradient(circle at 20% 20%, ${accentColor}90 0%, transparent 58%), radial-gradient(circle at 82% 28%, ${accentColor}55 0%, transparent 55%), linear-gradient(135deg, ${accentColor}26 0%, var(--bg-base) 100%)`
+                    ? `radial-gradient(circle at 22% 20%, rgba(255,255,255,0.20) 0%, transparent 55%), linear-gradient(135deg, rgba(255,255,255,0.07) 0%, var(--bg-base) 100%)`
+                    : `radial-gradient(circle at 20% 20%, ${accentColor}75 0%, transparent 58%), radial-gradient(circle at 82% 28%, ${accentColor}40 0%, transparent 55%), linear-gradient(135deg, ${accentColor}20 0%, var(--bg-base) 100%)`
                 }}
                 className="w-full h-full transition-all duration-500"
               />
             )}
-
-            {/* Subtle Noise Overlay */}
-            <div
-              style={{
-                backgroundImage:
-                  "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.18'/%3E%3C/svg%3E\")"
-              }}
-              className="absolute inset-0 opacity-40 mix-blend-overlay pointer-events-none"
-            />
-            <div
-              style={{ background: 'linear-gradient(to top, var(--bg-base), transparent)' }}
-              className="absolute inset-0 opacity-85 pointer-events-none"
-            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/15 pointer-events-none" />
 
             {/* Top-Right Actions */}
             <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
               <button
                 onClick={openAccountSettings}
-                className="px-3.5 py-1.5 rounded-xl bg-black/55 hover:bg-black/75 backdrop-blur-xl border border-white/15 text-[11px] font-medium text-zinc-200 flex items-center gap-1.5 transition-colors"
+                className="h-8 px-3 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-xl border border-white/15 text-xs font-medium text-zinc-100 flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Редактировать профиль в настройках аккаунта"
               >
-                <Settings className="w-3.5 h-3.5" />
-                <span>Изменить профиль</span>
+                <Settings className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Изменить профиль</span>
+                <span className="sm:hidden">Изменить</span>
               </button>
               <button
                 onClick={() => logoutUser()}
-                className="px-3 py-1.5 rounded-xl bg-black/55 hover:bg-red-500/25 backdrop-blur-xl border border-white/15 hover:border-red-500/40 text-[11px] font-medium text-zinc-200 hover:text-red-200 flex items-center gap-1.5 transition-colors"
+                className="h-8 px-3 rounded-xl bg-black/60 hover:bg-red-500/25 backdrop-blur-xl border border-white/15 hover:border-red-500/40 text-xs font-medium text-zinc-100 hover:text-red-200 flex items-center gap-1.5 transition-colors cursor-pointer"
                 title="Выйти из аккаунта"
               >
-                <LogOut className="w-3.5 h-3.5" />
+                <LogOut className="w-3.5 h-3.5 shrink-0" />
                 <span>Выйти</span>
               </button>
             </div>
           </div>
 
           {/* Profile Identity & Live Strip */}
-          <div className="px-7 pb-6 -mt-14 relative z-10 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5">
-              <div className="flex flex-col sm:flex-row sm:items-end gap-5 min-w-0">
-                {/* Circular Avatar with Glowing Profile Color Ring + Optional Free Static Frame */}
+          <div className="px-5 sm:px-6 pb-6 -mt-12 sm:-mt-14 relative z-10 space-y-5">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+              <div className="flex flex-col sm:flex-row sm:items-end gap-4 sm:gap-5 min-w-0 flex-1">
+                {/* Circular Avatar */}
                 <motion.div
-                  initial={{ opacity: 0, scale: 0.84, y: 12 }}
+                  initial={{ opacity: 0, scale: 0.88, y: 10 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{ type: 'spring', stiffness: 320, damping: 24, delay: 0.08 }}
+                  transition={{ type: 'spring', stiffness: 320, damping: 24, delay: 0.06 }}
                   className="relative shrink-0 w-fit"
                 >
                   <div
                     style={{
                       borderColor: accentColor,
-                      boxShadow: `0 0 34px ${accentColor}65, 0 12px 30px rgba(0,0,0,0.8)`
+                      boxShadow: `0 0 28px ${accentColor}50, 0 12px 28px rgba(0,0,0,0.75)`
                     }}
-                    className="relative w-28 h-28 rounded-full overflow-hidden bg-black/80 border-2 flex items-center justify-center transition-all duration-300"
+                    className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden bg-black/85 border-2 flex items-center justify-center transition-all duration-300"
                   >
                     {user.avatarUrl ? (
                       <img src={user.avatarUrl} alt={user.displayName} className="w-full h-full object-cover" />
                     ) : (
-                      <User className="w-11 h-11 text-zinc-500" />
+                      <User className="w-10 h-10 text-zinc-500" />
                     )}
                   </div>
                   <AvatarFrameOverlay frameId={avatarFrame} />
                   <span
-                    style={{ boxShadow: '0 0 12px rgba(16,185,129,0.85)', borderColor: 'var(--bg-base)' }}
-                    className="absolute bottom-1.5 right-1.5 z-30 w-5 h-5 rounded-full bg-emerald-400 border-[3px]"
+                    style={{ boxShadow: '0 0 10px rgba(16,185,129,0.8)', borderColor: 'var(--bg-base)' }}
+                    className="absolute bottom-1 right-1 z-30 w-4 h-4 sm:w-5 sm:h-5 rounded-full bg-emerald-400 border-[3px]"
                     title="В сети"
                   />
                 </motion.div>
 
-                {/* Status Pill + Bold Nickname + @handle + Bio (shifted slightly right by 12px) */}
-                <div className="space-y-1.5 pb-1 min-w-0 sm:pl-3">
+                {/* Status + Nickname + Handle + Bio */}
+                <div className="space-y-1.5 pb-0.5 min-w-0 flex-1">
                   {user.statusText?.trim() && (
                     <div
                       style={{
-                        borderColor: `${accentColor}55`,
-                        backgroundColor: `${accentColor}1C`
+                        borderColor: `${accentColor}48`,
+                        backgroundColor: `${accentColor}18`
                       }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full border backdrop-blur-md text-[11px] font-medium text-zinc-100 max-w-full"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border backdrop-blur-md text-[11px] font-medium text-zinc-100 max-w-full"
                     >
                       <span className="truncate">{user.statusText}</span>
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <h1
-                      style={{
-                        fontFamily: "'Druk Wide Bold', sans-serif",
-                        ...getNickGradientStyle(nickGradient)
-                      }}
-                      className="text-2xl sm:text-[28px] font-bold tracking-wide text-white leading-none truncate"
-                    >
-                      {user.displayName || user.username}
-                    </h1>
-                  </div>
+                  <h1
+                    style={{
+                      fontFamily: "'Druk Wide Bold', sans-serif",
+                      ...getNickGradientStyle(nickGradient)
+                    }}
+                    className="text-2xl sm:text-[28px] font-bold tracking-wide text-white leading-[1.15] py-0.5 truncate max-w-full"
+                  >
+                    {user.displayName || user.username}
+                  </h1>
 
-                  <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-                    <span className="font-mono">@{user.username}</span>
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-xs text-zinc-400">
+                    <span className="font-mono text-zinc-300">@{user.username}</span>
                     <button
                       onClick={copyId}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.09] text-[10px] font-mono font-bold text-zinc-200 transition-colors"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.10] text-[11px] font-mono font-semibold text-zinc-200 transition-colors cursor-pointer"
                       title="Нажмите, чтобы скопировать ID"
                     >
-                      <Hash className="w-2.5 h-2.5" style={{ color: accentColor }} />
+                      <Hash className="w-2.5 h-2.5 shrink-0" style={{ color: accentColor }} />
                       {formatNorziTag(user.numericId)}
                     </button>
-                    <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400">
-                      <Calendar className="w-3 h-3" style={{ color: accentColor }} />
+                    <span className="inline-flex items-center gap-1 text-xs text-zinc-400">
+                      <Calendar className="w-3 h-3 shrink-0" style={{ color: accentColor }} />
                       с {formatRegDate(user.createdAt)}
                     </span>
                   </div>
 
                   {user.bio?.trim() && (
-                    <p className="text-xs text-zinc-300/90 line-clamp-2 pt-0.5">{user.bio}</p>
+                    <p className="text-xs leading-relaxed text-zinc-300 line-clamp-2 max-w-2xl pt-0.5">{user.bio}</p>
                   )}
                 </div>
               </div>
@@ -558,13 +555,13 @@ export const ProfileView: React.FC = () => {
                 <button
                   onClick={() => openFriendProfile(user.id)}
                   style={{
-                    borderColor: `${accentColor}38`,
+                    borderColor: `${accentColor}36`,
                     backgroundColor: 'rgba(255,255,255,0.06)'
                   }}
-                  className="shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-semibold text-white hover:bg-white/[0.12] transition-all cursor-pointer"
+                  className="h-9 px-3.5 shrink-0 inline-flex items-center gap-2 rounded-xl border text-xs font-semibold text-white hover:bg-white/[0.12] transition-all cursor-pointer"
                   title="Посмотреть, как ваш профиль видят другие пользователи"
                 >
-                  <Eye className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                  <Eye className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
                   <span>Как видят люди</span>
                 </button>
 
@@ -572,13 +569,13 @@ export const ProfileView: React.FC = () => {
                   onClick={() => setActiveView('stats')}
                   style={{
                     borderColor: `${accentColor}45`,
-                    backgroundColor: `${accentColor}16`
+                    backgroundColor: `${accentColor}1A`
                   }}
-                  className="shrink-0 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs font-semibold text-white hover:brightness-125 transition-all cursor-pointer"
+                  className="h-9 px-3.5 shrink-0 inline-flex items-center gap-2 rounded-xl border text-xs font-semibold text-white hover:brightness-125 transition-all cursor-pointer"
                 >
-                  <BarChart3 className="w-3.5 h-3.5" style={{ color: accentColor }} />
+                  <BarChart3 className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
                   <span>Статистика</span>
-                  <ArrowUpRight className="w-3.5 h-3.5 opacity-70" />
+                  <ArrowUpRight className="w-3.5 h-3.5 opacity-75 shrink-0" />
                 </button>
               </div>
             </div>
@@ -586,8 +583,8 @@ export const ProfileView: React.FC = () => {
             {/* Live Now Playing Strip */}
             {currentTrack && (
               <div
-                style={{ borderColor: `${accentColor}30` }}
-                className="relative overflow-hidden p-2.5 pr-3.5 rounded-2xl bg-black/35 border flex items-center gap-3.5 backdrop-blur-xl"
+                style={{ borderColor: `${accentColor}2E` }}
+                className="relative overflow-hidden p-2.5 pr-3.5 rounded-2xl bg-black/45 border flex items-center gap-3.5 backdrop-blur-xl"
               >
                 {currentTrack.coverUrl && (
                   <img
@@ -596,10 +593,7 @@ export const ProfileView: React.FC = () => {
                     className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-15 blur-2xl scale-125"
                   />
                 )}
-                <div
-                  style={{ boxShadow: `0 6px 18px rgba(0,0,0,0.5), 0 0 14px ${accentColor}30` }}
-                  className="relative z-10 w-11 h-11 rounded-xl overflow-hidden bg-zinc-900 border border-white/15 shrink-0 flex items-center justify-center"
-                >
+                <div className="relative z-10 w-11 h-11 rounded-xl overflow-hidden bg-zinc-900 border border-white/15 shrink-0 flex items-center justify-center">
                   {currentTrack.coverUrl ? (
                     <img src={currentTrack.coverUrl} alt="" className="w-full h-full object-cover" />
                   ) : (
@@ -607,7 +601,7 @@ export const ProfileView: React.FC = () => {
                   )}
                 </div>
                 <div className="relative z-10 min-w-0 flex-1">
-                  <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wider">
+                  <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.12em]">
                     {isPlaying ? (
                       <span className="inline-flex items-end gap-[2px] h-2.5">
                         <span className="w-[2px] h-2.5 rounded-full bg-emerald-400 animate-pulse" />
@@ -621,7 +615,7 @@ export const ProfileView: React.FC = () => {
                         />
                       </span>
                     ) : (
-                      <span className="w-1.5 h-1.5 rounded-full bg-zinc-500" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
                     )}
                     <span className={isPlaying ? 'text-emerald-400' : 'text-zinc-400'}>
                       {isPlaying ? 'Слушаю сейчас' : 'На паузе'}
@@ -629,13 +623,13 @@ export const ProfileView: React.FC = () => {
                   </div>
                   <div className="text-xs font-semibold text-white truncate mt-0.5">
                     {currentTrack.title}{' '}
-                    <span className="font-normal text-zinc-400">— {currentTrack.artist}</span>
+                    <span className="font-normal text-zinc-300">— {currentTrack.artist}</span>
                   </div>
                 </div>
                 <button
                   onClick={() => togglePlay()}
-                  style={{ backgroundColor: accentColor }}
-                  className="relative z-10 w-9 h-9 rounded-full text-black flex items-center justify-center hover:scale-105 transition-transform shrink-0 shadow-lg"
+                  style={{ backgroundColor: accentColor, color: getContrastInk(accentColor) }}
+                  className="relative z-10 w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 transition-transform shrink-0 shadow-md cursor-pointer"
                   title={isPlaying ? 'Пауза' : 'Продолжить'}
                 >
                   {isPlaying ? (
@@ -650,7 +644,7 @@ export const ProfileView: React.FC = () => {
           </TiltCard3D>
         </motion.div>
 
-        {/* ==================== 3 BIG HOLLOW-STROKE 3D KPI PANELS (SETTINGS BLOOM ONLY) ==================== */}
+        {/* ==================== 3 UNIFIED KPI PANELS ==================== */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {/* Hours */}
           <motion.div
@@ -659,37 +653,34 @@ export const ProfileView: React.FC = () => {
             transition={{ delay: 0.04 }}
           >
             <TiltCard3D
-              maxTilt={11}
+              maxTilt={8}
               style={{
-                borderColor: colorAlpha(statsBloom, 0.24),
-                boxShadow: `0 18px 46px rgba(0,0,0,0.34), 0 0 32px ${colorAlpha(statsBloom, 0.14)}`
+                borderColor: colorAlpha(statsBloom, 0.22),
+                boxShadow: `0 14px 36px rgba(0,0,0,0.32)`
               }}
-              className="h-full rounded-[24px] mono-surface border p-5 overflow-hidden flex flex-col justify-between gap-4"
+              className="h-full rounded-3xl mono-surface border p-5 sm:p-6 overflow-hidden flex flex-col justify-between gap-4"
             >
               <div
-                style={{ background: `radial-gradient(circle at 88% 15%, ${colorAlpha(statsBloom, 0.30)} 0%, transparent 65%)` }}
+                style={{ background: `radial-gradient(circle at 90% 12%, ${colorAlpha(statsBloom, 0.18)} 0%, transparent 60%)` }}
                 className="absolute inset-0 pointer-events-none transition-[background] duration-500"
               />
-              <div className="relative z-10 flex items-start justify-between gap-2">
-                <div>
+              <div className="relative z-10 flex items-start justify-between gap-3">
+                <div className="min-w-0">
                   <div
                     style={hollowNumStyle}
-                    className="text-4xl sm:text-[46px] font-bold leading-none tracking-tight select-none"
+                    className="text-4xl sm:text-[44px] font-bold leading-none tracking-tight tabular-nums select-none"
                   >
                     {hoursListened}
                   </div>
-                  <div
-                    style={{ fontFamily: "'Montserrat', sans-serif" }}
-                    className="text-xs font-medium text-zinc-400 mt-2"
-                  >
+                  <div className="text-xs font-medium text-zinc-400 mt-2">
                     Часов музыки
                   </div>
                 </div>
                 <div
                   style={{
-                    backgroundColor: colorAlpha(statsBloom, 0.14),
+                    backgroundColor: colorAlpha(statsBloom, 0.12),
                     color: statsBloom,
-                    borderColor: colorAlpha(statsBloom, 0.30)
+                    borderColor: colorAlpha(statsBloom, 0.26)
                   }}
                   className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
                 >
@@ -704,7 +695,7 @@ export const ProfileView: React.FC = () => {
                         key={`my-hc-${i}`}
                         onMouseEnter={() => setHoveredHours(item)}
                         onMouseLeave={() => setHoveredHours(null)}
-                        className="w-8 h-8 rounded-lg overflow-hidden border border-white/20 shadow-md bg-zinc-900 shrink-0 cursor-pointer transition-transform duration-200 hover:scale-115 hover:z-20"
+                        className="w-8 h-8 rounded-lg overflow-hidden border border-white/20 shadow-md bg-zinc-900 shrink-0 cursor-pointer transition-transform duration-200 hover:scale-110 hover:z-20"
                       >
                         <img src={item.coverUrl} alt={item.title} className="w-full h-full object-cover" />
                       </div>
@@ -715,7 +706,7 @@ export const ProfileView: React.FC = () => {
                       <div className="text-[11px] font-semibold text-white truncate leading-tight">
                         {hoveredHours.title}
                       </div>
-                      <div className="text-[10px] text-zinc-400 truncate leading-tight mt-0.5">
+                      <div className="text-[11px] text-zinc-400 truncate leading-tight mt-0.5">
                         {hoveredHours.artist}
                       </div>
                     </div>
@@ -732,37 +723,34 @@ export const ProfileView: React.FC = () => {
             transition={{ delay: 0.07 }}
           >
             <TiltCard3D
-              maxTilt={11}
+              maxTilt={8}
               style={{
-                borderColor: colorAlpha(statsBloom, 0.24),
-                boxShadow: `0 18px 46px rgba(0,0,0,0.34), 0 0 32px ${colorAlpha(statsBloom, 0.14)}`
+                borderColor: colorAlpha(statsBloom, 0.22),
+                boxShadow: `0 14px 36px rgba(0,0,0,0.32)`
               }}
-              className="h-full rounded-[24px] mono-surface border p-5 overflow-hidden flex flex-col justify-between gap-4"
+              className="h-full rounded-3xl mono-surface border p-5 sm:p-6 overflow-hidden flex flex-col justify-between gap-4"
             >
               <div
-                style={{ background: `radial-gradient(circle at 88% 15%, ${colorAlpha(statsBloom, 0.30)} 0%, transparent 65%)` }}
+                style={{ background: `radial-gradient(circle at 90% 12%, ${colorAlpha(statsBloom, 0.18)} 0%, transparent 60%)` }}
                 className="absolute inset-0 pointer-events-none transition-[background] duration-500"
               />
-              <div className="relative z-10 flex items-start justify-between gap-2">
-                <div>
+              <div className="relative z-10 flex items-start justify-between gap-3">
+                <div className="min-w-0">
                   <div
                     style={hollowNumStyle}
-                    className="text-4xl sm:text-[46px] font-bold leading-none tracking-tight select-none"
+                    className="text-4xl sm:text-[44px] font-bold leading-none tracking-tight tabular-nums select-none"
                   >
                     {stats.totalPlays}
                   </div>
-                  <div
-                    style={{ fontFamily: "'Montserrat', sans-serif" }}
-                    className="text-xs font-medium text-zinc-400 mt-2"
-                  >
+                  <div className="text-xs font-medium text-zinc-400 mt-2">
                     Прослушиваний
                   </div>
                 </div>
                 <div
                   style={{
-                    backgroundColor: colorAlpha(statsBloom, 0.14),
+                    backgroundColor: colorAlpha(statsBloom, 0.12),
                     color: statsBloom,
-                    borderColor: colorAlpha(statsBloom, 0.30)
+                    borderColor: colorAlpha(statsBloom, 0.26)
                   }}
                   className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
                 >
@@ -777,7 +765,7 @@ export const ProfileView: React.FC = () => {
                         key={`my-pc-${i}`}
                         onMouseEnter={() => setHoveredPlays(item)}
                         onMouseLeave={() => setHoveredPlays(null)}
-                        className="w-8 h-8 rounded-lg overflow-hidden border border-white/20 shadow-md bg-zinc-900 shrink-0 cursor-pointer transition-transform duration-200 hover:scale-115 hover:z-20"
+                        className="w-8 h-8 rounded-lg overflow-hidden border border-white/20 shadow-md bg-zinc-900 shrink-0 cursor-pointer transition-transform duration-200 hover:scale-110 hover:z-20"
                       >
                         <img src={item.coverUrl} alt={item.title} className="w-full h-full object-cover" />
                       </div>
@@ -788,7 +776,7 @@ export const ProfileView: React.FC = () => {
                       <div className="text-[11px] font-semibold text-white truncate leading-tight">
                         {hoveredPlays.title}
                       </div>
-                      <div className="text-[10px] text-zinc-400 truncate leading-tight mt-0.5">
+                      <div className="text-[11px] text-zinc-400 truncate leading-tight mt-0.5">
                         {hoveredPlays.artist}
                       </div>
                     </div>
@@ -805,37 +793,34 @@ export const ProfileView: React.FC = () => {
             transition={{ delay: 0.1 }}
           >
             <TiltCard3D
-              maxTilt={11}
+              maxTilt={8}
               style={{
-                borderColor: colorAlpha(statsBloom, 0.24),
-                boxShadow: `0 18px 46px rgba(0,0,0,0.34), 0 0 32px ${colorAlpha(statsBloom, 0.14)}`
+                borderColor: colorAlpha(statsBloom, 0.22),
+                boxShadow: `0 14px 36px rgba(0,0,0,0.32)`
               }}
-              className="h-full rounded-[24px] mono-surface border p-5 overflow-hidden flex flex-col justify-between gap-4"
+              className="h-full rounded-3xl mono-surface border p-5 sm:p-6 overflow-hidden flex flex-col justify-between gap-4"
             >
               <div
-                style={{ background: `radial-gradient(circle at 88% 15%, ${colorAlpha(statsBloom, 0.30)} 0%, transparent 65%)` }}
+                style={{ background: `radial-gradient(circle at 90% 12%, ${colorAlpha(statsBloom, 0.18)} 0%, transparent 60%)` }}
                 className="absolute inset-0 pointer-events-none transition-[background] duration-500"
               />
-              <div className="relative z-10 flex items-start justify-between gap-2">
-                <div>
+              <div className="relative z-10 flex items-start justify-between gap-3">
+                <div className="min-w-0">
                   <div
                     style={hollowNumStyle}
-                    className="text-4xl sm:text-[46px] font-bold leading-none tracking-tight select-none"
+                    className="text-4xl sm:text-[44px] font-bold leading-none tracking-tight tabular-nums select-none"
                   >
                     {likedTracks.length}
                   </div>
-                  <div
-                    style={{ fontFamily: "'Montserrat', sans-serif" }}
-                    className="text-xs font-medium text-zinc-400 mt-2"
-                  >
+                  <div className="text-xs font-medium text-zinc-400 mt-2">
                     Любимых треков
                   </div>
                 </div>
                 <div
                   style={{
-                    backgroundColor: colorAlpha(statsBloom, 0.14),
+                    backgroundColor: colorAlpha(statsBloom, 0.12),
                     color: statsBloom,
-                    borderColor: colorAlpha(statsBloom, 0.30)
+                    borderColor: colorAlpha(statsBloom, 0.26)
                   }}
                   className="w-9 h-9 rounded-xl border flex items-center justify-center shrink-0"
                 >
@@ -850,7 +835,7 @@ export const ProfileView: React.FC = () => {
                         key={`my-lc-${i}`}
                         onMouseEnter={() => setHoveredLikes(item)}
                         onMouseLeave={() => setHoveredLikes(null)}
-                        className="w-8 h-8 rounded-lg overflow-hidden border border-white/20 shadow-md bg-zinc-900 shrink-0 cursor-pointer transition-transform duration-200 hover:scale-115 hover:z-20"
+                        className="w-8 h-8 rounded-lg overflow-hidden border border-white/20 shadow-md bg-zinc-900 shrink-0 cursor-pointer transition-transform duration-200 hover:scale-110 hover:z-20"
                       >
                         <img src={item.coverUrl} alt={item.title} className="w-full h-full object-cover" />
                       </div>
@@ -861,7 +846,7 @@ export const ProfileView: React.FC = () => {
                       <div className="text-[11px] font-semibold text-white truncate leading-tight">
                         {hoveredLikes.title}
                       </div>
-                      <div className="text-[10px] text-zinc-400 truncate leading-tight mt-0.5">
+                      <div className="text-[11px] text-zinc-400 truncate leading-tight mt-0.5">
                         {hoveredLikes.artist}
                       </div>
                     </div>
@@ -872,7 +857,7 @@ export const ProfileView: React.FC = () => {
           </motion.div>
         </div>
 
-        {/* ==================== CLOUD TASTE SHELF (TRACKS / ALBUMS / ARTISTS) ==================== */}
+        {/* ==================== CLOUD TASTE SHELF ==================== */}
         <TasteShelfSection
           shelf={tasteShelf}
           accentColor={statsBloom}
@@ -881,8 +866,8 @@ export const ProfileView: React.FC = () => {
         />
 
         {/* ==================== FAVORITE TRACK + TOP ARTIST SPOTLIGHT ==================== */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {/* Favorite Track Hero Card (3D Tilt + 1px Border Rim) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+          {/* Favorite Track Card */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -890,12 +875,12 @@ export const ProfileView: React.FC = () => {
             className="lg:col-span-7"
           >
             <TiltCard3D
-              maxTilt={9}
+              maxTilt={7}
               style={{
-                borderColor: `${accentColor}38`,
-                boxShadow: `0 20px 56px rgba(0,0,0,0.42), 0 0 36px ${accentColor}16`
+                borderColor: `${accentColor}30`,
+                boxShadow: `0 18px 46px rgba(0,0,0,0.38)`
               }}
-              className="h-full rounded-[26px] mono-surface border p-6 flex flex-col justify-between gap-5 overflow-hidden"
+              className="h-full rounded-3xl mono-surface border p-5 sm:p-6 flex flex-col justify-between gap-4 overflow-hidden"
             >
             {(() => {
               const displayedFav = customFavTrack || stats.favoriteTrack;
@@ -905,26 +890,20 @@ export const ProfileView: React.FC = () => {
                     <img
                       src={displayedFav.coverUrl}
                       alt=""
-                      className="absolute inset-0 w-full h-full object-cover opacity-22 blur-3xl scale-125 pointer-events-none"
+                      className="absolute inset-0 w-full h-full object-cover opacity-18 blur-3xl scale-125 pointer-events-none"
                     />
                   ) : null}
                   <div
                     style={{
-                      background: `radial-gradient(circle at 15% 85%, ${accentColor}38 0%, transparent 60%)`
+                      background: `radial-gradient(circle at 15% 85%, ${accentColor}24 0%, transparent 60%)`
                     }}
                     className="absolute inset-0 pointer-events-none"
                   />
 
                   <div className="relative z-10 flex items-center justify-between gap-2">
-                    <div
-                      style={{
-                        fontFamily: "'Druk Wide Bold', sans-serif",
-                        color: accentColor
-                      }}
-                      className="text-[11px] uppercase tracking-[0.14em]"
-                    >
-                      ЛЮБИМЫЙ ТРЕК
-                    </div>
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                      Любимый трек
+                    </span>
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -933,27 +912,24 @@ export const ProfileView: React.FC = () => {
                           setFavOnlineRes([]);
                           setFavPickerOpen(true);
                         }}
-                        className="px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] border border-white/[0.12] text-[10px] font-semibold text-zinc-200 hover:text-white flex items-center gap-1 transition-colors"
+                        className="h-7 px-2.5 rounded-lg bg-white/[0.07] hover:bg-white/[0.14] border border-white/[0.12] text-[11px] font-medium text-zinc-200 hover:text-white flex items-center gap-1.5 transition-colors cursor-pointer"
                         title="Выбрать свой любимый трек"
                       >
                         <Pencil className="w-3 h-3" />
                         <span>Изменить</span>
                       </button>
-                      <Disc3 className="w-4 h-4" style={{ color: accentColor }} />
+                      <Disc3 className="w-4 h-4 shrink-0" style={{ color: accentColor }} />
                     </div>
                   </div>
 
                   {displayedFav ? (
                     <div
                       onClick={() => playTrack(displayedFav)}
-                      className="relative z-10 group flex items-center gap-4 p-3 rounded-2xl bg-black/35 hover:bg-black/50 border border-white/[0.10] backdrop-blur-xl transition-all cursor-pointer"
+                      className="relative z-10 group flex items-center gap-4 p-3 rounded-2xl bg-black/45 hover:bg-black/60 border border-white/[0.10] backdrop-blur-xl transition-all cursor-pointer"
                     >
                       <div
-                        style={{
-                          borderColor: `${accentColor}55`,
-                          boxShadow: `0 12px 30px rgba(0,0,0,0.6), 0 0 24px ${accentColor}30`
-                        }}
-                        className="relative w-20 h-20 sm:w-22 sm:h-22 rounded-2xl overflow-hidden bg-zinc-900 border shrink-0 flex items-center justify-center"
+                        style={{ borderColor: `${accentColor}45` }}
+                        className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden bg-zinc-900 border shrink-0 flex items-center justify-center shadow-lg"
                       >
                         {displayedFav.coverUrl ? (
                           <img
@@ -966,29 +942,23 @@ export const ProfileView: React.FC = () => {
                         )}
                         <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
                           <div
-                            style={{ backgroundColor: accentColor }}
-                            className="w-10 h-10 rounded-full flex items-center justify-center text-black shadow-xl"
+                            style={{ backgroundColor: accentColor, color: getContrastInk(accentColor) }}
+                            className="w-10 h-10 rounded-full flex items-center justify-center shadow-xl"
                           >
                             <Play className="w-4 h-4 fill-current ml-0.5" />
                           </div>
                         </div>
                       </div>
 
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div
-                          style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
-                          className="text-lg sm:text-xl font-bold text-white leading-snug truncate"
-                        >
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="text-base sm:text-lg font-bold text-white leading-snug line-clamp-2">
                           {displayedFav.title}
                         </div>
-                        <div
-                          style={{ fontFamily: "'Montserrat', sans-serif" }}
-                          className="text-xs font-medium text-zinc-300 truncate"
-                        >
+                        <div className="text-xs font-medium text-zinc-300 truncate">
                           {displayedFav.artist}
                         </div>
                         <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/[0.08] border border-white/10 text-[11px] font-mono text-zinc-200">
-                          <Headphones className="w-3 h-3" style={{ color: accentColor }} />
+                          <Headphones className="w-3 h-3 shrink-0" style={{ color: accentColor }} />
                           <span>
                             {customFavTrack
                               ? 'Выбран вручную'
@@ -1008,7 +978,7 @@ export const ProfileView: React.FC = () => {
             </TiltCard3D>
           </motion.div>
 
-          {/* Top Artist #1 Spotlight Card (3D Tilt + 1px Border Rim) */}
+          {/* Top Artist #1 Spotlight Card */}
           <motion.div
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1016,36 +986,30 @@ export const ProfileView: React.FC = () => {
             className="lg:col-span-5"
           >
             <TiltCard3D
-              maxTilt={11}
+              maxTilt={7}
               style={{
-                borderColor: `${accentColor}38`,
-                boxShadow: `0 20px 56px rgba(0,0,0,0.42), 0 0 36px ${accentColor}16`
+                borderColor: `${accentColor}30`,
+                boxShadow: `0 18px 46px rgba(0,0,0,0.38)`
               }}
-              className="h-full rounded-[26px] mono-surface border p-6 flex flex-col justify-between gap-4 overflow-hidden"
+              className="h-full rounded-3xl mono-surface border p-5 sm:p-6 flex flex-col justify-between gap-4 overflow-hidden"
             >
             {(topArtist && (artistAvatars[topArtist.artist] || topArtist.coverUrl)) && (
               <img
                 src={(artistAvatars[topArtist.artist] || topArtist.coverUrl)!}
                 alt=""
-                className="absolute inset-0 w-full h-full object-cover opacity-20 blur-3xl scale-125 pointer-events-none"
+                className="absolute inset-0 w-full h-full object-cover opacity-16 blur-3xl scale-125 pointer-events-none"
               />
             )}
             <div
               style={{
-                background: `radial-gradient(circle at 85% 20%, ${accentColor}40 0%, transparent 62%)`
+                background: `radial-gradient(circle at 85% 20%, ${accentColor}26 0%, transparent 62%)`
               }}
               className="absolute inset-0 pointer-events-none"
             />
 
-            <div className="relative z-10 flex items-center justify-between">
-              <span
-                style={{
-                  fontFamily: "'Druk Wide Bold', sans-serif",
-                  color: accentColor
-                }}
-                className="text-[11px] uppercase tracking-[0.14em]"
-              >
-                АРТИСТ №1
+            <div className="relative z-10 flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                Артист №1
               </span>
               <span className="text-[11px] font-mono text-zinc-400">
                 {uniqueArtistsCount} арт.
@@ -1055,14 +1019,11 @@ export const ProfileView: React.FC = () => {
             {topArtist ? (
               <button
                 onClick={() => openArtistProfile(topArtist.artist)}
-                className="relative z-10 group flex items-center gap-4 p-3 rounded-2xl bg-black/35 hover:bg-black/50 border border-white/[0.10] backdrop-blur-xl transition-all text-left"
+                className="relative z-10 group flex items-center gap-4 p-3 rounded-2xl bg-black/45 hover:bg-black/60 border border-white/[0.10] backdrop-blur-xl transition-all text-left cursor-pointer"
               >
                 <div
-                  style={{
-                    borderColor: `${accentColor}60`,
-                    boxShadow: `0 10px 26px rgba(0,0,0,0.6), 0 0 20px ${accentColor}30`
-                  }}
-                  className="w-18 h-18 sm:w-20 sm:h-20 rounded-full overflow-hidden bg-zinc-900 border-2 shrink-0 flex items-center justify-center"
+                  style={{ borderColor: `${accentColor}50` }}
+                  className="w-20 h-20 rounded-full overflow-hidden bg-zinc-900 border-2 shrink-0 flex items-center justify-center shadow-lg"
                 >
                   {artistAvatars[topArtist.artist] || topArtist.coverUrl ? (
                     <img
@@ -1075,22 +1036,16 @@ export const ProfileView: React.FC = () => {
                   )}
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
-                  <div
-                    style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
-                    className="text-base sm:text-lg font-bold text-white leading-snug truncate"
-                  >
+                  <div className="text-base sm:text-lg font-bold text-white leading-snug truncate">
                     {topArtist.artist}
                   </div>
-                  <div
-                    style={{ fontFamily: "'Montserrat', sans-serif" }}
-                    className="text-xs text-zinc-400"
-                  >
+                  <div className="text-xs text-zinc-300">
                     {topArtist.plays} прослушиваний
                   </div>
                 </div>
               </button>
             ) : (
-              <div className="relative z-10 p-4 rounded-2xl bg-white/[0.04] border border-white/[0.08] text-xs text-zinc-400">
+              <div className="relative z-10 p-5 rounded-2xl bg-white/[0.04] border border-white/[0.08] text-xs text-zinc-400">
                 Послушайте треки, чтобы увидеть своего главного артиста.
               </div>
             )}
@@ -1098,11 +1053,11 @@ export const ProfileView: React.FC = () => {
           </motion.div>
         </div>
 
-        {/* ==================== TOP ARTISTS (BIG AVATARS WITH BOTTOM-LEFT NAME) ==================== */}
+        {/* ==================== TOP ARTISTS ==================== */}
         {stats.topArtists && stats.topArtists.length > 0 && (
-          <section className="space-y-3">
-            <h2 className="text-base font-extrabold font-display text-white">Твои артисты</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3.5">
+          <section className="space-y-3.5">
+            <h2 className="text-[15px] font-bold tracking-tight text-white">Твои артисты</h2>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
               {stats.topArtists.slice(0, 6).map((art, idx) => {
                 const imgSrc = artistAvatars[art.artist] || art.coverUrl;
                 return (
@@ -1113,12 +1068,12 @@ export const ProfileView: React.FC = () => {
                     transition={{ delay: idx * 0.04 }}
                   >
                     <TiltCard3D
-                      maxTilt={15}
-                      lift={5}
+                      maxTilt={11}
+                      lift={4}
                       onClick={() => openArtistProfile(art.artist)}
                       style={{
-                        borderColor: `${accentColor}30`,
-                        boxShadow: `0 12px 30px rgba(0,0,0,0.45)`
+                        borderColor: `${accentColor}28`,
+                        boxShadow: `0 12px 28px rgba(0,0,0,0.4)`
                       }}
                       className="group aspect-square rounded-2xl overflow-hidden border bg-zinc-950 text-left cursor-pointer"
                     >
@@ -1131,7 +1086,7 @@ export const ProfileView: React.FC = () => {
                     ) : (
                       <div
                         style={{
-                          background: `radial-gradient(circle at 30% 30%, ${accentColor}55, transparent 70%), #121216`
+                          background: `radial-gradient(circle at 30% 30%, ${accentColor}45, transparent 70%), #121216`
                         }}
                         className="w-full h-full flex items-center justify-center"
                       >
@@ -1139,14 +1094,11 @@ export const ProfileView: React.FC = () => {
                       </div>
                     )}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/25 to-transparent pointer-events-none" />
-                    <div className="absolute bottom-2.5 left-3 right-2.5 z-10 keep-white">
+                    <div className="absolute bottom-3 left-3 right-3 z-10 keep-white">
                       <div className="text-xs font-bold text-white leading-tight truncate drop-shadow">
                         {art.artist}
                       </div>
-                      <div
-                        style={{ fontFamily: "'Montserrat', sans-serif" }}
-                        className="text-[10px] font-medium text-white/80 mt-0.5"
-                      >
+                      <div className="text-[11px] font-medium text-white/75 mt-0.5">
                         {art.plays} просл.
                       </div>
                     </div>
@@ -1161,31 +1113,31 @@ export const ProfileView: React.FC = () => {
         {/* ==================== RECENT LIKED TRACKS ==================== */}
         {likedTracks.length > 0 && (
           <section
-            style={{ borderColor: `${accentColor}26` }}
-            className="rounded-[26px] mono-surface border p-5 space-y-3"
+            style={{ borderColor: `${accentColor}24` }}
+            className="rounded-3xl mono-surface border p-5 sm:p-6 space-y-4"
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <Heart className="w-4 h-4 fill-current" style={{ color: accentColor }} />
-                <h2 className="text-base font-extrabold font-display text-white">Любимые треки</h2>
+                <Heart className="w-4 h-4 fill-current shrink-0" style={{ color: accentColor }} />
+                <h2 className="text-[15px] font-bold tracking-tight text-white">Любимые треки</h2>
                 <span className="text-xs font-mono text-zinc-400">({likedTracks.length})</span>
               </div>
               <button
                 onClick={() => playTrack(likedTracks[0], likedTracks)}
-                style={{ backgroundColor: accentColor }}
-                className="px-3.5 py-1.5 rounded-full text-black text-[11px] font-bold flex items-center gap-1.5 hover:brightness-110 transition-all shadow-md"
+                style={{ backgroundColor: accentColor, color: getContrastInk(accentColor) }}
+                className="h-8 px-3.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 hover:brightness-110 transition-all shadow-md cursor-pointer"
               >
-                <Play className="w-3 h-3 fill-current" />
+                <Play className="w-3.5 h-3.5 fill-current" />
                 <span>Включить все</span>
               </button>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {likedTracks.slice(0, 10).map((t, idx) => (
                 <button
                   key={`${t.id}_${idx}`}
                   onClick={() => playTrack(t, likedTracks)}
-                  className="group flex items-center gap-3 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] transition-colors text-left"
+                  className="group flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] border border-white/[0.06] hover:border-white/[0.12] transition-colors text-left cursor-pointer min-w-0"
                 >
                   <div className="relative w-10 h-10 rounded-lg overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center">
                     {t.coverUrl ? (
@@ -1199,9 +1151,9 @@ export const ProfileView: React.FC = () => {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="text-xs font-semibold text-white truncate">{t.title}</div>
-                    <div className="text-[11px] text-zinc-400 truncate">{t.artist}</div>
+                    <div className="text-[11px] text-zinc-400 truncate mt-0.5">{t.artist}</div>
                   </div>
-                  <span className="text-[11px] font-mono text-zinc-500 shrink-0 pr-1">
+                  <span className="text-[11px] font-mono text-zinc-400 shrink-0 pr-1 tabular-nums">
                     {formatDuration(t.duration)}
                   </span>
                 </button>
