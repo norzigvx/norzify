@@ -1152,9 +1152,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (playSeq === myPlaySeq) set({ coverPalette, coverBloomColor: coverPalette.cssPrimary });
       });
 
-      // Smart 3s retry + 2s final watchdog (5s total):
-      // If track stalls for 3s, automatically restart playback once; if still not playing after +2s (5s total), skip!
-      let retriedOnce = false;
+      // Atomic 3s retry + 2s final watchdog (5s total) with attemptId guard (zero race conditions!)
+      let activeAttempt = 0;
       let loadFinished = false;
       const clearLoadTimers = () => {
         loadFinished = true;
@@ -1162,48 +1161,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         window.clearTimeout(loadWatchdog);
       };
 
-      const startPlaybackAttempt = async (allowCrossfade: boolean) => {
-        const url = window.norzi ? await window.norzi.resolvePlaybackUrl(track) : track.sourceUrl || '';
-        if (playSeq !== myPlaySeq || loadFinished) return false;
-        await audioEngine.playUrl(url, track.replayGainDb || 0, allowCrossfade, track.duration || 0);
-        if (playSeq !== myPlaySeq || loadFinished) return false;
-        return true;
-      };
-
-      const retryWatchdog = window.setTimeout(() => {
-        if (playSeq === myPlaySeq && !loadFinished && get().isLoadingTrack && !retriedOnce) {
-          retriedOnce = true;
-          audioEngine.stopImmediately();
-          startPlaybackAttempt(false)
-            .then((ok) => {
-              if (!ok) return;
-              clearLoadTimers();
-              set({ isLoadingTrack: false, isPlaying: true, duration: track.duration || get().duration });
-            })
-            .catch(() => {
-              // Let the 5s final watchdog skip cleanly if retry also fails
-            });
-        }
-      }, 3000);
-
-      const loadWatchdog = window.setTimeout(() => {
-        if (playSeq === myPlaySeq && !loadFinished && get().isLoadingTrack) {
-          clearLoadTimers();
-          if (get().queue.length > 1) {
-            get().setToast('Трек не загрузился за 5 сек — переключаем на следующий');
-            get().nextTrack(true);
-          } else {
-            set({ isLoadingTrack: false, isPlaying: false });
-            get().setToast('Не удалось загрузить трек за 5 сек');
-          }
-        }
-      }, 5000);
-
-      try {
-        const ok = await startPlaybackAttempt(shouldCrossfade);
+      const finishPlaybackSuccess = () => {
+        if (playSeq !== myPlaySeq || loadFinished) return;
         clearLoadTimers();
-        if (!ok) return;
-
         set({ isLoadingTrack: false, isPlaying: true, duration: track.duration || get().duration });
         // Reset smart play-counting session (play is recorded only after >= 15s real listening!)
         activeTrackListenSec = 0;
@@ -1229,7 +1189,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             updateCloudPresence(track, true, room?.id).catch(() => {});
             if (room && get().isRoomHost && !applyingRemoteRoom) {
               const s = get();
-              const fxTrack = { ...track, _roomFx: { audioFx: s.audioFx, playbackRate: s.playbackRate, preservePitch: s.preservePitch } } as any;
+              const fxTrack = {
+                ...track,
+                _roomFx: { audioFx: s.audioFx, playbackRate: s.playbackRate, preservePitch: s.preservePitch }
+              } as any;
               updateListeningRoom(room.id, fxTrack, true, 0).catch(() => {});
             }
           }
@@ -1242,12 +1205,56 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           }
         }
         get().refillWaveIfNeeded();
-      } catch (err: any) {
-        clearLoadTimers();
-        if (playSeq !== myPlaySeq || err?.name === 'AbortError') return;
-        set({ isLoadingTrack: false, isPlaying: false });
-        get().setToast(err?.message || 'Ошибка воспроизведения');
-      }
+      };
+
+      const runAttempt = async (allowCrossfade: boolean, isRetry = false) => {
+        const myAttempt = ++activeAttempt;
+        try {
+          const url = window.norzi ? await window.norzi.resolvePlaybackUrl(track) : track.sourceUrl || '';
+          if (playSeq !== myPlaySeq || myAttempt !== activeAttempt || loadFinished) return;
+
+          await audioEngine.playUrl(url, track.replayGainDb || 0, allowCrossfade, track.duration || 0);
+          if (playSeq !== myPlaySeq || myAttempt !== activeAttempt || loadFinished) return;
+
+          finishPlaybackSuccess();
+        } catch (err: any) {
+          // If this attempt was superseded by our 3s retry or another track switch, ignore silently!
+          if (playSeq !== myPlaySeq || myAttempt !== activeAttempt || loadFinished) return;
+          if (err?.name === 'AbortError') return;
+          if (!isRetry) {
+            // Immediate single retry on real error instead of giving up
+            audioEngine.stopImmediately();
+            void runAttempt(false, true);
+            return;
+          }
+          clearLoadTimers();
+          set({ isLoadingTrack: false, isPlaying: false });
+          get().setToast(err?.message || 'Ошибка воспроизведения');
+        }
+      };
+
+      const retryWatchdog = window.setTimeout(() => {
+        if (playSeq === myPlaySeq && !loadFinished && get().isLoadingTrack) {
+          audioEngine.stopImmediately();
+          void runAttempt(false, true);
+        }
+      }, 3000);
+
+      const loadWatchdog = window.setTimeout(() => {
+        if (playSeq === myPlaySeq && !loadFinished && get().isLoadingTrack) {
+          activeAttempt++;
+          clearLoadTimers();
+          if (get().queue.length > 1) {
+            get().setToast('Трек не загрузился за 5 сек — переключаем на следующий');
+            get().nextTrack(true);
+          } else {
+            set({ isLoadingTrack: false, isPlaying: false });
+            get().setToast('Не удалось загрузить трек за 5 сек');
+          }
+        }
+      }, 5000);
+
+      await runAttempt(shouldCrossfade, false);
     },
 
     togglePlay: async () => {
