@@ -41,6 +41,7 @@ import { SourceBadge } from './SourceBadge';
 import { ArtistCredits } from './ArtistCredits';
 import { splitArtists } from '../utils/artists';
 import { CloudProfile, getCloudFriendships } from '../services/cloudService';
+import { getThemeBloomColor, getThemeBloomRgb, isCoverDrivenTheme } from '../utils/themeColors';
 
 interface ParsedOutputDevice {
   deviceId: string;
@@ -329,7 +330,11 @@ export const PlayerBar: React.FC = () => {
     (audioFx.audio8D ? 1 : 0) +
     (audioFx.slowed ? 1 : 0) +
     (audioFx.nightcore ? 1 : 0);
-  const fxAccent = coverBloomColor || '#FFFFFF';
+  const coverDrivenTheme = isCoverDrivenTheme(settings.theme);
+  const fxAccent =
+    (coverDrivenTheme ? coverBloomColor : getThemeBloomColor(settings.theme, settings.customTheme)) ||
+    coverBloomColor ||
+    '#FFFFFF';
   const fxAccentText = isLightColor(fxAccent) ? '#000000' : '#FFFFFF';
 
   const calcFromClientX = (clientX: number) => {
@@ -491,10 +496,13 @@ export const PlayerBar: React.FC = () => {
   const showCover = settings.miniPlayerShowCover ?? true;
   const showSource = settings.miniPlayerShowSource ?? true;
   const glowBorder = settings.miniPlayerGlowBorder ?? false;
-  const capsuleFillColor = React.useMemo(
-    () => getDeepCapsuleFillColor(coverPalette, isLightTheme),
-    [coverPalette, isLightTheme]
-  );
+  const capsuleFillColor = React.useMemo(() => {
+    if (!coverDrivenTheme) {
+      const rgb = getThemeBloomRgb(settings.theme, settings.customTheme);
+      return getDeepCapsuleFillColor(rgb ? { primary: rgb } : null, isLightTheme);
+    }
+    return getDeepCapsuleFillColor(coverPalette, isLightTheme);
+  }, [coverDrivenTheme, settings.theme, settings.customTheme?.bloomColor, coverPalette, isLightTheme]);
   const waveformBars = React.useMemo(
     () => buildWaveformHeights(currentTrack?.id || 'norzify-wave', 44),
     [currentTrack?.id]
@@ -1248,14 +1256,13 @@ export const PlayerBar: React.FC = () => {
                 exit={{ opacity: 0, y: 12, scale: 0.94, filter: 'blur(6px)' }}
                 transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                 style={{
-                  borderColor: `${fxAccent}35`,
-                  boxShadow: `0 25px 70px rgba(0,0,0,0.88), 0 0 45px ${fxAccent}26`
+                  boxShadow: `0 25px 70px rgba(0,0,0,0.88), 0 0 42px ${fxAccent}24`
                 }}
-                className="absolute bottom-12 right-0 w-[348px] rounded-3xl bg-[#08080b]/95 backdrop-blur-2xl border overflow-hidden z-50 origin-bottom-right"
+                className="absolute bottom-12 right-0 w-[332px] rounded-3xl bg-[#08080b]/94 backdrop-blur-2xl overflow-hidden z-50 origin-bottom-right"
               >
-                {/* Cover-Color Bloom Backdrop inside panel */}
+                {/* Bloom Backdrop inside panel */}
                 <div className="absolute inset-0 pointer-events-none overflow-hidden">
-                  {currentTrack?.coverUrl && (
+                  {coverDrivenTheme && currentTrack?.coverUrl && (
                     <img
                       src={currentTrack.coverUrl}
                       alt=""
@@ -1270,117 +1277,91 @@ export const PlayerBar: React.FC = () => {
                   />
                 </div>
 
-                <div className="relative z-10 p-4 space-y-3.5">
+                <div className="relative z-10 p-4 space-y-3">
                   {/* Header */}
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
                     <div className="flex items-center gap-2">
                       <span
                         style={{ backgroundColor: fxAccent, boxShadow: `0 0 12px ${fxAccent}` }}
-                        className="w-2 h-2 rounded-full"
+                        className="w-1.5 h-1.5 rounded-full"
                       />
-                      <span className="text-xs font-druk tracking-wide text-white">AUDIO FX</span>
-                      <span className="text-[10px] text-zinc-400 font-mono">
-                        {activeFxCount > 0 ? `${activeFxCount} актив.` : 'Real-Time'}
+                      <span className="text-[11px] font-medium uppercase tracking-[0.22em] text-white/90">
+                        FX
                       </span>
                     </div>
                     {activeFxCount > 0 && (
                       <button
                         onClick={resetAudioFx}
-                        className="px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-[10px] text-zinc-200 flex items-center gap-1 transition-colors"
+                        className="px-2 py-0.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-[10px] text-zinc-300 flex items-center gap-1 transition-colors"
+                        title="Сбросить эффекты"
                       >
-                        <RotateCcw className="w-3 h-3" />
-                        Сброс
+                        <RotateCcw className="w-2.5 h-2.5" />
+                        <span>Сброс</span>
                       </button>
                     )}
                   </div>
 
-                  {/* Combinable FX Cards */}
-                  <div className="grid grid-cols-2 gap-2">
+                  {/* Minimalist Combinable FX Cards (borderless) */}
+                  <div className="grid grid-cols-2 gap-1.5">
                     {[
                       {
                         key: 'reverb' as const,
                         label: 'Reverb',
-                        sub: 'Студийный зал',
-                        icon: <Waves className="w-4 h-4" />,
+                        icon: <Waves className="w-3.5 h-3.5" />,
                         active: audioFx.reverb
                       },
                       {
                         key: 'bassBoost' as const,
-                        label: 'Bass Boost',
-                        sub: 'Глубокий бас',
-                        icon: <Speaker className="w-4 h-4" />,
+                        label: 'Bass',
+                        icon: <Speaker className="w-3.5 h-3.5" />,
                         active: audioFx.bassBoost
                       },
                       {
                         key: 'audio8D' as const,
-                        label: '8D Audio',
-                        sub: 'Объём 360°',
-                        icon: <Orbit className="w-4 h-4" />,
+                        label: '8D',
+                        icon: <Orbit className="w-3.5 h-3.5" />,
                         active: audioFx.audio8D
                       },
                       {
                         key: 'slowed' as const,
                         label: 'Slowed',
-                        sub: audioFx.nightcore ? 'Заменит Nightcore' : '0.82x · Атмосфера',
-                        icon: <Rewind className="w-4 h-4" />,
+                        icon: <Rewind className="w-3.5 h-3.5" />,
                         active: audioFx.slowed
                       },
                       {
                         key: 'nightcore' as const,
                         label: 'Nightcore',
-                        sub: audioFx.slowed ? 'Заменит Slowed' : '1.24x · Драйв',
-                        icon: <Zap className="w-4 h-4" />,
+                        icon: <Zap className="w-3.5 h-3.5" />,
                         active: audioFx.nightcore
                       }
                     ].map((item, idx) => (
                       <motion.button
                         key={item.key}
-                        whileTap={{ scale: 0.96 }}
+                        whileTap={{ scale: 0.97 }}
                         onClick={() => toggleAudioFx(item.key)}
                         style={
                           item.active
                             ? {
                                 backgroundColor: fxAccent,
                                 color: fxAccentText,
-                                borderColor: fxAccent,
-                                boxShadow: `0 0 24px ${fxAccent}55`
+                                boxShadow: `0 0 22px ${fxAccent}48`
                               }
                             : undefined
                         }
-                        className={`p-3 rounded-2xl border text-left transition-all flex items-center gap-2.5 ${
-                          idx === 4 ? 'col-span-2' : ''
+                        className={`px-3 py-2.5 rounded-2xl text-left transition-all flex items-center gap-2.5 ${
+                          idx === 4 ? 'col-span-2 justify-center' : ''
                         } ${
                           item.active
                             ? ''
-                            : 'bg-white/[0.04] border-white/[0.09] text-white hover:bg-white/[0.09] hover:border-white/20'
+                            : 'bg-white/[0.04] text-zinc-200 hover:bg-white/[0.09] hover:text-white'
                         }`}
                       >
-                        <div
-                          style={
-                            item.active
-                              ? {
-                                  backgroundColor: isLightColor(fxAccent)
-                                    ? 'rgba(0,0,0,0.14)'
-                                    : 'rgba(255,255,255,0.18)'
-                                }
-                              : undefined
-                          }
-                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
-                            item.active ? '' : 'bg-white/[0.07] text-zinc-300'
-                          }`}
-                        >
+                        <span className={item.active ? 'opacity-90' : 'text-zinc-400'}>
                           {item.icon}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold truncate">{item.label}</div>
-                          <div
-                            className={`text-[10px] truncate ${
-                              item.active ? 'opacity-80' : 'text-zinc-400'
-                            }`}
-                          >
-                            {item.sub}
-                          </div>
-                        </div>
+                        </span>
+                        <span className="text-[12px] font-medium tracking-wide truncate">
+                          {item.label}
+                        </span>
                       </motion.button>
                     ))}
                   </div>
@@ -1395,7 +1376,7 @@ export const PlayerBar: React.FC = () => {
                         transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                         className="overflow-hidden"
                       >
-                        <div className="space-y-2.5 pt-2.5 border-t border-white/10">
+                        <div className="space-y-2.5 pt-2.5">
                           {audioFx.reverb && (
                             <div className="flex items-center gap-2.5">
                               <span className="text-[10px] text-zinc-300 w-16 shrink-0">Reverb</span>
@@ -1461,48 +1442,44 @@ export const PlayerBar: React.FC = () => {
                     )}
                   </AnimatePresence>
 
-                  {/* Embedded Playback Speed Control inside AUDIO FX */}
-                  <div className="pt-2.5 border-t border-white/[0.08] space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[10px] font-mono uppercase tracking-wider text-zinc-400">
+                  {/* Minimalist Playback Speed Slider inside FX (no preset buttons) */}
+                  <div className="pt-1.5 space-y-2">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-medium tracking-wider uppercase text-zinc-400">
                         Скорость
                       </span>
-                      <span className="text-[10px] font-mono font-bold text-white">
-                        {playbackRate.toFixed(2).replace(/\.00$/, '.0')}x
+                      <span className="font-mono font-semibold text-white">
+                        {playbackRate.toFixed(2).replace(/\.00$/, '.0')}×
                       </span>
                     </div>
-                    <input
-                      type="range"
-                      min={0.6}
-                      max={1.6}
-                      step={0.05}
-                      value={playbackRate}
-                      onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value), preservePitch)}
-                      style={{ accentColor: fxAccent }}
-                      className="w-full h-1 cursor-pointer"
-                    />
-                    <div className="grid grid-cols-5 gap-1">
-                      {[
-                        { label: '0.8x', rate: 0.8, pitch: false },
-                        { label: '0.9x', rate: 0.9, pitch: true },
-                        { label: '1.0x', rate: 1.0, pitch: true },
-                        { label: '1.15x', rate: 1.15, pitch: true },
-                        { label: '1.25x', rate: 1.25, pitch: false }
-                      ].map((opt) => {
-                        const active = Math.abs(playbackRate - opt.rate) < 0.01;
-                        return (
-                          <button
-                            key={opt.label}
-                            onClick={() => setPlaybackSpeed(opt.rate, opt.pitch)}
-                            style={active ? { backgroundColor: fxAccent, color: fxAccentText } : undefined}
-                            className={`py-1 rounded-lg text-[10px] font-mono font-semibold transition-colors ${
-                              active ? '' : 'bg-white/[0.06] text-zinc-300 hover:bg-white/[0.12]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
+                    <div className="relative h-5 flex items-center">
+                      <div className="w-full h-1 rounded-full bg-white/[0.08] overflow-hidden">
+                        <div
+                          style={{
+                            width: `${Math.max(0, Math.min(100, ((playbackRate - 0.6) / 1.0) * 100))}%`,
+                            backgroundColor: fxAccent,
+                            boxShadow: `0 0 10px ${fxAccent}`
+                          }}
+                          className="h-full rounded-full transition-[width] duration-75"
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={0.6}
+                        max={1.6}
+                        step={0.05}
+                        value={playbackRate}
+                        onChange={(e) => setPlaybackSpeed(parseFloat(e.target.value), preservePitch)}
+                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                      />
+                      <div
+                        style={{
+                          left: `calc(${Math.max(0, Math.min(100, ((playbackRate - 0.6) / 1.0) * 100))}% - 6px)`,
+                          backgroundColor: '#FFFFFF',
+                          boxShadow: `0 0 10px ${fxAccent}`
+                        }}
+                        className="pointer-events-none absolute w-3 h-3 rounded-full transition-[left] duration-75"
+                      />
                     </div>
                   </div>
                 </div>
@@ -1592,10 +1569,9 @@ export const PlayerBar: React.FC = () => {
                 exit={{ opacity: 0, y: 12, scale: 0.94, filter: 'blur(6px)' }}
                 transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                 style={{
-                  borderColor: `${fxAccent}35`,
-                  boxShadow: `0 25px 70px rgba(0,0,0,0.88), 0 0 45px ${fxAccent}26`
+                  boxShadow: `0 25px 70px rgba(0,0,0,0.88), 0 0 42px ${fxAccent}24`
                 }}
-                className="absolute bottom-12 right-0 w-[348px] rounded-3xl bg-[#08080b]/95 backdrop-blur-2xl border overflow-hidden z-50 origin-bottom-right"
+                className="absolute bottom-12 right-0 w-[332px] rounded-3xl bg-[#08080b]/94 backdrop-blur-2xl overflow-hidden z-50 origin-bottom-right"
               >
                 {/* Cover-Color Bloom Backdrop inside panel */}
                 <div className="absolute inset-0 pointer-events-none overflow-hidden">

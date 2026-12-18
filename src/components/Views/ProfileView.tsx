@@ -259,6 +259,21 @@ export const ProfileView: React.FC = () => {
     };
   }, [user?.id, stats.topArtists?.length]);
 
+  const [bgParallax, setBgParallax] = useState({ x: 0, y: 0 });
+  useEffect(() => {
+    if (!user?.backgroundUrl || settings.gameMode) {
+      setBgParallax({ x: 0, y: 0 });
+      return;
+    }
+    const onMove = (e: MouseEvent) => {
+      const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 16;
+      const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 12;
+      setBgParallax({ x: nx, y: ny });
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    return () => window.removeEventListener('mousemove', onMove);
+  }, [user?.backgroundUrl, settings.gameMode]);
+
   const hoursCovers = useMemo(
     () =>
       uniqueCoverItems([
@@ -343,8 +358,11 @@ export const ProfileView: React.FC = () => {
     WebkitTextStroke: panelIsLight ? '1.8px rgba(9, 9, 11, 0.92)' : '1.8px rgba(255, 255, 255, 0.94)',
     paintOrder: 'stroke fill'
   };
-  const customSurfaceBg = getProfilePanelSurfaceBg(panelTheme);
-  const showProfileBloom = panelTheme.bloom !== false;
+  const glassOpacity = Math.max(0.04, Math.min(0.85, settings.profileGlassOpacity ?? 0.16));
+  const customSurfaceBg = isTransparentStatsBloom
+    ? `rgba(18, 18, 24, ${glassOpacity.toFixed(2)})`
+    : getProfilePanelSurfaceBg(panelTheme);
+  const showProfileBloom = !isTransparentStatsBloom && panelTheme.bloom !== false;
 
   const copyId = () => {
     const tag = formatNorziTag(user.numericId);
@@ -362,7 +380,8 @@ export const ProfileView: React.FC = () => {
       data-theme="oled"
       data-profile-bloom={showProfileBloom ? 'on' : 'off'}
       data-profile-panel-light={panelIsLight ? 'true' : 'false'}
-      data-profile-panel-glass={panelTheme.mode === 'glass' || isTransparentStatsBloom ? 'true' : 'false'}
+      data-profile-panel-glass={!isTransparentStatsBloom && panelTheme.mode === 'glass' ? 'true' : 'false'}
+      data-profile-panel-transparent={isTransparentStatsBloom ? 'true' : 'false'}
       className="relative h-full overflow-y-auto text-white sidebar-safe-inset"
       style={
         {
@@ -375,7 +394,7 @@ export const ProfileView: React.FC = () => {
         } as React.CSSProperties
       }
     >
-      {/* Optional Custom Profile Background Image (with user-configurable dim & blur) */}
+      {/* Optional Custom Profile Background Image (with aspect-preserving parallax, dim & blur) */}
       {user.backgroundUrl && (
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
           <img
@@ -383,9 +402,9 @@ export const ProfileView: React.FC = () => {
             alt=""
             style={{
               filter: bgBlur > 0 ? `blur(${bgBlur}px)` : undefined,
-              transform: `scale(${1 + bgBlur * 0.004})`
+              transform: `translate3d(${(-bgParallax.x).toFixed(1)}px, ${(-bgParallax.y).toFixed(1)}px, 0) scale(${(1.06 + bgBlur * 0.004).toFixed(3)})`
             }}
-            className="w-full h-full object-cover opacity-85 transition-all duration-300"
+            className="w-full h-full object-cover opacity-85 transition-transform duration-300 ease-out"
           />
           <div
             style={{
@@ -429,8 +448,8 @@ export const ProfileView: React.FC = () => {
             maxTilt={3.5}
             lift={2}
             style={{
-              borderColor: `${accentColor}30`,
-              boxShadow: `0 20px 60px rgba(0,0,0,0.45)`
+              borderColor: isTransparentStatsBloom ? 'rgba(255,255,255,0.14)' : `${accentColor}30`,
+              boxShadow: isTransparentStatsBloom ? 'none' : `0 20px 60px rgba(0,0,0,0.45)`
             }}
             className="rounded-3xl mono-surface border"
           >

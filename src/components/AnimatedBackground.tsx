@@ -129,7 +129,7 @@ export const AnimatedBackground: React.FC = () => {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
 
   useEffect(() => {
-    if (settings.gameMode || !settings.parallaxGrid || !settings.animatedBg) {
+    if (settings.gameMode) {
       setOffset({ x: 0, y: 0 });
       return;
     }
@@ -140,7 +140,7 @@ export const AnimatedBackground: React.FC = () => {
     };
     window.addEventListener('mousemove', onMove, { passive: true });
     return () => window.removeEventListener('mousemove', onMove);
-  }, [settings.gameMode, settings.parallaxGrid, settings.animatedBg]);
+  }, [settings.gameMode]);
 
   const isGlowActive = settings.theme === 'glow' && Boolean(currentTrack);
   const isNoBloomTheme =
@@ -188,6 +188,21 @@ export const AnimatedBackground: React.FC = () => {
       style={{ backgroundColor: 'var(--bg-base)' }}
       className="fixed inset-0 pointer-events-none overflow-hidden z-0 transition-colors duration-[3000ms] ease-out"
     >
+      {/* Custom Theme Background Image / GIF with Smooth Aspect-Preserving Parallax */}
+      {settings.theme === 'custom' && settings.customTheme?.backgroundUrl && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          <img
+            src={settings.customTheme.backgroundUrl}
+            alt=""
+            style={{
+              transform: `translate3d(${(-offset.x * 0.65).toFixed(1)}px, ${(-offset.y * 0.65).toFixed(1)}px, 0) scale(1.06)`
+            }}
+            className="w-full h-full object-cover opacity-80 transition-transform duration-300 ease-out"
+          />
+          <div className="absolute inset-0 bg-black/45" />
+        </div>
+      )}
+
       {/* Full-App Immersive Blurred Cover Wash for Glow Theme (silky 3-second crossfade between tracks) */}
       <AnimatePresence initial={false}>
         {isGlowActive && currentTrack?.coverUrl && (

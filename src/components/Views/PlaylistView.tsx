@@ -22,6 +22,7 @@ import { usePlayerStore } from '../../store/usePlayerStore';
 import { TrackList } from '../TrackList';
 import { TiltCard3D } from '../TiltCard3D';
 import { extractCoverPalette } from '../../utils/colorExtractor';
+import { getThemeBloomRgb, isCoverDrivenTheme } from '../../utils/themeColors';
 
 type PlaylistSort = 'default' | 'title' | 'artist' | 'duration' | 'popular';
 
@@ -47,7 +48,8 @@ export const PlaylistView: React.FC = () => {
     setPlaylistCover,
     openPlaylistModal,
     deletePlaylist,
-    setToast
+    setToast,
+    settings
   } = usePlayerStore();
 
   const [filter, setFilter] = useState('');
@@ -82,8 +84,15 @@ export const PlaylistView: React.FC = () => {
   const isShared = Boolean(playlist?.isSharedFromFriend);
 
   const effectiveCoverUrl = playlist?.coverUrl || activePlaylistTracks[0]?.coverUrl || null;
+  const coverDriven = isCoverDrivenTheme(settings.theme);
+  const themeRgb = getThemeBloomRgb(settings.theme, settings.customTheme);
+
   useEffect(() => {
     let cancelled = false;
+    if (!coverDriven) {
+      setCoverRgb(themeRgb || [139, 92, 246]);
+      return;
+    }
     if (!effectiveCoverUrl) {
       setCoverRgb([255, 255, 255]);
       return;
@@ -98,7 +107,7 @@ export const PlaylistView: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [effectiveCoverUrl]);
+  }, [effectiveCoverUrl, coverDriven, settings.theme, settings.customTheme?.bloomColor]);
 
   const plRgba = (alpha: number) => `rgba(${coverRgb[0]}, ${coverRgb[1]}, ${coverRgb[2]}, ${alpha})`;
   const bloomBtnStyle: React.CSSProperties = {

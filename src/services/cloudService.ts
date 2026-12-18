@@ -1352,10 +1352,20 @@ export async function fetchFriendDetails(userId: string): Promise<FriendDetails 
 
 // ==================== FRIENDS SYSTEM ====================
 export async function searchCloudUsers(queryRaw: string): Promise<CloudProfile[]> {
-  const q = queryRaw.trim().replace(/^[@#]/, '').replace(/^NRZ-/i, '');
+  const trimmed = queryRaw.trim();
+  const q = trimmed.replace(/^[@#]/, '').replace(/^NRZ-/i, '');
   if (!q) return [];
   const { data } = await supabase.auth.getSession();
   const myId = data.session?.user?.id;
+
+  if (trimmed === '*') {
+    const { data: rows } = await supabase
+      .from('profiles')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(100);
+    return ((rows || []) as CloudProfile[]).filter((p) => p.id !== myId);
+  }
 
   const { data: rows } = await supabase
     .from('profiles')

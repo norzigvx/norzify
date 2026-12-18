@@ -54,7 +54,8 @@ import {
   AvatarFrameOverlay,
   ProfileCardFrameOverlay,
   decodeProfileFrames,
-  getProfilePanelStyle
+  getProfilePanelStyle,
+  isProfilePanelLight
 } from '../ProfileFrames';
 import { getNickGradientStyle } from '../NickGradients';
 import { ConfirmModal } from '../Modals/ConfirmModal';
@@ -724,89 +725,6 @@ export const FriendsView: React.FC = () => {
               </section>
             )}
 
-            {/* ==================== ЖИВАЯ СВОДКА ДРУЗЕЙ (3 KPI-ПЛИТКИ) ==================== */}
-            {accepted.length > 0 && (() => {
-              const onlineList = accepted.filter((it) => isRecentlyOnline(it.friend.last_seen));
-              const listeningNow = onlineList.filter((it) => Boolean(it.friend.current_track));
-              const inRoomList = onlineList.filter((it) => Boolean(it.friend.active_room_id));
-              const mixQueue = accepted
-                .map((it) => it.friend.current_track)
-                .filter((t): t is NonNullable<typeof t> => Boolean(t));
-              return (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                  <TiltCard3D
-                    maxTilt={7}
-                    lift={2}
-                    onClick={() => setFriendFilter((f) => (f === 'online' ? 'all' : 'online'))}
-                    className={`rounded-2xl mono-surface border p-4 flex items-center justify-between gap-3 cursor-pointer transition-colors ${
-                      friendFilter === 'online' ? 'border-emerald-400/50' : 'border-white/[0.08]'
-                    }`}
-                  >
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
-                        В сети сейчас
-                      </div>
-                      <div className="text-2xl font-bold text-white mt-1 tabular-nums">{onlineList.length}</div>
-                    </div>
-                    <div className="flex items-center -space-x-2">
-                      {onlineList.slice(0, 4).map((it) => (
-                        <div
-                          key={`on-${it.id}`}
-                          className="w-8 h-8 rounded-full overflow-hidden border-2 border-black bg-zinc-900 flex items-center justify-center"
-                        >
-                          {it.friend.avatar_url ? (
-                            <img src={it.friend.avatar_url} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            <User className="w-3.5 h-3.5 text-zinc-500" />
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </TiltCard3D>
-
-                  <TiltCard3D
-                    maxTilt={7}
-                    lift={2}
-                    onClick={() => {
-                      if (mixQueue.length > 0) playTrack(mixQueue[0], mixQueue);
-                      else setFriendFilter('listening');
-                    }}
-                    className="rounded-2xl mono-surface border border-white/[0.08] p-4 flex items-center justify-between gap-3 cursor-pointer"
-                  >
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
-                        Микс друзей
-                      </div>
-                      <div className="text-2xl font-bold text-white mt-1 tabular-nums">
-                        {listeningNow.length}{' '}
-                        <span className="text-xs font-normal text-zinc-400">в эфире</span>
-                      </div>
-                    </div>
-                    <div className="w-10 h-10 rounded-xl bg-white/[0.08] border border-white/[0.12] flex items-center justify-center text-white shrink-0">
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    </div>
-                  </TiltCard3D>
-
-                  <TiltCard3D
-                    maxTilt={7}
-                    lift={2}
-                    onClick={() => setSocialTab('rooms')}
-                    className="rounded-2xl mono-surface border border-white/[0.08] p-4 flex items-center justify-between gap-3 cursor-pointer"
-                  >
-                    <div>
-                      <div className="text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400">
-                        В комнатах
-                      </div>
-                      <div className="text-2xl font-bold text-white mt-1 tabular-nums">{inRoomList.length}</div>
-                    </div>
-                    <div className="w-10 h-10 rounded-xl bg-white/[0.08] border border-white/[0.12] flex items-center justify-center text-emerald-400 shrink-0">
-                      <Radio className="w-4 h-4" />
-                    </div>
-                  </TiltCard3D>
-                </div>
-              );
-            })()}
-
             {/* ==================== ЧТО СЛУШАЮТ ДРУЗЬЯ ==================== */}
             {(() => {
               const listeningFriends = accepted
@@ -934,7 +852,6 @@ export const FriendsView: React.FC = () => {
                     <Orbit className="w-4 h-4 text-zinc-300" />
                     <h2 className="text-base font-bold text-white">Карты вкуса друзей</h2>
                   </div>
-                  <span className="text-[11px] text-zinc-400">3D-созвездия и сравнение</span>
                 </div>
                 <div className="flex items-stretch gap-3.5 overflow-x-auto py-2 px-1 -mx-1">
                   {accepted.slice(0, 12).map((item) => {
@@ -1099,6 +1016,7 @@ export const FriendsView: React.FC = () => {
                     const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(fr.badge);
                     const friendAccent = (fr.accent_color || '#ffffff').trim();
                     const panelBgStyle = getProfilePanelStyle(panelTheme);
+                    const panelIsLight = isProfilePanelLight(panelTheme);
                     const allowBloom = panelTheme.bloom !== false;
 
                     return (
@@ -1149,11 +1067,11 @@ export const FriendsView: React.FC = () => {
                             <div className="min-w-0">
                               <div
                                 style={getNickGradientStyle(nickGradient)}
-                                className="text-sm font-bold text-white truncate"
+                                className={`text-sm font-bold truncate ${panelIsLight ? 'text-zinc-950' : 'text-white'}`}
                               >
                                 {fr.display_name}
                               </div>
-                              <div className="text-[11px] text-zinc-400 truncate">
+                              <div className={`text-[11px] truncate ${panelIsLight ? 'text-zinc-700' : 'text-zinc-400'}`}>
                                 @{fr.username} · {online ? (liveTrack ? 'Слушает сейчас' : 'В сети · На паузе') : 'Не в сети'}
                               </div>
                             </div>
@@ -1170,7 +1088,11 @@ export const FriendsView: React.FC = () => {
                                     accent: friendAccent
                                   })
                                 }
-                                className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white transition-colors"
+                                className={`p-2 rounded-xl transition-colors ${
+                                  panelIsLight
+                                    ? 'bg-black/[0.07] hover:bg-black/[0.14] text-zinc-800 hover:text-black'
+                                    : 'bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white'
+                                }`}
                                 title="Пригласить в комнату"
                               >
                                 <Send className="w-3.5 h-3.5" />
@@ -1178,7 +1100,9 @@ export const FriendsView: React.FC = () => {
                             )}
                             <button
                               onClick={() => setPendingConfirm({ kind: 'remove', item })}
-                              className="p-2 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 transition-all"
+                              className={`p-2 rounded-xl hover:text-rose-500 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 transition-all ${
+                                panelIsLight ? 'text-zinc-600' : 'text-zinc-500'
+                              }`}
                               title="Удалить из друзей"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1193,7 +1117,11 @@ export const FriendsView: React.FC = () => {
                               e.stopPropagation();
                               playTrack(liveTrack);
                             }}
-                            className="flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07] transition-colors"
+                            className={`flex items-center gap-2.5 p-2 rounded-xl transition-colors ${
+                              panelIsLight
+                                ? 'bg-black/[0.06] hover:bg-black/[0.11] border border-black/[0.10]'
+                                : 'bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07]'
+                            }`}
                           >
                             <div className="w-9 h-9 rounded-lg overflow-hidden bg-zinc-900 shrink-0">
                               {liveTrack.coverUrl ? (
@@ -1203,10 +1131,10 @@ export const FriendsView: React.FC = () => {
                               )}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <div className="text-xs font-semibold text-white truncate">{liveTrack.title}</div>
-                              <div className="text-[10px] text-zinc-400 truncate">{liveTrack.artist}</div>
+                              <div className={`text-xs font-semibold truncate ${panelIsLight ? 'text-zinc-950' : 'text-white'}`}>{liveTrack.title}</div>
+                              <div className={`text-[10px] truncate ${panelIsLight ? 'text-zinc-700' : 'text-zinc-400'}`}>{liveTrack.artist}</div>
                             </div>
-                            <div className="w-7 h-7 rounded-full bg-white text-black flex items-center justify-center shrink-0">
+                            <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${panelIsLight ? 'bg-zinc-950 text-white' : 'bg-white text-black'}`}>
                               <Play className="w-3 h-3 fill-current ml-0.5" />
                             </div>
                           </div>

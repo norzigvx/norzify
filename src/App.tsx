@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from './store/usePlayerStore';
+import { getThemeBloomColor, isCoverDrivenTheme } from './utils/themeColors';
 import { AnimatedBackground } from './components/AnimatedBackground';
 import { SplashScreen } from './components/SplashScreen';
 import { TitleBar } from './components/TitleBar';
@@ -219,6 +220,20 @@ export const App: React.FC = () => {
     } else {
       html.style.removeProperty('--accent-glow');
     }
+    if (settings.theme === 'custom') {
+      const ct = settings.customTheme;
+      html.style.setProperty('--custom-bloom', ct?.bloomColor || '#8B5CF6');
+      html.style.setProperty('--custom-surface-opacity', String(ct?.surfaceOpacity ?? 0.65));
+    } else {
+      html.style.removeProperty('--custom-bloom');
+      html.style.removeProperty('--custom-surface-opacity');
+    }
+    if (!isCoverDrivenTheme(settings.theme)) {
+      const tb = getThemeBloomColor(settings.theme, settings.customTheme);
+      if (tb && usePlayerStore.getState().coverBloomColor !== tb) {
+        usePlayerStore.setState({ coverBloomColor: tb });
+      }
+    }
     const basePx = settings.fontSize === 'sm' ? '14.5px' : settings.fontSize === 'lg' ? '17px' : '16px';
     html.style.fontSize = basePx;
     window.norzi?.setZoom(settings.uiScale);
@@ -232,7 +247,8 @@ export const App: React.FC = () => {
     settings.customAccent,
     settings.fontSize,
     settings.uiScale,
-    settings.enable3dTilt
+    settings.enable3dTilt,
+    settings.customTheme
   ]);
 
   // Global zero-lag 3D Tilt + 1px cursor-lit border engine for all panels, buttons & track rows

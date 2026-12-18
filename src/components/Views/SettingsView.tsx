@@ -27,7 +27,9 @@ import {
   Loader2,
   X,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Plus,
+  Image
 } from 'lucide-react';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { SettingsLivePreview } from '../SettingsLivePreview';
@@ -343,6 +345,17 @@ export const SettingsView: React.FC = () => {
   const [profSaving, setProfSaving] = useState(false);
   const [profUploading, setProfUploading] = useState<'avatar' | 'banner' | 'background' | null>(null);
   const [autoLaunch, setAutoLaunch] = useState(true);
+  const [customThemeModalOpen, setCustomThemeModalOpen] = useState(false);
+  const [draftCustomTheme, setDraftCustomTheme] = useState<{
+    bloomColor: string;
+    surfaceOpacity: number;
+    backgroundUrl: string | null;
+  }>({
+    bloomColor: settings.customTheme?.bloomColor || '#8B5CF6',
+    surfaceOpacity: settings.customTheme?.surfaceOpacity ?? 0.65,
+    backgroundUrl: settings.customTheme?.backgroundUrl || null
+  });
+  const [accountBgParallax, setAccountBgParallax] = useState({ x: 0, y: 0 });
 
   // Auto-updater state
   const [appInfo, setAppInfo] = useState<{ version: string; buildNumber: number; isPackaged: boolean }>({
@@ -631,6 +644,20 @@ export const SettingsView: React.FC = () => {
 
   const activeAccountBg = tab === 'account' ? user?.backgroundUrl || null : null;
 
+  useEffect(() => {
+    if (!activeAccountBg || settings.gameMode) {
+      setAccountBgParallax({ x: 0, y: 0 });
+      return;
+    }
+    const onMove = (e: MouseEvent) => {
+      const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 16;
+      const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 12;
+      setAccountBgParallax({ x: nx, y: ny });
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    return () => window.removeEventListener('mousemove', onMove);
+  }, [activeAccountBg, settings.gameMode]);
+
   return (
     <div className="relative h-full w-full overflow-hidden">
       {/* Full-bleed 3D Cosmic Space Backdrop & Cover-Color Bloom (flows behind sidebar) */}
@@ -646,8 +673,8 @@ export const SettingsView: React.FC = () => {
         className="pointer-events-none absolute inset-0 z-0"
       />
 
-      <div className="settings-3d-deck relative z-10 h-full w-full flex flex-col py-4 sm:py-5 min-h-0 max-w-5xl mx-auto sidebar-safe-pad-x">
-      {/* User's Custom Profile Background when inside Account Settings */}
+      <div className="settings-3d-deck relative z-10 h-full w-full flex flex-col px-5 sm:px-7 lg:px-8 py-4 sm:py-5 min-h-0 sidebar-safe-pad-x">
+      {/* User's Custom Profile Background when inside Account Settings (with aspect-preserving parallax) */}
       <AnimatePresence>
         {activeAccountBg && (
           <motion.div
@@ -663,9 +690,9 @@ export const SettingsView: React.FC = () => {
               alt=""
               style={{
                 filter: `blur(${settings.profileBgBlur ?? 6}px)`,
-                transform: 'scale(1.04)'
+                transform: `translate3d(${(-accountBgParallax.x).toFixed(1)}px, ${(-accountBgParallax.y).toFixed(1)}px, 0) scale(${(1.06 + (settings.profileBgBlur ?? 6) * 0.004).toFixed(3)})`
               }}
-              className="w-full h-full object-cover opacity-55"
+              className="w-full h-full object-cover opacity-55 transition-transform duration-300 ease-out"
             />
             <div
               style={{ backgroundColor: `rgba(0, 0, 0, ${Math.max(0.45, settings.profileBgDim ?? 0.55)})` }}
@@ -743,11 +770,12 @@ export const SettingsView: React.FC = () => {
               </div>
 
               {subTab === 'general' && (
-                <section className="rounded-3xl mono-surface p-6 space-y-5">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                    <Layout className="w-4 h-4 text-white" />
-                    <span>Главный интерфейс</span>
-                  </div>
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+                  <section className="rounded-3xl mono-surface p-6 space-y-5">
+                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                      <Layout className="w-4 h-4 text-white" />
+                      <span>Главный интерфейс</span>
+                    </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
                     <div>
@@ -1232,13 +1260,11 @@ export const SettingsView: React.FC = () => {
                     />
                   </div>
                 </section>
-              )}
 
-              {subTab === 'general' && (
-                <section className="rounded-3xl mono-surface p-6 space-y-5">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                      <Wand2 className="w-4 h-4 text-white" />
+                  <section className="rounded-3xl mono-surface p-6 space-y-5">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                        <Wand2 className="w-4 h-4 text-white" />
                       <span>Студия дизайна (Глубокая кастомизация)</span>
                     </div>
                     <button
@@ -1457,17 +1483,92 @@ export const SettingsView: React.FC = () => {
                       </label>
                     </div>
                   </div>
-                </section>
+                  </section>
+                </div>
               )}
 
               {subTab === 'themes' && (
                 <section className="rounded-3xl mono-surface p-6 space-y-5">
-                  <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                    <Palette className="w-4 h-4 text-white" />
-                    <span>Цветовые темы с Bloom-блюром</span>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                      <Palette className="w-4 h-4 text-white" />
+                      <span>Цветовые темы с Bloom-блюром</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftCustomTheme({
+                          bloomColor: settings.customTheme?.bloomColor || '#8B5CF6',
+                          surfaceOpacity: settings.customTheme?.surfaceOpacity ?? 0.65,
+                          backgroundUrl: settings.customTheme?.backgroundUrl || null
+                        });
+                        setCustomThemeModalOpen(true);
+                      }}
+                      className="px-4 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Создать свою тему</span>
+                    </button>
                   </div>
 
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
+                    {/* Custom User Theme Card */}
+                    <motion.button
+                      whileHover={{ y: -2 }}
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => {
+                        if (settings.customTheme?.backgroundUrl || settings.theme === 'custom') {
+                          updateSettings({ theme: 'custom' });
+                        } else {
+                          setDraftCustomTheme({
+                            bloomColor: settings.customTheme?.bloomColor || '#8B5CF6',
+                            surfaceOpacity: settings.customTheme?.surfaceOpacity ?? 0.65,
+                            backgroundUrl: settings.customTheme?.backgroundUrl || null
+                          });
+                          setCustomThemeModalOpen(true);
+                        }
+                      }}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        setDraftCustomTheme({
+                          bloomColor: settings.customTheme?.bloomColor || '#8B5CF6',
+                          surfaceOpacity: settings.customTheme?.surfaceOpacity ?? 0.65,
+                          backgroundUrl: settings.customTheme?.backgroundUrl || null
+                        });
+                        setCustomThemeModalOpen(true);
+                      }}
+                      className={`relative p-3.5 rounded-2xl border text-left overflow-hidden transition-all ${
+                        settings.theme === 'custom'
+                          ? 'border-white ring-1 ring-white/40 bg-white/[0.08]'
+                          : 'border-dashed border-white/[0.22] hover:border-white/45 bg-white/[0.03]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-3">
+                        <span
+                          style={{ background: settings.customTheme?.bloomColor || '#8B5CF6' }}
+                          className="w-7 h-7 rounded-full border border-white/25"
+                        />
+                        <span
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDraftCustomTheme({
+                              bloomColor: settings.customTheme?.bloomColor || '#8B5CF6',
+                              surfaceOpacity: settings.customTheme?.surfaceOpacity ?? 0.65,
+                              backgroundUrl: settings.customTheme?.backgroundUrl || null
+                            });
+                            setCustomThemeModalOpen(true);
+                          }}
+                          className="px-2 py-0.5 rounded-md bg-white/[0.10] hover:bg-white/[0.20] text-[10px] font-semibold text-zinc-200 cursor-pointer"
+                        >
+                          Настроить
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-white">Своя тема</div>
+                      <div className="text-[10px] text-zinc-400 mt-0.5 truncate">
+                        {settings.customTheme?.backgroundUrl ? 'Свой фон + блум' : 'Фон, блум и стекло'}
+                      </div>
+                    </motion.button>
+
                     {THEMES.map((t) => {
                       const active = settings.theme === t.id;
                       return (
@@ -2259,15 +2360,15 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </section>
               ) : (
-                /* Modern Minimalist Profile Customization Studio */
-                <form onSubmit={handleSaveProfile} className="space-y-5">
+                /* Modern Minimalist Profile Customization Studio — Full-Screen Grid */
+                <form onSubmit={handleSaveProfile} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                   {/* Live Profile Card Preview (shows Banner, Avatar, Custom Color, Avatar Frame & Card Frame in real time!) */}
                   <section
                     style={{
                       borderColor: `${profAccent}40`,
                       boxShadow: `0 22px 60px rgba(0,0,0,0.42), 0 0 36px ${profAccent}18`
                     }}
-                    className={`relative rounded-[28px] mono-surface border ${profCardFrame !== 'none' ? 'mt-16 mb-3' : 'mt-2'}`}
+                    className={`relative xl:col-span-6 rounded-[28px] mono-surface border ${profCardFrame !== 'none' ? 'mt-16 mb-3' : 'mt-0'}`}
                   >
                     <ProfileCardFrameOverlay frameId={profCardFrame} />
 
@@ -2391,7 +2492,7 @@ export const SettingsView: React.FC = () => {
                   </section>
 
                   {/* Minimalist Profile Info & Media Controls */}
-                  <section className="rounded-[26px] mono-surface border border-white/[0.08] p-6 space-y-5">
+                  <section className="xl:col-span-6 rounded-[26px] mono-surface border border-white/[0.08] p-6 space-y-5">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
                         <label className="text-[11px] font-medium text-zinc-400 block mb-1.5">Имя</label>
@@ -2787,11 +2888,35 @@ export const SettingsView: React.FC = () => {
                           );
                         })}
                       </div>
+
+                      {(settings.profileStatsBloomMode || 'profile') === 'transparent' && (
+                        <div className="pt-3 border-t border-white/[0.07] space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="text-zinc-300 font-medium">
+                              Прозрачность стеклянных панелей (без блюра и блума)
+                            </span>
+                            <span className="font-mono text-white font-semibold">
+                              {Math.round((settings.profileGlassOpacity ?? 0.16) * 100)}%
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={4}
+                            max={75}
+                            step={2}
+                            value={Math.round((settings.profileGlassOpacity ?? 0.16) * 100)}
+                            onChange={(e) =>
+                              updateSettings({ profileGlassOpacity: Number(e.target.value) / 100 })
+                            }
+                            className="w-full accent-white cursor-pointer"
+                          />
+                        </div>
+                      )}
                     </div>
                   </section>
 
                   {/* ==================== FREE FRAMES SHOWCASE (DISCORD-SHOP STYLE) ==================== */}
-                  <section className="rounded-[26px] mono-surface border border-white/[0.08] p-6 space-y-4">
+                  <section className="xl:col-span-12 rounded-[26px] mono-surface border border-white/[0.08] p-6 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h3 className="text-sm font-bold font-display text-white">Украшения профиля</h3>
@@ -3317,7 +3442,7 @@ export const SettingsView: React.FC = () => {
                   </section>
 
                   {/* ==================== CLOUD TASTE SHELF (UP TO 3 TRACKS / ALBUMS / ARTISTS) ==================== */}
-                  <section className="rounded-[26px] mono-surface border border-white/[0.08] p-6 space-y-4">
+                  <section className="xl:col-span-12 rounded-[26px] mono-surface border border-white/[0.08] p-6 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <h3 className="text-sm font-bold font-display text-white">Полка вкуса (видна всем в профиле)</h3>
@@ -3549,7 +3674,7 @@ export const SettingsView: React.FC = () => {
                     )}
                   </section>
 
-                  <div className="flex items-center justify-end gap-2.5 text-xs">
+                  <div className="xl:col-span-12 flex items-center justify-end gap-2.5 text-xs">
                     <span className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.04] border border-white/[0.08] text-zinc-300">
                       {profAutoStatus === 'saving' ? (
                         <>
@@ -3593,7 +3718,7 @@ export const SettingsView: React.FC = () => {
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
                 {HOTKEY_META.map((item) => {
                   const isRec = recordingAction === item.action;
                   return (
@@ -3630,7 +3755,7 @@ export const SettingsView: React.FC = () => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.18 }}
-              className="space-y-5"
+              className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start"
             >
               <section className="rounded-3xl mono-surface p-6 space-y-4">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
@@ -3837,9 +3962,9 @@ export const SettingsView: React.FC = () => {
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -6 }}
               transition={{ duration: 0.2 }}
-              className="space-y-5"
+              className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start"
             >
-              <section className="rounded-3xl mono-surface p-7 relative overflow-hidden">
+              <section className="xl:col-span-7 rounded-3xl mono-surface p-7 relative overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white text-black text-[11px] font-mono font-bold mb-3">
@@ -3950,7 +4075,7 @@ export const SettingsView: React.FC = () => {
                 </div>
               </section>
 
-              <section className="rounded-3xl mono-surface p-6 space-y-3">
+              <section className="xl:col-span-5 rounded-3xl mono-surface p-6 space-y-3">
                 <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
                   Что нового в Norzify 1.3
                 </div>
@@ -3968,6 +4093,182 @@ export const SettingsView: React.FC = () => {
         </AnimatePresence>
       </div>
       </div>
+
+      {/* ==================== CUSTOM THEME CREATOR MODAL ==================== */}
+      <AnimatePresence>
+        {customThemeModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setCustomThemeModalOpen(false)}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 12 }}
+              transition={{ duration: 0.2 }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                boxShadow: `0 28px 80px rgba(0,0,0,0.85), 0 0 42px ${draftCustomTheme.bloomColor}33`
+              }}
+              className="w-full max-w-lg rounded-3xl bg-[#0b0b10]/95 backdrop-blur-2xl border border-white/[0.12] p-6 space-y-5"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-white">Конструктор своей темы</h3>
+                  <p className="text-xs text-zinc-400 mt-0.5">
+                    Действует по всему приложению, кроме профилей
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCustomThemeModalOpen(false)}
+                  className="p-2 rounded-xl text-zinc-400 hover:text-white hover:bg-white/[0.08] cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Live Preview Box */}
+              <div className="relative h-32 rounded-2xl overflow-hidden border border-white/[0.10] bg-[#07070b] flex items-center justify-center">
+                {draftCustomTheme.backgroundUrl && (
+                  <img
+                    src={draftCustomTheme.backgroundUrl}
+                    alt=""
+                    className="absolute inset-0 w-full h-full object-cover opacity-80"
+                  />
+                )}
+                <div
+                  style={{
+                    background: `radial-gradient(circle at 50% 50%, ${draftCustomTheme.bloomColor}55, transparent 70%)`
+                  }}
+                  className="absolute inset-0 pointer-events-none"
+                />
+                <div
+                  style={{
+                    backgroundColor: `rgba(14, 14, 20, ${draftCustomTheme.surfaceOpacity.toFixed(2)})`
+                  }}
+                  className="relative z-10 px-5 py-3 rounded-2xl border border-white/15 backdrop-blur-xl text-xs font-semibold text-white"
+                >
+                  Предпросмотр панели и блума
+                </div>
+              </div>
+
+              {/* Bloom Color Picker */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-white">Цвет блума</span>
+                  <span className="font-mono text-zinc-400">{draftCustomTheme.bloomColor.toUpperCase()}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    type="color"
+                    value={draftCustomTheme.bloomColor}
+                    onChange={(e) => setDraftCustomTheme((p) => ({ ...p, bloomColor: e.target.value }))}
+                    className="w-9 h-9 rounded-xl cursor-pointer bg-transparent border-0 p-0"
+                  />
+                  {['#8B5CF6', '#38BDF8', '#F43F5E', '#10B981', '#F59E0B', '#EC4899', '#FFFFFF'].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setDraftCustomTheme((p) => ({ ...p, bloomColor: c }))}
+                      style={{ backgroundColor: c }}
+                      className={`w-7 h-7 rounded-full border transition-transform hover:scale-110 cursor-pointer ${
+                        draftCustomTheme.bloomColor.toLowerCase() === c.toLowerCase()
+                          ? 'border-white scale-110 ring-2 ring-white/40'
+                          : 'border-white/25'
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Surface Opacity Slider */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold text-white">Прозрачность панелей</span>
+                  <span className="font-mono text-zinc-300">
+                    {Math.round(draftCustomTheme.surfaceOpacity * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={20}
+                  max={95}
+                  step={5}
+                  value={Math.round(draftCustomTheme.surfaceOpacity * 100)}
+                  onChange={(e) =>
+                    setDraftCustomTheme((p) => ({ ...p, surfaceOpacity: Number(e.target.value) / 100 }))
+                  }
+                  className="w-full accent-white cursor-pointer"
+                />
+              </div>
+
+              {/* Background Image / GIF Picker */}
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-white">Свой фон (фото или GIF)</div>
+                <div className="flex items-center gap-2">
+                  <label className="flex-1 h-10 px-4 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.12] text-xs font-medium text-white flex items-center justify-center gap-2 cursor-pointer transition-colors">
+                    <Image className="w-4 h-4" />
+                    <span>{draftCustomTheme.backgroundUrl ? 'Заменить фото / GIF' : 'Выбрать фото или GIF'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.gif"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          if (typeof reader.result === 'string') {
+                            setDraftCustomTheme((p) => ({ ...p, backgroundUrl: reader.result as string }));
+                          }
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                  {draftCustomTheme.backgroundUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setDraftCustomTheme((p) => ({ ...p, backgroundUrl: null }))}
+                      className="h-10 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-xs font-semibold text-rose-200 cursor-pointer"
+                    >
+                      Убрать
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setCustomThemeModalOpen(false)}
+                  className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-xs font-semibold text-zinc-300 cursor-pointer"
+                >
+                  Отмена
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateSettings({
+                      theme: 'custom',
+                      customTheme: draftCustomTheme
+                    });
+                    setCustomThemeModalOpen(false);
+                    setToast('Своя тема применена');
+                  }}
+                  className="px-5 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold cursor-pointer"
+                >
+                  Применить тему
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

@@ -36,7 +36,14 @@ export type ThemeId =
   | 'copper'
   | 'white-sandstone'
   | 'white-arctic'
-  | 'white-paper';
+  | 'white-paper'
+  | 'custom';
+
+export interface CustomThemeConfig {
+  bloomColor: string;
+  surfaceOpacity: number;
+  backgroundUrl: string | null;
+}
 export type TabStyle = 'pill' | 'minimal' | 'glass';
 export type SearchPosition = 'sidebar' | 'topbar';
 export type SidebarPosition = 'left' | 'right' | 'top';
@@ -265,6 +272,8 @@ export interface AppSettings {
   profileBgBlur: number;
   profileStatsBloomMode: 'profile' | 'track' | 'custom' | 'transparent';
   profileStatsBloomColor: string;
+  profileGlassOpacity?: number;
+  customTheme?: CustomThemeConfig;
   searchPanelOpacity?: number;
   searchPanelBloom?: number;
   ambientScreensaver: boolean;

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, Reorder } from 'framer-motion';
+import { motion, Reorder, AnimatePresence } from 'framer-motion';
 import {
   Home,
   Search,
@@ -83,6 +83,26 @@ export const Sidebar: React.FC = () => {
     updateSettings({ sidebarOrder: base });
   };
   const [plMenu, setPlMenu] = useState<{ pl: Playlist; x: number; y: number } | null>(null);
+  const [zenPlFlyoutOpen, setZenPlFlyoutOpen] = useState(false);
+  const zenPlHoverTimerRef = useRef<number | null>(null);
+  const openZenPlFlyout = () => {
+    if (zenPlHoverTimerRef.current) {
+      window.clearTimeout(zenPlHoverTimerRef.current);
+      zenPlHoverTimerRef.current = null;
+    }
+    setZenPlFlyoutOpen(true);
+  };
+  const closeZenPlFlyoutSoon = () => {
+    if (zenPlHoverTimerRef.current) window.clearTimeout(zenPlHoverTimerRef.current);
+    zenPlHoverTimerRef.current = window.setTimeout(() => {
+      setZenPlFlyoutOpen(false);
+    }, 190);
+  };
+  useEffect(() => {
+    return () => {
+      if (zenPlHoverTimerRef.current) window.clearTimeout(zenPlHoverTimerRef.current);
+    };
+  }, []);
   const [shareTargetPl, setShareTargetPl] = useState<Playlist | null>(null);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
@@ -570,7 +590,7 @@ export const Sidebar: React.FC = () => {
               ? `0 20px 50px rgba(0,0,0,0.72), 0 0 ${Math.round(18 + zenBloom * 44)}px rgba(${zenBloomRgb}, ${(zenBloom * 0.42).toFixed(2)})`
               : '0 20px 50px rgba(0,0,0,0.72)'
         }}
-        className="relative w-[64px] m-2.5 h-[calc(100%-20px)] rounded-[28px] backdrop-blur-2xl border border-white/[0.09] flex flex-col items-center justify-between py-4 shrink-0 select-none z-20 overflow-visible"
+        className={`relative w-[64px] m-2.5 h-[calc(100%-20px)] rounded-[28px] backdrop-blur-2xl border border-white/[0.09] flex flex-col items-center justify-between py-4 shrink-0 select-none overflow-visible ${zenPlFlyoutOpen ? 'z-40' : 'z-20'}`}
       >
         {/* Adjustable Glass Opacity Background Layer */}
         <div
@@ -682,13 +702,18 @@ export const Sidebar: React.FC = () => {
             zenCenterIds.map((id, idx) => {
               const isCenter = idx === 2;
               const active = id === 'playlists-hub' ? isPlaylistsActive : activeView === id;
-              return (
+              const isPlHub = id === 'playlists-hub';
+              const allZenPlaylists = isPlHub ? [...playlists, ...sharedPlaylists] : [];
+              const btnEl = (
                 <motion.button
-                  key={id}
+                  key={isPlHub ? undefined : id}
                   layout
                   transition={{ type: 'spring', stiffness: 420, damping: 30 }}
                   type="button"
-                  onClick={() => setActiveView(id as NavView)}
+                  onClick={() => {
+                    if (isPlHub) setZenPlFlyoutOpen(false);
+                    setActiveView(id as NavView);
+                  }}
                   style={
                     isCenter
                       ? {
@@ -711,6 +736,111 @@ export const Sidebar: React.FC = () => {
                 >
                   {renderZenIcon(id, active, isCenter)}
                 </motion.button>
+              );
+
+              if (!isPlHub) return btnEl;
+
+              return (
+                <div
+                  key={id}
+                  className="relative flex items-center justify-center"
+                  onMouseEnter={openZenPlFlyout}
+                  onMouseLeave={closeZenPlFlyoutSoon}
+                >
+                  {btnEl}
+                  <AnimatePresence>
+                    {zenPlFlyoutOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, x: -12, scale: 0.96, filter: 'blur(6px)' }}
+                        animate={{ opacity: 1, x: 0, scale: 1, filter: 'blur(0px)' }}
+                        exit={{ opacity: 0, x: -10, scale: 0.96, filter: 'blur(4px)' }}
+                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                        onMouseEnter={openZenPlFlyout}
+                        onMouseLeave={closeZenPlFlyoutSoon}
+                        style={{
+                          boxShadow: `0 24px 64px rgba(0,0,0,0.82), 0 0 38px rgba(${zenBloomRgb}, 0.24)`
+                        }}
+                        className="absolute left-[calc(100%+14px)] top-1/2 -translate-y-1/2 w-[268px] max-h-[380px] rounded-[24px] bg-[#0a0a0f]/92 backdrop-blur-2xl border border-white/[0.11] overflow-hidden z-50 flex flex-col origin-left"
+                      >
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            background: `radial-gradient(circle at 15% 15%, rgba(${zenBloomRgb}, 0.26) 0%, transparent 65%)`
+                          }}
+                          className="pointer-events-none absolute inset-0"
+                        />
+                        <div className="relative z-10 flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.06]">
+                          <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-zinc-300">
+                            Плейлисты
+                          </span>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setZenPlFlyoutOpen(false);
+                              openPlaylistModal();
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-medium text-white transition-colors cursor-pointer"
+                            title="Создать плейлист"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Новый</span>
+                          </button>
+                        </div>
+                        <div className="relative z-10 p-2 overflow-y-auto space-y-1 max-h-[316px]">
+                          {allZenPlaylists.length === 0 ? (
+                            <div className="py-6 text-center text-xs text-zinc-500">
+                              Пока нет плейлистов
+                            </div>
+                          ) : (
+                            allZenPlaylists.map((pl) => {
+                              const isCurrentPl = activeView === 'playlist' && activePlaylistId === pl.id;
+                              return (
+                                <button
+                                  key={pl.id}
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setZenPlFlyoutOpen(false);
+                                    setActiveView('playlist', pl.id);
+                                  }}
+                                  className={`w-full flex items-center gap-2.5 p-1.5 rounded-xl text-left transition-all cursor-pointer ${
+                                    isCurrentPl
+                                      ? 'bg-white/[0.14] text-white'
+                                      : 'hover:bg-white/[0.07] text-zinc-200'
+                                  }`}
+                                >
+                                  <div className="w-9 h-9 rounded-lg overflow-hidden bg-white/[0.06] shrink-0 flex items-center justify-center">
+                                    {pl.coverUrl ? (
+                                      <img
+                                        src={pl.coverUrl}
+                                        alt=""
+                                        className="w-full h-full object-cover"
+                                      />
+                                    ) : (
+                                      <Music2 className="w-4 h-4 text-zinc-400" />
+                                    )}
+                                  </div>
+                                  <div className="min-w-0 flex-1">
+                                    <div className="text-xs font-medium truncate flex items-center gap-1">
+                                      <span className="truncate">{pl.name}</span>
+                                      {pl.isSharedFromFriend && (
+                                        <Lock className="w-2.5 h-2.5 text-zinc-400 shrink-0" />
+                                      )}
+                                    </div>
+                                    <div className="text-[10px] text-zinc-400">
+                                      {pl.trackCount ?? pl.remoteTracks?.length ?? 0} треков
+                                    </div>
+                                  </div>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
               );
             })
           )}

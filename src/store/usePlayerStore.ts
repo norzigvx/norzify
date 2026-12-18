@@ -20,6 +20,7 @@ import {
 import { AudioEngine } from '../audio/AudioEngine';
 import { DEFAULT_HOTKEYS, HotkeyAction, HotkeyMap } from '../utils/hotkeys';
 import { CoverPalette, extractCoverPalette } from '../utils/colorExtractor';
+import { getThemeBloomColor, isCoverDrivenTheme } from '../utils/themeColors';
 import {
   adjustRoomMembers,
   closeListeningRoom,
@@ -405,6 +406,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   profileBgBlur: 6,
   profileStatsBloomMode: 'profile',
   profileStatsBloomColor: '#8B5CF6',
+  profileGlassOpacity: 0.16,
+  customTheme: {
+    bloomColor: '#8B5CF6',
+    surfaceOpacity: 0.65,
+    backgroundUrl: null
+  },
   searchPanelOpacity: 0.62,
   searchPanelBloom: 0.45,
   ambientScreensaver: true,
@@ -804,7 +811,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           extractCoverPalette(savedPb.track.coverUrl)
             .then((pal) => {
               if (get().currentTrack?.id === savedPb.track.id) {
-                set({ coverBloomColor: pal.cssPrimary, coverPalette: pal });
+                const st = get().settings;
+                const themeBloom = getThemeBloomColor(st.theme, st.customTheme);
+                set({
+                  coverPalette: pal,
+                  coverBloomColor: themeBloom ?? pal.cssPrimary
+                });
               }
             })
             .catch(() => {});
@@ -1149,7 +1161,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       syncMediaSessionMetadata(track);
       extractCoverPalette(track.coverUrl).then((coverPalette) => {
-        if (playSeq === myPlaySeq) set({ coverPalette, coverBloomColor: coverPalette.cssPrimary });
+        if (playSeq === myPlaySeq) {
+          const st = get().settings;
+          const themeBloom = getThemeBloomColor(st.theme, st.customTheme);
+          set({
+            coverPalette,
+            coverBloomColor: themeBloom ?? coverPalette.cssPrimary
+          });
+        }
       });
 
       // Atomic 3s retry + 2s final watchdog (5s total) with attemptId guard (zero race conditions!)
@@ -1527,7 +1546,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       } catch {
         // ignore
       }
-      set({ settings: next });
+      if (patch.theme !== undefined || patch.customTheme !== undefined) {
+        const themeBloom = getThemeBloomColor(next.theme, next.customTheme);
+        set({
+          settings: next,
+          coverBloomColor: isCoverDrivenTheme(next.theme)
+            ? get().coverPalette?.cssPrimary || '#FFFFFF'
+            : themeBloom || '#8B5CF6'
+        });
+      } else {
+        set({ settings: next });
+      }
       if (patch.followedArtists !== undefined) {
         pushCloudFollowedArtists(next.followedArtists || []).catch(() => {});
       }

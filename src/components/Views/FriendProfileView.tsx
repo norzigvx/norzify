@@ -191,6 +191,21 @@ export const FriendProfileView: React.FC = () => {
     };
   }, [details?.profile?.id, details?.topArtists?.length]);
 
+  const [bgParallax, setBgParallax] = useState({ x: 0, y: 0 });
+  useEffect(() => {
+    if (!details?.profile?.background_url || settings.gameMode) {
+      setBgParallax({ x: 0, y: 0 });
+      return;
+    }
+    const onMove = (e: MouseEvent) => {
+      const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 16;
+      const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 12;
+      setBgParallax({ x: nx, y: ny });
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    return () => window.removeEventListener('mousemove', onMove);
+  }, [details?.profile?.background_url, settings.gameMode]);
+
   const compatibility = useMemo(() => {
     if (!details) {
       return { pct: 0, sharedLikes: 0, sharedTracks: 0, sharedArtists: 0 };
@@ -399,14 +414,17 @@ export const FriendProfileView: React.FC = () => {
         } as React.CSSProperties
       }
     >
-      {/* Friend's Custom Profile Background (visible to everyone!) */}
+      {/* Friend's Custom Profile Background (aspect-preserving parallax, visible to everyone!) */}
       {profile.background_url && (
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
           <img
             src={profile.background_url}
             alt=""
-            style={{ filter: 'blur(6px)', transform: 'scale(1.04)' }}
-            className="w-full h-full object-cover opacity-55"
+            style={{
+              filter: 'blur(6px)',
+              transform: `translate3d(${(-bgParallax.x).toFixed(1)}px, ${(-bgParallax.y).toFixed(1)}px, 0) scale(1.07)`
+            }}
+            className="w-full h-full object-cover opacity-55 transition-transform duration-300 ease-out"
           />
           <div className="absolute inset-0 bg-black/50" />
           <div
