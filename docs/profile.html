@@ -506,14 +506,68 @@
     .track-art { font-size: 11px; color: #a1a1aa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .track-plays { font-size: 11px; font-weight: 600; color: #a1a1aa; flex-shrink: 0; }
 
-    /* Loading & Not Found */
+    /* Loading & Cosmic 3D Not Found */
     .state-card {
-      padding: 44px 24px;
+      padding: 52px 24px 44px;
       text-align: center;
       display: flex;
       flex-direction: column;
       align-items: center;
       gap: 14px;
+    }
+    .cosmic-nf {
+      max-width: 540px;
+      width: 100%;
+      margin: 26px auto 0;
+      border-radius: 32px;
+      box-shadow: 0 32px 90px rgba(0, 0, 0, 0.85), 0 0 65px rgba(255, 255, 255, 0.08);
+    }
+    .orbit-nf {
+      position: relative;
+      width: 120px;
+      height: 120px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 6px;
+    }
+    .orbit-nf-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      border: 1px solid rgba(255, 255, 255, 0.20);
+      animation: spin 12s linear infinite;
+    }
+    .orbit-nf-ring::after {
+      content: '';
+      position: absolute;
+      top: -4px;
+      left: 50%;
+      width: 7px;
+      height: 7px;
+      border-radius: 9999px;
+      background: #ffffff;
+      box-shadow: 0 0 14px #ffffff;
+    }
+    .orbit-nf-ring.r2 {
+      inset: 16px;
+      border-color: rgba(255, 255, 255, 0.12);
+      animation-duration: 7.5s;
+      animation-direction: reverse;
+    }
+    .orbit-nf-core {
+      width: 52px;
+      height: 52px;
+      border-radius: 9999px;
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.04));
+      border: 1px solid rgba(255, 255, 255, 0.26);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 36px rgba(255, 255, 255, 0.24);
+      font-family: 'Druk Wide Bold', 'Montserrat', sans-serif;
+      font-size: 16px;
+      color: #ffffff;
     }
     .spinner {
       width: 34px;
@@ -612,6 +666,9 @@
           <i class="live-dot"></i>
           <span>LIVE</span>
         </div>
+        <a href="./people.html" class="btn-ghost">
+          <span>Люди</span>
+        </a>
         <button type="button" id="share-btn" class="btn-ghost" style="display:none;">
           <span>Поделиться</span>
         </button>
@@ -626,15 +683,21 @@
       <div style="font-size:13px; color:#a1a1aa;">Загружаем профиль Norzify...</div>
     </section>
 
-    <section id="notfound-view" class="panel state-card" style="display:none;">
-      <div class="font-druk" style="font-size:20px;">Профиль не найден</div>
-      <p id="notfound-desc" style="font-size:13px; color:#a1a1aa; max-width:420px; line-height:1.6;">
-        Проверьте @username пользователя или введите другой ник ниже.
+    <section id="notfound-view" class="panel state-card cosmic-nf" style="display:none;">
+      <div class="orbit-nf">
+        <div class="orbit-nf-ring"></div>
+        <div class="orbit-nf-ring r2"></div>
+        <div class="orbit-nf-core">?</div>
+      </div>
+      <div class="font-druk" style="font-size:22px; text-shadow: 0 0 28px rgba(255,255,255,0.22);">Профиль не найден</div>
+      <p id="notfound-desc" style="font-size:13px; color:#a1a1aa; max-width:400px; line-height:1.6;">
+        Сигнал не обнаружен в космосе Norzify. Проверьте @username или найдите слушателя ниже.
       </p>
       <form id="lookup-form" class="lookup-form">
         <input id="lookup-input" class="lookup-input" type="text" placeholder="@username" required />
         <button type="submit" class="btn-white" style="height:40px; border-radius:14px;">Открыть</button>
       </form>
+      <a href="./people.html" class="btn-ghost" style="margin-top:4px;">Перейти к поиску людей</a>
     </section>
 
     <div id="profile-view" style="display:none; flex-direction:column; gap:18px;">
