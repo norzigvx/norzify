@@ -173,19 +173,22 @@ export class SoundCloudService {
     const dur = Number(item?.duration) || 0;
     const fullDur = Number(item?.full_duration) || 0;
     const policy = String(item?.policy || '').toUpperCase();
-    const monModel = String(item?.monetization_model || '').toUpperCase();
+    const hasFullPlayableTranscoding = transcodings.some(
+      (t) => t && t.snipped !== true && !String(t.url || '').includes('/preview/')
+    );
     const allTranscodingsSnipped =
-      transcodings.length > 0 &&
-      transcodings.every((t) => t.snipped === true || String(t.url || '').includes('/preview/'));
+      transcodings.length > 0 && !hasFullPlayableTranscoding;
+
+    // Official label tracks often have monetization_model = HIGH_TIER / MID_TIER / BLACKBOX
+    // even when policy is ALLOW/MONETIZE and full non-snipped streams are directly playable!
+    // Only mark as snipped if SoundCloud actually enforces SNIP/BLOCK, returns only /preview/ streams,
+    // or truncates duration to ~30s compared to full_duration.
     return (
       policy === 'SNIP' ||
       policy === 'BLOCK' ||
-      monModel.includes('HIGH_TIER') ||
-      monModel.includes('MID_TIER') ||
-      monModel === 'BLACKBOX' ||
       allTranscodingsSnipped ||
       (fullDur > 45000 && dur > 0 && dur <= 32500) ||
-      (dur > 0 && dur <= 31500 && transcodings.some((t) => t.snipped === true || String(t.url || '').includes('/preview/')))
+      (dur > 0 && dur <= 31500 && !hasFullPlayableTranscoding)
     );
   }
 
