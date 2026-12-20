@@ -957,6 +957,12 @@ function registerIpcHandlers(): void {
     return soundcloud.getArtistAvatar(artistName).catch(() => null);
   });
 
+  const isAllowedImageFile = (filePath?: string | null): boolean => {
+    if (!filePath || !fs.existsSync(filePath)) return false;
+    const ext = path.extname(filePath).toLowerCase();
+    return ext === '.png' || ext === '.jpg' || ext === '.jpeg' || ext === '.webp' || ext === '.gif';
+  };
+
   ipcMain.handle('playlist:setCover', (_, id: string, coverFilePath: string) => {
     if (!coverFilePath) return null;
     if (/^https?:\/\//i.test(coverFilePath)) {
@@ -964,6 +970,7 @@ function registerIpcHandlers(): void {
       mainWindow?.webContents.send('library:updated');
       return coverFilePath;
     }
+    if (!isAllowedImageFile(coverFilePath)) return null;
     if (fs.existsSync(coverFilePath)) {
       const coverUrl = library.saveCustomCover(id, coverFilePath);
       db.setPlaylistCover(id, coverUrl);
@@ -1148,14 +1155,14 @@ function registerIpcHandlers(): void {
       if (payload.avatarUrl !== undefined) patch.avatarUrl = payload.avatarUrl;
       if (payload.bannerUrl !== undefined) patch.bannerUrl = payload.bannerUrl;
       if (payload.backgroundUrl !== undefined) patch.backgroundUrl = payload.backgroundUrl;
-      if (payload.avatarFilePath && fs.existsSync(payload.avatarFilePath)) {
-        patch.avatarUrl = library.saveCustomCover('user_avatar', payload.avatarFilePath);
+      if (isAllowedImageFile(payload.avatarFilePath)) {
+        patch.avatarUrl = library.saveCustomCover('user_avatar', payload.avatarFilePath!);
       }
-      if (payload.bannerFilePath && fs.existsSync(payload.bannerFilePath)) {
-        patch.bannerUrl = library.saveCustomCover('user_banner', payload.bannerFilePath);
+      if (isAllowedImageFile(payload.bannerFilePath)) {
+        patch.bannerUrl = library.saveCustomCover('user_banner', payload.bannerFilePath!);
       }
-      if (payload.backgroundFilePath && fs.existsSync(payload.backgroundFilePath)) {
-        patch.backgroundUrl = library.saveCustomCover('user_bg', payload.backgroundFilePath);
+      if (isAllowedImageFile(payload.backgroundFilePath)) {
+        patch.backgroundUrl = library.saveCustomCover('user_bg', payload.backgroundFilePath!);
       }
       return authService.updateProfile(patch);
     }

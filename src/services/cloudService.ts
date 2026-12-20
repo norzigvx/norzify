@@ -1329,10 +1329,17 @@ export async function searchCloudUsers(queryRaw: string): Promise<CloudProfile[]
     return ((rows || []) as CloudProfile[]).filter((p) => p.id !== myId);
   }
 
+  // Strip PostgREST filter control characters to prevent filter injection in .or()
+  const safeQ = q.replace(/[,()."'\\%_*]/g, '').trim();
+  if (!safeQ) return [];
+  const orFilter = /^\d+$/.test(safeQ)
+    ? `username.ilike.%${safeQ}%,display_name.ilike.%${safeQ}%,numeric_id.eq.${safeQ}`
+    : `username.ilike.%${safeQ}%,display_name.ilike.%${safeQ}%`;
+
   const { data: rows } = await supabase
     .from('profiles_public')
     .select('*')
-    .or(`username.ilike.%${q}%,display_name.ilike.%${q}%,numeric_id.eq.${q}`)
+    .or(orFilter)
     .limit(12);
 
   return ((rows || []) as CloudProfile[]).filter((p) => p.id !== myId);

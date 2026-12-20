@@ -131,15 +131,22 @@ export class SpotifyImportService {
     type: 'playlist' | 'album',
     id: string
   ): Promise<ParsedSpotifyTrack[]> {
+    if ((type !== 'playlist' && type !== 'album') || !/^[a-zA-Z0-9]{10,40}$/.test(id)) {
+      return [];
+    }
+
     const win = new BrowserWindow({
       show: false,
       width: 1280,
       height: 900,
       webPreferences: {
         nodeIntegration: false,
-        contextIsolation: true
+        contextIsolation: true,
+        webSecurity: true,
+        sandbox: true
       }
     });
+    win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
 
     try {
       await win.loadURL(`https://open.spotify.com/${type}/${id}`, {

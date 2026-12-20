@@ -91,6 +91,34 @@ export class YtDlpService {
     });
   }
 
+  private assertSafeExternalUrl(rawUrl: string): string {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed || trimmed.startsWith('-')) {
+      throw new Error('Некорректный URL аудиоисточника');
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      throw new Error('Некорректный URL аудиоисточника');
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('Разрешены только HTTP/HTTPS ссылки');
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      /^\d{1,3}(\.\d{1,3}){3}$/.test(host) ||
+      host.includes(':')
+    ) {
+      throw new Error('Запрещён доступ к локальным адресам');
+    }
+    return parsed.toString();
+  }
+
   /**
    * Search YouTube strictly filtered for music/audio tracks (ignores long podcasts/streams unless direct URL)
    * or SoundCloud tracks/sets.
@@ -101,7 +129,7 @@ export class YtDlpService {
 
     const isDirectUrl = /^https?:\/\//i.test(trimmed);
     const searchExpr = isDirectUrl
-      ? trimmed
+      ? this.assertSafeExternalUrl(trimmed)
       : source === 'youtube'
         ? `ytsearch${limit}:${trimmed} audio`
         : `scsearch${limit}:${trimmed}`;
@@ -112,9 +140,9 @@ export class YtDlpService {
       '--encoding',
       'utf-8',
       '--no-warnings',
-      '--no-check-certificates',
       '--ignore-errors',
       '--skip-download',
+      '--',
       searchExpr
     ];
 
@@ -227,15 +255,16 @@ export class YtDlpService {
   }
 
   private async resolveFresh(sourceUrl: string): Promise<ResolvedStream> {
+    const safeUrl = this.assertSafeExternalUrl(sourceUrl);
     const args = [
       '-f',
       'bestaudio[protocol^=http][protocol!*=m3u8][ext=m4a]/bestaudio[protocol^=http][protocol!*=m3u8][ext=mp3]/bestaudio[protocol^=http][protocol!*=m3u8][ext=webm]/bestaudio[protocol^=http][protocol!*=m3u8]/bestaudio',
       '--no-playlist',
       '--no-warnings',
-      '--no-check-certificates',
       '--print',
       '%(ext)s|||%(protocol)s|||%(url)s',
-      sourceUrl
+      '--',
+      safeUrl
     ];
 
     const out = await this.runCommand(args, 20000);
@@ -289,7 +318,15 @@ export class YtDlpService {
         return;
       }
 
-      const safeBase = `${track.id}`;
+      let safeUrl: string;
+      try {
+        safeUrl = this.assertSafeExternalUrl(track.sourceUrl);
+      } catch (err: any) {
+        reject(err);
+        return;
+      }
+
+      const safeBase = String(track.id || 'track').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'track';
       const outputTemplate = path.join(this.offlineDir, `${safeBase}.%(ext)s`);
       const expectedM4a = path.join(this.offlineDir, `${safeBase}.m4a`);
 
@@ -309,7 +346,8 @@ export class YtDlpService {
         path.dirname(this.ffmpegBin),
         '-o',
         outputTemplate,
-        track.sourceUrl
+        '--',
+        safeUrl
       ];
 
       onProgress({ trackId: track.id, progress: 2, status: 'downloading' });
