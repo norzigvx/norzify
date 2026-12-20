@@ -244,6 +244,10 @@ export async function downloadAndInstallUpdate(
   const targetAsarPath = path.join(process.resourcesPath, 'app.asar');
   const scriptPath = path.join(tmpDir, 'apply-update.cmd');
 
+  if ([newAsarPath, targetAsarPath, process.execPath].some((p) => /[&|<>^"%!\r\n]/.test(p))) {
+    throw new Error('Путь установки содержит недопустимые спецсимволы для скрипта обновления');
+  }
+
   // Force-close current PID after app.exit(0), overwrite resources/app.asar, and relaunch Norzify.exe
   const cmdContent = `@echo off
 chcp 65001 >nul 2>&1

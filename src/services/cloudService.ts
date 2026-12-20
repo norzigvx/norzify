@@ -506,7 +506,7 @@ export async function updateCloudProfile(patch: Partial<UserAccount>): Promise<U
     }
     // Explicitly check if another user already owns this username (case-insensitive)
     const { data: conflict } = await supabase
-      .from('profiles')
+      .from('profiles_public')
       .select('id')
       .ilike('username', cleanUsername)
       .neq('id', uid)
@@ -1190,7 +1190,7 @@ export async function fetchFriendDetails(userId: string): Promise<FriendDetails 
     const { data: sessionData } = await supabase.auth.getSession();
     const myUid = sessionData.session?.user?.id || null;
     const [{ data: profile }, { data: statsRow }, myStatsRes] = await Promise.all([
-      supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+      supabase.from('profiles_public').select('*').eq('id', userId).maybeSingle(),
       supabase.from('user_stats').select('*').eq('user_id', userId).maybeSingle(),
       myUid && myUid !== userId
         ? supabase.from('user_stats').select('tracks_json').eq('user_id', myUid).maybeSingle()
@@ -1487,10 +1487,14 @@ export async function createListeningRoom(params: CreateRoomParams): Promise<Lis
   const uid = data.session?.user?.id;
   if (!uid) throw new Error('Войдите в облачный аккаунт, чтобы создать комнату');
 
-  const code = `NRZ${Math.floor(100 + Math.random() * 899)}`;
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const randBytes = new Uint8Array(6);
+  crypto.getRandomValues(randBytes);
+  const randPart = Array.from(randBytes, (b) => alphabet[b % alphabet.length]).join('');
+  const code = `NRZ-${randPart}`;
   const { data: room, error } = await supabase
     .from('listening_rooms')
-    .upsert({
+    .insert({
       id: code,
       host_id: uid,
       host_name: params.hostName,
@@ -1530,11 +1534,11 @@ export async function getPublicListeningRooms(): Promise<ListeningRoom[]> {
     const hostIds = Array.from(new Set(rooms.map((r) => r.host_id).filter(Boolean)));
     const [{ data: activeProfs }, { data: hostProfs }] = await Promise.all([
       supabase
-        .from('profiles')
+        .from('profiles_public')
         .select('id, display_name, username, avatar_url, active_room_id')
         .in('active_room_id', ids),
       hostIds.length > 0
-        ? supabase.from('profiles').select('id, display_name, username, avatar_url').in('id', hostIds)
+        ? supabase.from('profiles_public').select('id, display_name, username, avatar_url').in('id', hostIds)
         : Promise.resolve({ data: [] as any[] })
     ]);
 
@@ -1596,7 +1600,7 @@ export async function setMyActiveRoom(roomId: string | null): Promise<void> {
 export async function getRoomParticipants(roomId: string): Promise<CloudProfile[]> {
   try {
     const { data } = await supabase
-      .from('profiles')
+      .from('profiles_public')
       .select('*')
       .eq('active_room_id', roomId)
       .order('last_seen', { ascending: false });
@@ -1654,7 +1658,7 @@ export async function getMyRoomRequests(): Promise<RoomRequestItem[]> {
     const roomIds = Array.from(new Set(rows.map((r: any) => r.room_id)));
 
     const [{ data: profs }, { data: rooms }] = await Promise.all([
-      supabase.from('profiles').select('*').in('id', userIds),
+      supabase.from('profiles_public').select('*').in('id', userIds),
       supabase.from('listening_rooms').select('*').in('id', roomIds)
     ]);
 

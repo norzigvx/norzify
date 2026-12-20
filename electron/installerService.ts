@@ -68,6 +68,10 @@ export async function runInstallation(
   const sourceDir = path.dirname(process.execPath);
   const targetDir = path.resolve(options.targetDir);
 
+  if (/[&|<>^"%!\r\n]/.test(targetDir)) {
+    throw new Error('Путь установки содержит недопустимые спецсимволы');
+  }
+
   if (path.resolve(sourceDir).toLowerCase() === targetDir.toLowerCase()) {
     throw new Error('Выберите папку, отличную от папки запуска установщика');
   }
