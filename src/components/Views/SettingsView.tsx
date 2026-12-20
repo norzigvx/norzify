@@ -30,8 +30,12 @@ import {
   ChevronRight,
   Plus,
   Image,
-  Pencil
+  Pencil,
+  Clock,
+  Headphones,
+  Heart
 } from 'lucide-react';
+import { isCoverDrivenTheme } from '../../utils/themeColors';
 import { ConfirmModal } from '../Modals/ConfirmModal';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { SettingsLivePreview } from '../SettingsLivePreview';
@@ -95,7 +99,7 @@ import {
 } from '../../services/cloudService';
 
 type SettingsTab = 'appearance' | 'account' | 'hotkeys' | 'audio' | 'about';
-type AppearanceSubTab = 'general' | 'themes' | 'wave' | 'miniplayer' | 'fullscreen';
+type AppearanceSubTab = 'navigation' | 'interface' | 'effects' | 'themes' | 'wave' | 'miniplayer' | 'fullscreen';
 
 const THEMES: Array<{ id: ThemeId; name: string; desc: string; bg: string; bloom: string }> = [
   { id: 'oled', name: 'OLED', desc: 'Чистый чёрный', bg: '#000000', bloom: 'rgba(255,255,255,0.45)' },
@@ -272,6 +276,8 @@ function Segmented<T extends string>({
 export const SettingsView: React.FC = () => {
   const {
     settings,
+    stats,
+    playlists,
     crossfadeSec,
     normalizeEnabled,
     user,
@@ -302,7 +308,9 @@ export const SettingsView: React.FC = () => {
     try {
       const saved = localStorage.getItem('norzify_settings_subtab');
       if (
-        saved === 'general' ||
+        saved === 'navigation' ||
+        saved === 'interface' ||
+        saved === 'effects' ||
         saved === 'themes' ||
         saved === 'wave' ||
         saved === 'miniplayer' ||
@@ -311,7 +319,7 @@ export const SettingsView: React.FC = () => {
         return saved;
       }
     } catch {}
-    return 'general';
+    return 'navigation';
   });
   const setSubTab = (next: AppearanceSubTab) => {
     try {
@@ -382,6 +390,7 @@ export const SettingsView: React.FC = () => {
     backgroundUrl: settings.customTheme?.backgroundUrl || null
   });
   const [pendingDeletePreset, setPendingDeletePreset] = useState<CustomThemePreset | null>(null);
+  const [confirmResetDesignOpen, setConfirmResetDesignOpen] = useState(false);
   const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null);
   const [renamingPresetValue, setRenamingPresetValue] = useState('');
   const [accountBgParallax, setAccountBgParallax] = useState({ x: 0, y: 0 });
@@ -709,11 +718,13 @@ export const SettingsView: React.FC = () => {
   ];
 
   const appearanceSubTabs: Array<{ id: AppearanceSubTab; label: string }> = [
-    { id: 'general', label: 'Главный' },
+    { id: 'navigation', label: 'Навигация' },
+    { id: 'interface', label: 'Интерфейс' },
+    { id: 'effects', label: 'Фон и эффекты' },
     { id: 'themes', label: `Темы (${THEMES.length})` },
     { id: 'wave', label: 'Моя волна' },
     { id: 'miniplayer', label: 'Мини-плеер' },
-    { id: 'fullscreen', label: 'Fullscreen плеер' }
+    { id: 'fullscreen', label: 'Fullscreen' }
   ];
 
   const activeAccountBg = tab === 'account' ? user?.backgroundUrl || null : null;
@@ -843,310 +854,94 @@ export const SettingsView: React.FC = () => {
                 ))}
               </div>
 
-              {subTab === 'general' && (
-                <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
-                  <section className="rounded-3xl mono-surface p-6 space-y-5">
-                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                      <Layout className="w-4 h-4 text-white" />
-                      <span>Главный интерфейс</span>
-                    </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">3D-эффект и подсветка граней</div>
-                      <div className="text-xs text-zinc-400">
-                        Наклон карточек, кнопок, комнат, поиска и треков за курсором (сфера «Моей волны» остаётся всегда)
+              {/* ==================== SUBTAB: НАВИГАЦИЯ ==================== */}
+              {subTab === 'navigation' && (() => {
+                const isZenRail = (settings.sidebarStyle || 'zen-rail') === 'zen-rail';
+                const isTopBar = (settings.sidebarPosition || 'left') === 'top';
+                return (
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+                    <section className="rounded-3xl mono-surface p-6 space-y-5">
+                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                        <Layout className="w-4 h-4 text-white" />
+                        <span>Боковая панель</span>
                       </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => updateSettings({ enable3dTilt: !(settings.enable3dTilt ?? true) })}
-                      className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                        (settings.enable3dTilt ?? true) ? 'bg-white' : 'bg-white/15'
-                      }`}
-                    >
-                      <div
-                        className={`w-5 h-5 rounded-full transition-transform ${
-                          (settings.enable3dTilt ?? true) ? 'translate-x-5 bg-black' : 'translate-x-0 bg-zinc-400'
-                        }`}
-                      />
-                    </button>
-                  </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Музыкальный скринсейвер (Ambient)</div>
-                      <div className="text-xs text-zinc-400">
-                        Минималистичная обложка, часы и блум без лирики при бездействии
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {(settings.ambientScreensaver ?? true) && (
-                        <div className="flex items-center gap-1">
-                          {[1, 2, 3, 5].map((m) => (
-                            <button
-                              key={m}
-                              type="button"
-                              onClick={() => updateSettings({ ambientIdleMinutes: m })}
-                              className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                                (settings.ambientIdleMinutes ?? 2) === m
-                                  ? 'bg-white text-black border-white'
-                                  : 'bg-white/[0.04] text-zinc-400 hover:text-white border-white/[0.08]'
-                              }`}
-                            >
-                              {m}м
-                            </button>
-                          ))}
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+                        <div>
+                          <div className="text-sm font-medium text-white">Расположение</div>
+                          <div className="text-xs text-zinc-400">Сторона экрана для панели навигации</div>
                         </div>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => updateSettings({ ambientScreensaver: !(settings.ambientScreensaver ?? true) })}
-                        className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                          (settings.ambientScreensaver ?? true) ? 'bg-white' : 'bg-white/15'
-                        }`}
-                      >
-                        <div
-                          className={`w-5 h-5 rounded-full transition-transform ${
-                            (settings.ambientScreensaver ?? true) ? 'translate-x-5 bg-black' : 'translate-x-0 bg-zinc-400'
-                          }`}
+                        <Segmented<SidebarPosition>
+                          value={settings.sidebarPosition || 'left'}
+                          onChange={(sidebarPosition) => {
+                            if (sidebarPosition === 'top' && isZenRail) {
+                              updateSettings({ sidebarPosition, sidebarStyle: 'classic' });
+                            } else {
+                              updateSettings({ sidebarPosition });
+                            }
+                          }}
+                          options={
+                            isZenRail
+                              ? [
+                                  { id: 'left', label: 'Слева' },
+                                  { id: 'right', label: 'Справа' }
+                                ]
+                              : [
+                                  { id: 'left', label: 'Слева' },
+                                  { id: 'right', label: 'Справа' },
+                                  { id: 'top', label: 'Сверху' }
+                                ]
+                          }
                         />
-                      </button>
-                    </div>
-                  </div>
+                      </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-medium text-white">Масштаб интерфейса</div>
-                      <div className="text-xs text-zinc-400">Нативный zoom окна ({Math.round(settings.uiScale * 100)}%)</div>
-                    </div>
-                    <div className="flex items-center gap-3 w-52">
-                      <input
-                        type="range"
-                        min={0.9}
-                        max={1.1}
-                        step={0.05}
-                        value={settings.uiScale}
-                        onChange={(e) => updateSettings({ uiScale: parseFloat(e.target.value) })}
-                        className="flex-1 accent-white cursor-pointer"
-                      />
-                      <span className="text-xs font-mono text-white w-10 text-right">
-                        {Math.round(settings.uiScale * 100)}%
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3 pt-3 border-t border-white/[0.06]">
-                    {(() => {
-                      const FONT_OPTIONS: Array<{ id: FontFamilyOption; name: string; css: string; desc: string }> = [
-                        { id: 'montserrat', name: 'Montserrat', css: "'Montserrat', sans-serif", desc: 'Чистый и современный' },
-                        { id: 'open-sans', name: 'Open Sans', css: "'Open Sans', sans-serif", desc: 'Строгий и читаемый' },
-                        { id: 'nunito', name: 'Nunito', css: "'Nunito', sans-serif", desc: 'Мягкий и округлый' },
-                        { id: 'druk', name: 'Druk Wide', css: "'Druk Wide Bold', sans-serif", desc: 'Широкий акцентный' },
-                        { id: 'soyuz-grotesk', name: 'Soyuz Grotesk', css: "'Soyuz Grotesk', sans-serif", desc: 'Смелый гротеск' },
-                        { id: 'advent-pro', name: 'Advent Pro', css: "'Advent Pro UltraExpanded', sans-serif", desc: 'Ультра-широкий' },
-                        { id: 'lack', name: 'Lack', css: "'Lack', sans-serif", desc: 'Авангардный геом.' },
-                        { id: 'lack-line', name: 'Lack Line', css: "'Lack Line', sans-serif", desc: 'Контурный линейный' },
-                        { id: '3270-condensed', name: '3270 Condensed', css: "'3270 Condensed', monospace", desc: 'Ретро-терминал' }
-                      ];
-                      const pageSize = 4;
-                      const totalPages = Math.ceil(FONT_OPTIONS.length / pageSize);
-                      const safePage = Math.max(0, Math.min(totalPages - 1, fontPage));
-                      const visibleFonts = FONT_OPTIONS.slice(safePage * pageSize, safePage * pageSize + pageSize);
-
-                      return (
-                        <>
-                          <div className="flex items-center justify-between gap-3">
-                            <div>
-                              <div className="text-sm font-medium text-white">Шрифт интерфейса</div>
-                              <div className="text-xs text-zinc-400">
-                                Полная замена шрифта в приложении («Моя волна» всегда в Druk Wide)
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                disabled={safePage === 0}
-                                onClick={() => setFontPage((p) => Math.max(0, p - 1))}
-                                className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] disabled:opacity-30 border border-white/[0.10] text-white flex items-center justify-center transition-colors"
-                                title="Предыдущие 4 шрифта"
-                              >
-                                <ChevronLeft className="w-4 h-4" />
-                              </button>
-                              <span className="text-[11px] font-mono text-zinc-400 px-1.5 tabular-nums">
-                                {safePage + 1}/{totalPages}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={safePage >= totalPages - 1}
-                                onClick={() => setFontPage((p) => Math.min(totalPages - 1, p + 1))}
-                                className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] disabled:opacity-30 border border-white/[0.10] text-white flex items-center justify-center transition-colors"
-                                title="Следующие 4 шрифта"
-                              >
-                                <ChevronRight className="w-4 h-4" />
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                            {visibleFonts.map((f) => {
-                              const active = (settings.fontFamily || 'montserrat') === f.id;
+                      {!isTopBar && (
+                        <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
+                          <div className="text-sm font-medium text-white">Стиль панели</div>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                            {(
+                              [
+                                { id: 'zen-rail', label: 'Узкий док', desc: 'Минимал-иконки' },
+                                { id: 'classic', label: 'Классика', desc: 'Полный список' },
+                                { id: 'floating', label: 'Парящий док', desc: 'Скруглённая капсула' },
+                                { id: 'glass-bloom', label: 'Кристальный блум', desc: 'Свечение панели' },
+                                { id: 'neon-rail', label: 'Неоновая линия', desc: 'Светящаяся грань' },
+                                { id: 'archive', label: 'Архивный', desc: 'Строгий стиль' },
+                                { id: 'cards', label: 'Карточный', desc: 'Отдельные плашки' }
+                              ] as const
+                            ).map((st) => {
+                              const active = (settings.sidebarStyle || 'zen-rail') === st.id;
                               return (
                                 <button
-                                  key={f.id}
-                                  onClick={() => updateSettings({ fontFamily: f.id })}
-                                  className={`relative p-3.5 rounded-2xl border text-left transition-all ${
+                                  key={st.id}
+                                  type="button"
+                                  onClick={() => updateSettings({ sidebarStyle: st.id })}
+                                  className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
                                     active
-                                      ? 'border-white bg-white/[0.12] ring-1 ring-white/40'
-                                      : 'border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.07] hover:border-white/20'
+                                      ? 'bg-white text-black border-white shadow-lg'
+                                      : 'bg-white/[0.04] text-white border-white/[0.08] hover:bg-white/[0.09]'
                                   }`}
                                 >
-                                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                                    <span
-                                      style={{ fontFamily: f.css }}
-                                      className="text-sm font-bold text-white truncate"
-                                    >
-                                      {f.name}
-                                    </span>
-                                    {active && (
-                                      <span className="w-4 h-4 rounded-full bg-white text-black flex items-center justify-center shrink-0">
-                                        <Check className="w-2.5 h-2.5 stroke-[3]" />
-                                      </span>
-                                    )}
+                                  <div className="text-xs font-bold leading-tight">{st.label}</div>
+                                  <div className={`text-[10px] mt-0.5 ${active ? 'text-zinc-700' : 'text-zinc-400'}`}>
+                                    {st.desc}
                                   </div>
-                                  <div
-                                    style={{ fontFamily: f.css }}
-                                    className="text-[11px] font-normal text-zinc-300 truncate"
-                                  >
-                                    Альбомы для вас
-                                  </div>
-                                  <div className="text-[10px] text-zinc-500 mt-1 truncate">{f.desc}</div>
                                 </button>
                               );
                             })}
                           </div>
-                        </>
-                      );
-                    })()}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Размер шрифта</div>
-                      <div className="text-xs text-zinc-400">Базовый кегль текста по всему приложению</div>
-                    </div>
-                    <Segmented<FontSizeOption>
-                      value={settings.fontSize}
-                      onChange={(fontSize) => updateSettings({ fontSize })}
-                      options={[
-                        { id: 'sm', label: 'Мелкий' },
-                        { id: 'md', label: 'Обычный' },
-                        { id: 'lg', label: 'Крупный' }
-                      ]}
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Стиль вкладок</div>
-                      <div className="text-xs text-zinc-400">Вид активного элемента в боковой панели</div>
-                    </div>
-                    <Segmented<TabStyle>
-                      value={settings.tabStyle}
-                      onChange={(tabStyle) => updateSettings({ tabStyle })}
-                      options={[
-                        { id: 'pill', label: 'Пилюли' },
-                        { id: 'glass', label: 'Стекло' },
-                        { id: 'minimal', label: 'Минимал' }
-                      ]}
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Позиция поиска</div>
-                      <div className="text-xs text-zinc-400">В боковой панели или быстрая строка в шапке</div>
-                    </div>
-                    <Segmented<SearchPosition>
-                      value={settings.searchPosition}
-                      onChange={(searchPosition) => updateSettings({ searchPosition })}
-                      options={[
-                        { id: 'sidebar', label: 'В сайдбаре' },
-                        { id: 'topbar', label: 'В шапке' }
-                      ]}
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Позиция боковой панели</div>
-                      <div className="text-xs text-zinc-400">Расположение навигации и списка плейлистов</div>
-                    </div>
-                    <Segmented<SidebarPosition>
-                      value={settings.sidebarPosition || 'left'}
-                      onChange={(sidebarPosition) => updateSettings({ sidebarPosition })}
-                      options={[
-                        { id: 'left', label: 'Слева' },
-                        { id: 'right', label: 'Справа' },
-                        { id: 'top', label: 'Сверху (иконки)' }
-                      ]}
-                    />
-                  </div>
-
-                  {/* 6 Sidebar Visual Styles */}
-                  <div className="pt-3 border-t border-white/[0.06] space-y-2.5">
-                    <div>
-                      <div className="text-sm font-medium text-white">Стиль боковой панели</div>
-                      <div className="text-xs text-zinc-400">6 дизайнерских стилей сайдбара</div>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                      {(
-                        [
-                          { id: 'classic', label: 'Классика', desc: 'По умолчанию' },
-                          { id: 'floating', label: 'Парящий док', desc: 'Скруглённая капсула' },
-                          { id: 'glass-bloom', label: 'Кристальный блум', desc: 'Свечение обложки' },
-                          { id: 'neon-rail', label: 'Неоновая линия', desc: 'Светящаяся грань' },
-                          { id: 'archive', label: 'Архивный', desc: 'Строгий минимализм' },
-                          { id: 'cards', label: 'Карточный', desc: 'Отдельные плашки' },
-                          { id: 'zen-rail', label: 'Узкий док', desc: 'Минимал-иконки' }
-                        ] as const
-                      ).map((st) => {
-                        const active = (settings.sidebarStyle || 'classic') === st.id;
-                        return (
-                          <button
-                            key={st.id}
-                            type="button"
-                            onClick={() => updateSettings({ sidebarStyle: st.id })}
-                            className={`p-3 rounded-xl border text-left transition-all ${
-                              active
-                                ? 'bg-white text-black border-white shadow-lg'
-                                : 'bg-white/[0.04] text-white border-white/[0.08] hover:bg-white/[0.09]'
-                            }`}
-                          >
-                            <div className="text-xs font-bold leading-tight">{st.label}</div>
-                            <div className={`text-[10px] mt-0.5 ${active ? 'text-zinc-700' : 'text-zinc-400'}`}>
-                              {st.desc}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Exclusive settings for "Узкий док" — shown ONLY when zen-rail is active */}
-                    {(settings.sidebarStyle || 'classic') === 'zen-rail' && (
-                      <div className="mt-3 p-4 rounded-2xl bg-white/[0.04] border border-white/[0.10] space-y-3.5">
-                        <div className="text-xs font-bold uppercase tracking-wider text-zinc-300">
-                          Настройки стиля «Узкий док»
                         </div>
+                      )}
 
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div>
-                            <div className="text-sm font-medium text-white">Блум «Узкого дока»</div>
-                            <div className="text-xs text-zinc-400">
-                              Свечение капсулы цветом обложки ({Math.round((settings.zenRailBloom ?? 0.65) * 100)}%)
+                      {isZenRail && !isTopBar && (
+                        <div className="p-4 rounded-2xl bg-white/[0.04] border border-white/[0.08] space-y-3.5">
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <div className="text-sm font-medium text-white">Блум «Узкого дока»</div>
+                              <div className="text-xs text-zinc-400">
+                                {Math.round((settings.zenRailBloom ?? 0.65) * 100)}%
+                              </div>
                             </div>
-                          </div>
-                          <div className="flex items-center gap-3 w-52">
                             <input
                               type="range"
                               min={0}
@@ -1154,22 +949,16 @@ export const SettingsView: React.FC = () => {
                               step={0.05}
                               value={settings.zenRailBloom ?? 0.65}
                               onChange={(e) => updateSettings({ zenRailBloom: parseFloat(e.target.value) })}
-                              className="flex-1 accent-white cursor-pointer"
+                              className="w-48 accent-white cursor-pointer"
                             />
-                            <span className="text-xs font-mono text-white w-10 text-right">
-                              {Math.round((settings.zenRailBloom ?? 0.65) * 100)}%
-                            </span>
                           </div>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/[0.06]">
-                          <div>
-                            <div className="text-sm font-medium text-white">Прозрачность «Узкого дока»</div>
-                            <div className="text-xs text-zinc-400">
-                              Плотность стекла док-панели ({Math.round((settings.zenRailOpacity ?? 0.92) * 100)}%)
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 border-t border-white/[0.06]">
+                            <div>
+                              <div className="text-sm font-medium text-white">Прозрачность «Узкого дока»</div>
+                              <div className="text-xs text-zinc-400">
+                                {Math.round((settings.zenRailOpacity ?? 0.92) * 100)}%
+                              </div>
                             </div>
-                          </div>
-                          <div className="flex items-center gap-3 w-52">
                             <input
                               type="range"
                               min={0.2}
@@ -1177,123 +966,270 @@ export const SettingsView: React.FC = () => {
                               step={0.05}
                               value={settings.zenRailOpacity ?? 0.92}
                               onChange={(e) => updateSettings({ zenRailOpacity: parseFloat(e.target.value) })}
-                              className="flex-1 accent-white cursor-pointer"
+                              className="w-48 accent-white cursor-pointer"
                             />
-                            <span className="text-xs font-mono text-white w-10 text-right">
-                              {Math.round((settings.zenRailOpacity ?? 0.92) * 100)}%
-                            </span>
                           </div>
                         </div>
-                      </div>
-                    )}
-                  </div>
+                      )}
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Прозрачность боковой панели</div>
-                      <div className="text-xs text-zinc-400">
-                        Плотность матового стекла панели ({Math.round((settings.sidebarOpacity ?? 0.85) * 100)}%)
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3 w-52">
-                      <input
-                        type="range"
-                        min={0.35}
-                        max={1}
-                        step={0.05}
-                        value={settings.sidebarOpacity ?? 0.85}
-                        onChange={(e) => updateSettings({ sidebarOpacity: parseFloat(e.target.value) })}
-                        className="flex-1 accent-white cursor-pointer"
-                      />
-                      <span className="text-xs font-mono text-white w-10 text-right">
-                        {Math.round((settings.sidebarOpacity ?? 0.85) * 100)}%
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* iOS-Style Sidebar Tab Order & Visibility */}
-                  <div className="pt-3 border-t border-white/[0.06] space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <div className="text-sm font-medium text-white">Порядок вкладок в сайдбаре</div>
-                        <div className="text-xs text-zinc-400">
-                          Включите режим редактирования (как на iOS) и перетаскивайте вкладки прямо в сайдбаре
+                      {!isZenRail && !isTopBar && (
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
+                          <div>
+                            <div className="text-sm font-medium text-white">Прозрачность панели</div>
+                            <div className="text-xs text-zinc-400">
+                              {Math.round((settings.sidebarOpacity ?? 0.85) * 100)}%
+                            </div>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.35}
+                            max={1}
+                            step={0.05}
+                            value={settings.sidebarOpacity ?? 0.85}
+                            onChange={(e) => updateSettings({ sidebarOpacity: parseFloat(e.target.value) })}
+                            className="w-48 accent-white cursor-pointer"
+                          />
                         </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setSidebarEditMode(!sidebarEditMode)}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all border ${
-                          sidebarEditMode
-                            ? 'bg-white text-black border-white shadow-[0_0_24px_rgba(255,255,255,0.35)]'
-                            : 'bg-white/[0.07] text-white border-white/[0.14] hover:bg-white/[0.14]'
-                        }`}
-                      >
-                        {sidebarEditMode ? 'Готово (выкл. дрожание)' : 'Редактировать на сайдбаре'}
-                      </button>
-                    </div>
+                      )}
+                    </section>
 
-                    {/* Compact 1-click Tab Visibility Chips */}
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {(
-                        [
-                          { id: 'discover', label: 'Обзор' },
-                          { id: 'search', label: 'Поиск' },
-                          { id: 'taste-map', label: 'Карта вкуса' },
-                          { id: 'library', label: 'Медиатека' },
-                          { id: 'friends', label: 'Друзья' }
-                        ] as const
-                      ).map((t) => {
-                        const hiddenTabs = settings.hiddenSidebarTabs || [];
-                        const isHidden = hiddenTabs.includes(t.id);
-                        return (
+                    <section className="rounded-3xl mono-surface p-6 space-y-5">
+                      <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                        Вкладки и поиск
+                      </div>
+
+                      {!isZenRail && (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+                            <div className="text-sm font-medium text-white">Стиль активной вкладки</div>
+                            <Segmented<TabStyle>
+                              value={settings.tabStyle}
+                              onChange={(tabStyle) => updateSettings({ tabStyle })}
+                              options={[
+                                { id: 'pill', label: 'Пилюли' },
+                                { id: 'glass', label: 'Стекло' },
+                                { id: 'minimal', label: 'Минимал' }
+                              ]}
+                            />
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
+                            <div className="text-sm font-medium text-white">Позиция поиска</div>
+                            <Segmented<SearchPosition>
+                              value={settings.searchPosition}
+                              onChange={(searchPosition) => updateSettings({ searchPosition })}
+                              options={[
+                                { id: 'sidebar', label: 'В сайдбаре' },
+                                { id: 'topbar', label: 'В шапке' }
+                              ]}
+                            />
+                          </div>
+                        </>
+                      )}
+
+                      <div className="pt-2 border-t border-white/[0.06] space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div>
+                            <div className="text-sm font-medium text-white">Порядок вкладок</div>
+                            <div className="text-xs text-zinc-400">Перетаскивайте иконки прямо на панели</div>
+                          </div>
                           <button
-                            key={t.id}
                             type="button"
-                            onClick={() => {
-                              const next = isHidden
-                                ? hiddenTabs.filter((id) => id !== t.id)
-                                : [...hiddenTabs, t.id];
-                              updateSettings({ hiddenSidebarTabs: next });
-                            }}
-                            className={`px-3 py-1 rounded-full text-[11px] font-medium border transition-all ${
-                              isHidden
-                                ? 'bg-white/[0.03] text-zinc-500 border-white/[0.06] line-through hover:text-zinc-300'
-                                : 'bg-white/[0.10] text-white border-white/[0.18] hover:bg-white/[0.16]'
+                            onClick={() => setSidebarEditMode(!sidebarEditMode)}
+                            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+                              sidebarEditMode
+                                ? 'bg-white text-black border-white shadow-[0_0_24px_rgba(255,255,255,0.35)]'
+                                : 'bg-white/[0.07] text-white border-white/[0.14] hover:bg-white/[0.14]'
                             }`}
                           >
-                            {t.label}
+                            {sidebarEditMode ? 'Готово' : 'Редактировать'}
                           </button>
-                        );
-                      })}
-                    </div>
+                        </div>
+
+                        {!isZenRail && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {(
+                              [
+                                { id: 'discover', label: 'Обзор' },
+                                { id: 'search', label: 'Поиск' },
+                                { id: 'taste-map', label: 'Карта вкуса' },
+                                { id: 'library', label: 'Медиатека' },
+                                { id: 'friends', label: 'Друзья' }
+                              ] as const
+                            ).map((t) => {
+                              const hiddenTabs = settings.hiddenSidebarTabs || [];
+                              const isHidden = hiddenTabs.includes(t.id);
+                              return (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  onClick={() => {
+                                    const next = isHidden
+                                      ? hiddenTabs.filter((id) => id !== t.id)
+                                      : [...hiddenTabs, t.id];
+                                    updateSettings({ hiddenSidebarTabs: next });
+                                  }}
+                                  className={`px-3 py-1 rounded-full text-[11px] font-medium border transition-all cursor-pointer ${
+                                    isHidden
+                                      ? 'bg-white/[0.03] text-zinc-500 border-white/[0.06] line-through hover:text-zinc-300'
+                                      : 'bg-white/[0.10] text-white border-white/[0.18] hover:bg-white/[0.16]'
+                                  }`}
+                                >
+                                  {t.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </section>
                   </div>
+                );
+              })()}
 
-                  <div className="pt-2 border-t border-white/[0.06]">
-                    <ToggleRow
-                      title="Анимированный фон"
-                      subtitle="Движущаяся сетка и мягкие bloom-слои"
-                      checked={settings.animatedBg}
-                      onChange={() => updateSettings({ animatedBg: !settings.animatedBg })}
-                    />
-                    <ToggleRow
-                      title="Параллакс сетки от курсора"
-                      subtitle="Плавное смещение фоновой сетки вслед за мышью"
-                      checked={settings.parallaxGrid}
-                      onChange={() => updateSettings({ parallaxGrid: !settings.parallaxGrid })}
-                    />
-                    <ToggleRow
-                      title="3D космическая пыль и частицы"
-                      subtitle="Плавающие 3D-частицы и звёздная пыль на фоне вкладок и в полноэкранном режиме"
-                      checked={settings.cosmicDust ?? true}
-                      onChange={() => updateSettings({ cosmicDust: !(settings.cosmicDust ?? true) })}
-                    />
+              {/* ==================== SUBTAB: ИНТЕРФЕЙС ==================== */}
+              {subTab === 'interface' && (
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+                  <section className="rounded-3xl mono-surface p-6 space-y-5">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                      Шрифты и масштаб
+                    </div>
 
-                    {/* Search Results Panel Opacity & Bloom */}
-                    <div className="pt-3 mt-2 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+                      <div>
+                        <div className="text-sm font-medium text-white">Масштаб интерфейса</div>
+                        <div className="text-xs text-zinc-400">{Math.round(settings.uiScale * 100)}%</div>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.9}
+                        max={1.1}
+                        step={0.05}
+                        value={settings.uiScale}
+                        onChange={(e) => updateSettings({ uiScale: parseFloat(e.target.value) })}
+                        className="w-48 accent-white cursor-pointer"
+                      />
+                    </div>
+
+                    <div className="space-y-3 pt-3 border-t border-white/[0.06]">
+                      {(() => {
+                        const FONT_OPTIONS: Array<{ id: FontFamilyOption; name: string; css: string; desc: string }> = [
+                          { id: 'montserrat', name: 'Montserrat', css: "'Montserrat', sans-serif", desc: 'По умолчанию' },
+                          { id: 'open-sans', name: 'Open Sans', css: "'Open Sans', sans-serif", desc: 'Нейтральный' },
+                          { id: 'nunito', name: 'Nunito', css: "'Nunito', sans-serif", desc: 'Мягкий' },
+                          { id: 'druk', name: 'Druk Wide', css: "'Druk Wide Bold', sans-serif", desc: 'Широкий' },
+                          { id: 'soyuz-grotesk', name: 'Soyuz Grotesk', css: "'Soyuz Grotesk', sans-serif", desc: 'Гротеск' },
+                          { id: 'advent-pro', name: 'Advent Pro', css: "'Advent Pro UltraExpanded', sans-serif", desc: 'Ультра-широкий' },
+                          { id: 'lack', name: 'Lack', css: "'Lack', sans-serif", desc: 'Минимал' },
+                          { id: 'lack-line', name: 'Lack Line', css: "'Lack Line', sans-serif", desc: 'Линейный' },
+                          { id: '3270-condensed', name: '3270 Mono', css: "'3270 Condensed', monospace", desc: 'Терминал' }
+                        ];
+                        const pageSize = 4;
+                        const totalPages = Math.ceil(FONT_OPTIONS.length / pageSize);
+                        const safePage = Math.max(0, Math.min(totalPages - 1, fontPage));
+                        const visibleFonts = FONT_OPTIONS.slice(safePage * pageSize, safePage * pageSize + pageSize);
+                        return (
+                          <>
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="text-sm font-medium text-white">Шрифт</div>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={safePage === 0}
+                                  onClick={() => setFontPage((p) => Math.max(0, p - 1))}
+                                  className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] disabled:opacity-30 border border-white/[0.10] text-white flex items-center justify-center cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="text-[11px] font-mono text-zinc-400 px-1 tabular-nums">
+                                  {safePage + 1}/{totalPages}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={safePage >= totalPages - 1}
+                                  onClick={() => setFontPage((p) => Math.min(totalPages - 1, p + 1))}
+                                  className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/[0.14] disabled:opacity-30 border border-white/[0.10] text-white flex items-center justify-center cursor-pointer"
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                              {visibleFonts.map((f) => {
+                                const active = (settings.fontFamily || 'montserrat') === f.id;
+                                return (
+                                  <button
+                                    key={f.id}
+                                    onClick={() => updateSettings({ fontFamily: f.id })}
+                                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                                      active
+                                        ? 'border-white bg-white/[0.12] ring-1 ring-white/40'
+                                        : 'border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.07]'
+                                    }`}
+                                  >
+                                    <div style={{ fontFamily: f.css }} className="text-sm font-bold text-white truncate">
+                                      {f.name}
+                                    </div>
+                                    <div className="text-[10px] text-zinc-500 mt-0.5 truncate">{f.desc}</div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
+                      <div className="text-sm font-medium text-white">Размер шрифта</div>
+                      <Segmented<FontSizeOption>
+                        value={settings.fontSize}
+                        onChange={(fontSize) => updateSettings({ fontSize })}
+                        options={[
+                          { id: 'sm', label: 'Мелкий' },
+                          { id: 'md', label: 'Обычный' },
+                          { id: 'lg', label: 'Крупный' }
+                        ]}
+                      />
+                    </div>
+                  </section>
+
+                  <section className="rounded-3xl mono-surface p-6 space-y-5">
+                    <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                      Панели и списки
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+                      <div className="text-sm font-medium text-white">Скругление углов</div>
+                      <Segmented<BorderRadiusPreset>
+                        value={settings.borderRadius || 'normal'}
+                        onChange={(borderRadius) => updateSettings({ borderRadius })}
+                        options={[
+                          { id: 'sharp', label: 'Острые' },
+                          { id: 'normal', label: 'Стандарт' },
+                          { id: 'rounded', label: 'Мягкие' },
+                          { id: 'ultra', label: 'Ультра' }
+                        ]}
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
+                      <div className="text-sm font-medium text-white">Плотность треков</div>
+                      <Segmented<TrackDensity>
+                        value={settings.trackDensity || 'comfortable'}
+                        onChange={(trackDensity) => updateSettings({ trackDensity })}
+                        options={[
+                          { id: 'compact', label: 'Компакт' },
+                          { id: 'comfortable', label: 'Стандарт' },
+                          { id: 'spacious', label: 'Просторно' }
+                        ]}
+                      />
+                    </div>
+
+                    <div className="pt-3 border-t border-white/[0.06] grid grid-cols-1 sm:grid-cols-2 gap-4">
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="text-zinc-200 font-medium">Плотность панели поиска</span>
+                          <span className="text-zinc-200 font-medium">Плотность поиска</span>
                           <span className="font-mono text-zinc-400">
                             {Math.round((settings.searchPanelOpacity ?? 0.62) * 100)}%
                           </span>
@@ -1310,7 +1246,7 @@ export const SettingsView: React.FC = () => {
                       </div>
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
-                          <span className="text-zinc-200 font-medium">Блум результатов поиска</span>
+                          <span className="text-zinc-200 font-medium">Блум поиска</span>
                           <span className="font-mono text-zinc-400">
                             {Math.round((settings.searchPanelBloom ?? 0.45) * 100)}%
                           </span>
@@ -1326,195 +1262,227 @@ export const SettingsView: React.FC = () => {
                         />
                       </div>
                     </div>
-                    <ToggleRow
-                      title="Винил-вращение обложки"
-                      subtitle="Плавное вращение круглой обложки в плеере во время воспроизведения"
-                      checked={Boolean(settings.vinylSpin)}
-                      onChange={() => updateSettings({ vinylSpin: !settings.vinylSpin })}
-                    />
-                  </div>
-                </section>
 
-                  <section className="rounded-3xl mono-surface p-6 space-y-5">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
-                        <Wand2 className="w-4 h-4 text-white" />
-                      <span>Студия дизайна (Глубокая кастомизация)</span>
-                    </div>
-                    <button
-                      onClick={resetDesignSettings}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/10 text-[11px] font-medium text-zinc-200 transition-colors"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Сбросить дизайн
-                    </button>
-                  </div>
-
-                  {/* Background Pattern (Visual Grid of 10 Patterns) */}
-                  <div className="space-y-3 pt-2 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Паттерн фона</div>
-                      <div className="text-xs text-zinc-400">
-                        Текстура живого фона приложения (адаптируется под выбранную тему)
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
+                      <div>
+                        <div className="text-sm font-medium text-white">Скринсейвер (Ambient)</div>
+                        <div className="text-xs text-zinc-400">Обложка и часы при бездействии</div>
                       </div>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                      {(
-                        [
-                          { id: 'grid', label: 'Сетка', cls: 'mono-grid-bg' },
-                          { id: 'dots', label: 'Точки', cls: 'bg-pattern-dots' },
-                          { id: 'diagonal', label: 'Диагональ', cls: 'bg-pattern-diagonal' },
-                          { id: 'hex', label: 'Соты', cls: 'bg-pattern-hex' },
-                          { id: 'waves', label: 'Волны', cls: 'bg-pattern-waves' },
-                          { id: 'stars', label: 'Космос', cls: 'bg-pattern-stars' },
-                          { id: 'crosshair', label: 'Матрица +', cls: 'bg-pattern-crosshair' },
-                          { id: 'scanlines', label: 'Линии', cls: 'bg-pattern-scanlines' },
-                          { id: 'aurora', label: 'Аврора', cls: '' },
-                          { id: 'clean', label: 'Чистый', cls: '' }
-                        ] as Array<{ id: BgPattern; label: string; cls: string }>
-                      ).map((pat) => {
-                        const active = (settings.bgPattern || 'grid') === pat.id;
-                        return (
-                          <button
-                            key={pat.id}
-                            onClick={() => updateSettings({ bgPattern: pat.id })}
-                            className={`group relative rounded-2xl border p-2 text-left transition-all overflow-hidden ${
-                              active
-                                ? 'border-white bg-white/[0.12] ring-1 ring-white/40'
-                                : 'border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.07] hover:border-white/20'
+                      <div className="flex items-center gap-2">
+                        {(settings.ambientScreensaver ?? true) && (
+                          <div className="flex items-center gap-1">
+                            {[1, 2, 3, 5].map((m) => (
+                              <button
+                                key={m}
+                                type="button"
+                                onClick={() => updateSettings({ ambientIdleMinutes: m })}
+                                className={`px-2 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                                  (settings.ambientIdleMinutes ?? 2) === m
+                                    ? 'bg-white text-black border-white'
+                                    : 'bg-white/[0.04] text-zinc-400 hover:text-white border-white/[0.08]'
+                                }`}
+                              >
+                                {m}м
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => updateSettings({ ambientScreensaver: !(settings.ambientScreensaver ?? true) })}
+                          className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer ${
+                            (settings.ambientScreensaver ?? true) ? 'bg-white' : 'bg-white/15'
+                          }`}
+                        >
+                          <div
+                            className={`w-5 h-5 rounded-full transition-transform ${
+                              (settings.ambientScreensaver ?? true) ? 'translate-x-5 bg-black' : 'translate-x-0 bg-zinc-400'
                             }`}
-                          >
-                            <div
-                              style={{ backgroundColor: 'var(--bg-base)' }}
-                              className="relative h-12 w-full rounded-xl overflow-hidden border border-white/[0.08] mb-2"
-                            >
-                              {pat.id === 'aurora' ? (
-                                <div
-                                  style={{
-                                    background:
-                                      'conic-gradient(from 120deg at 50% 50%, var(--bloom-a), transparent 40%, var(--bloom-b), transparent 80%, var(--bloom-a))'
-                                  }}
-                                  className="absolute inset-0 blur-md opacity-90"
-                                />
-                              ) : pat.cls ? (
-                                <div className={`absolute inset-0 ${pat.cls} opacity-95`} />
-                              ) : (
-                                <div
-                                  style={{ backgroundColor: 'var(--bloom-a)' }}
-                                  className="w-10 h-10 rounded-full blur-md opacity-60 mx-auto my-1"
-                                />
-                              )}
-                              {active && (
-                                <div className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-white text-black flex items-center justify-center shadow">
-                                  <Check className="w-2.5 h-2.5 stroke-[3]" />
-                                </div>
-                              )}
-                            </div>
-                            <div className="text-[11px] font-semibold text-white truncate px-0.5">
-                              {pat.label}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Border Radius */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Скругление углов</div>
-                      <div className="text-xs text-zinc-400">Геометрия карточек, панелей и кнопок</div>
-                    </div>
-                    <Segmented<BorderRadiusPreset>
-                      value={settings.borderRadius || 'normal'}
-                      onChange={(borderRadius) => updateSettings({ borderRadius })}
-                      options={[
-                        { id: 'sharp', label: 'Острые' },
-                        { id: 'normal', label: 'Стандарт' },
-                        { id: 'rounded', label: 'Мягкие' },
-                        { id: 'ultra', label: 'Ультра' }
-                      ]}
-                    />
-                  </div>
-
-                  {/* Glass Blur */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Сила матового стекла (Blur)</div>
-                      <div className="text-xs text-zinc-400">Размытие панелей (0px ускоряет слабые ПК)</div>
-                    </div>
-                    <Segmented<GlassBlurPreset>
-                      value={settings.glassBlur || 'medium'}
-                      onChange={(glassBlur) => updateSettings({ glassBlur })}
-                      options={[
-                        { id: 'none', label: 'Нет' },
-                        { id: 'soft', label: 'Лёгкое' },
-                        { id: 'medium', label: 'Среднее' },
-                        { id: 'heavy', label: 'Ультра' }
-                      ]}
-                    />
-                  </div>
-
-                  {/* Bloom Intensity Slider */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Сила Bloom-свечения</div>
-                      <div className="text-xs text-zinc-400">
-                        Яркость атмосферных фоновых орбов ({Math.round((settings.bloomIntensity ?? 2.0) * 100)}%)
+                          />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-3 w-52">
-                      <input
-                        type="range"
-                        min={0}
-                        max={2.5}
-                        step={0.1}
-                        value={settings.bloomIntensity ?? 2.0}
-                        onChange={(e) => updateSettings({ bloomIntensity: parseFloat(e.target.value) })}
-                        className="flex-1 accent-white cursor-pointer"
-                      />
-                      <span className="text-xs font-mono text-white w-10 text-right">
-                        {Math.round((settings.bloomIntensity ?? 2.0) * 100)}%
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Track Row Density */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Плотность списков треков</div>
-                      <div className="text-xs text-zinc-400">Отступы между строками в плейлистах и поиске</div>
-                    </div>
-                    <Segmented<TrackDensity>
-                      value={settings.trackDensity || 'comfortable'}
-                      onChange={(trackDensity) => updateSettings({ trackDensity })}
-                      options={[
-                        { id: 'compact', label: 'Компакт' },
-                        { id: 'comfortable', label: 'Стандарт' },
-                        { id: 'spacious', label: 'Просторно' }
-                      ]}
-                    />
-                  </div>
-
-                  {/* Animation Speed */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Анимации интерфейса</div>
-                      <div className="text-xs text-zinc-400">Плавные переходы или режим максимального FPS</div>
-                    </div>
-                    <Segmented<AnimSpeed>
-                      value={settings.animSpeed || 'normal'}
-                      onChange={(animSpeed) => updateSettings({ animSpeed })}
-                      options={[
-                        { id: 'normal', label: 'Плавные' },
-                        { id: 'fast', label: 'Быстрые' },
-                        { id: 'off', label: 'Выкл (FPS)' }
-                      ]}
-                    />
-                  </div>
                   </section>
                 </div>
               )}
+
+              {/* ==================== SUBTAB: ФОН И ЭФФЕКТЫ ==================== */}
+              {subTab === 'effects' && (() => {
+                const gm = Boolean(settings.gameMode);
+                return (
+                  <div className="space-y-4">
+                    {gm && (
+                      <div className="rounded-2xl bg-amber-500/10 border border-amber-400/25 px-4 py-3 flex items-center justify-between gap-3 text-xs text-amber-200">
+                        <span>Игровой режим включён — тяжёлые визуальные эффекты отключены для максимального FPS.</span>
+                        <button
+                          type="button"
+                          onClick={() => updateSettings({ gameMode: false })}
+                          className="px-3 py-1 rounded-lg bg-white text-black font-semibold shrink-0 cursor-pointer"
+                        >
+                          Выключить
+                        </button>
+                      </div>
+                    )}
+
+                    <div className={`grid grid-cols-1 xl:grid-cols-2 gap-5 items-start ${gm ? 'opacity-45 pointer-events-none select-none' : ''}`}>
+                      <section className="rounded-3xl mono-surface p-6 space-y-5">
+                        <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                          <Wand2 className="w-4 h-4 text-white" />
+                          <span>Фон</span>
+                        </div>
+
+                        <div className="pt-1 border-t border-white/[0.06]">
+                          <ToggleRow
+                            title="Анимированный фон"
+                            subtitle="Паттерны и фоновые слои"
+                            checked={settings.animatedBg}
+                            onChange={() => updateSettings({ animatedBg: !settings.animatedBg })}
+                          />
+                          {settings.animatedBg && (
+                            <ToggleRow
+                              title="Параллакс сетки"
+                              subtitle="Смещение фона вслед за курсором"
+                              checked={settings.parallaxGrid}
+                              onChange={() => updateSettings({ parallaxGrid: !settings.parallaxGrid })}
+                            />
+                          )}
+                          <ToggleRow
+                            title="3D-частицы и пыль"
+                            subtitle="Плавающие частицы на фоне"
+                            checked={settings.cosmicDust ?? true}
+                            onChange={() => updateSettings({ cosmicDust: !(settings.cosmicDust ?? true) })}
+                          />
+                        </div>
+
+                        {settings.animatedBg && (
+                          <div className="space-y-3 pt-3 border-t border-white/[0.06]">
+                            <div className="text-sm font-medium text-white">Паттерн фона</div>
+                            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                              {(
+                                [
+                                  { id: 'stars', label: 'Космос', cls: 'bg-pattern-stars' },
+                                  { id: 'grid', label: 'Сетка', cls: 'mono-grid-bg' },
+                                  { id: 'dots', label: 'Точки', cls: 'bg-pattern-dots' },
+                                  { id: 'diagonal', label: 'Диагональ', cls: 'bg-pattern-diagonal' },
+                                  { id: 'hex', label: 'Соты', cls: 'bg-pattern-hex' },
+                                  { id: 'waves', label: 'Волны', cls: 'bg-pattern-waves' },
+                                  { id: 'crosshair', label: 'Матрица +', cls: 'bg-pattern-crosshair' },
+                                  { id: 'scanlines', label: 'Линии', cls: 'bg-pattern-scanlines' },
+                                  { id: 'aurora', label: 'Аврора', cls: '' },
+                                  { id: 'clean', label: 'Чистый', cls: '' }
+                                ] as Array<{ id: BgPattern; label: string; cls: string }>
+                              ).map((pat) => {
+                                const active = (settings.bgPattern || 'stars') === pat.id;
+                                return (
+                                  <button
+                                    key={pat.id}
+                                    onClick={() => updateSettings({ bgPattern: pat.id })}
+                                    className={`rounded-2xl border p-2 text-left transition-all overflow-hidden cursor-pointer ${
+                                      active
+                                        ? 'border-white bg-white/[0.12] ring-1 ring-white/40'
+                                        : 'border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.07]'
+                                    }`}
+                                  >
+                                    <div
+                                      style={{ backgroundColor: 'var(--bg-base)' }}
+                                      className="relative h-10 w-full rounded-xl overflow-hidden border border-white/[0.08] mb-1.5"
+                                    >
+                                      {pat.id === 'aurora' ? (
+                                        <div
+                                          style={{
+                                            background:
+                                              'conic-gradient(from 120deg at 50% 50%, var(--bloom-a), transparent 40%, var(--bloom-b), transparent 80%, var(--bloom-a))'
+                                          }}
+                                          className="absolute inset-0 blur-md opacity-90"
+                                        />
+                                      ) : pat.cls ? (
+                                        <div className={`absolute inset-0 ${pat.cls} opacity-95`} />
+                                      ) : (
+                                        <div
+                                          style={{ backgroundColor: 'var(--bloom-a)' }}
+                                          className="w-8 h-8 rounded-full blur-md opacity-60 mx-auto my-1"
+                                        />
+                                      )}
+                                      {active && (
+                                        <div className="absolute top-1 right-1 w-4 h-4 rounded-full bg-white text-black flex items-center justify-center shadow">
+                                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                                        </div>
+                                      )}
+                                    </div>
+                                    <div className="text-[11px] font-semibold text-white truncate px-0.5">
+                                      {pat.label}
+                                    </div>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </section>
+
+                      <section className="rounded-3xl mono-surface p-6 space-y-5">
+                        <div className="text-xs font-semibold uppercase tracking-wider text-zinc-400">
+                          Свет, стекло и анимации
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.06]">
+                          <div className="text-sm font-medium text-white">Матовое стекло (Blur)</div>
+                          <Segmented<GlassBlurPreset>
+                            value={settings.glassBlur || 'medium'}
+                            onChange={(glassBlur) => updateSettings({ glassBlur })}
+                            options={[
+                              { id: 'none', label: 'Нет' },
+                              { id: 'soft', label: 'Лёгкое' },
+                              { id: 'medium', label: 'Среднее' },
+                              { id: 'heavy', label: 'Ультра' }
+                            ]}
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
+                          <div>
+                            <div className="text-sm font-medium text-white">Сила Bloom-свечения</div>
+                            <div className="text-xs text-zinc-400">
+                              {Math.round((settings.bloomIntensity ?? 2.0) * 100)}%
+                            </div>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={2.5}
+                            step={0.1}
+                            value={settings.bloomIntensity ?? 2.0}
+                            onChange={(e) => updateSettings({ bloomIntensity: parseFloat(e.target.value) })}
+                            className="w-48 accent-white cursor-pointer"
+                          />
+                        </div>
+
+                        <div className="pt-2 border-t border-white/[0.06]">
+                          <ToggleRow
+                            title="3D-наклон и подсветка граней"
+                            subtitle="Реакция карточек и кнопок на курсор"
+                            checked={settings.enable3dTilt ?? true}
+                            onChange={() => updateSettings({ enable3dTilt: !(settings.enable3dTilt ?? true) })}
+                          />
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
+                          <div className="text-sm font-medium text-white">Скорость анимаций</div>
+                          <Segmented<AnimSpeed>
+                            value={settings.animSpeed || 'normal'}
+                            onChange={(animSpeed) => updateSettings({ animSpeed })}
+                            options={[
+                              { id: 'normal', label: 'Плавные' },
+                              { id: 'fast', label: 'Быстрые' },
+                              { id: 'off', label: 'Выкл (FPS)' }
+                            ]}
+                          />
+                        </div>
+                      </section>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {subTab === 'themes' && (
                 <section className="rounded-3xl mono-surface p-6 space-y-5">
@@ -1822,68 +1790,72 @@ export const SettingsView: React.FC = () => {
                     />
                   </div>
 
-                  <div className="pt-2 border-t border-white/[0.06] space-y-4">
-                    <ToggleRow
-                      title="Bloom в цвет обложки (OLED и все темы)"
-                      subtitle="Атмосферное свечение фона в тон текущего трека"
-                      checked={settings.coverBloom}
-                      onChange={() => updateSettings({ coverBloom: !settings.coverBloom })}
-                    />
+                  {isCoverDrivenTheme(settings.theme) && (
+                    <div className="pt-2 border-t border-white/[0.06] space-y-4">
+                      <ToggleRow
+                        title="Bloom в цвет обложки"
+                        subtitle="Подсветка фона цветом текущего трека (для OLED и Glow)"
+                        checked={settings.coverBloom}
+                        onChange={() => updateSettings({ coverBloom: !settings.coverBloom })}
+                      />
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.05]">
-                      <div>
-                        <div className="text-sm font-medium text-white">Сила Bloom обложки</div>
-                        <div className="text-xs text-zinc-400">
-                          {(settings.coverBloomStrength ?? 0.3) <= 0
-                            ? 'Отключено'
-                            : `Насыщенность свечения обложки (${Math.round((settings.coverBloomStrength ?? 0.3) * 100)}%)`}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 w-56">
-                        <input
-                          type="range"
-                          min={0}
-                          max={2.5}
-                          step={0.1}
-                          value={settings.coverBloomStrength ?? 0.3}
-                          onChange={(e) => {
-                            const val = parseFloat(e.target.value);
-                            updateSettings({ coverBloomStrength: val, coverBloom: val > 0 });
-                          }}
-                          className="flex-1 accent-white cursor-pointer"
-                        />
-                        <span className="text-xs font-mono text-white w-11 text-right">
-                          {Math.round((settings.coverBloomStrength ?? 0.3) * 100)}%
-                        </span>
-                      </div>
-                    </div>
+                      {settings.coverBloom && (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-white/[0.05]">
+                            <div>
+                              <div className="text-sm font-medium text-white">Сила Bloom обложки</div>
+                              <div className="text-xs text-zinc-400">
+                                {Math.round((settings.coverBloomStrength ?? 0.3) * 100)}%
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-3 w-56">
+                              <input
+                                type="range"
+                                min={0}
+                                max={2.5}
+                                step={0.1}
+                                value={settings.coverBloomStrength ?? 0.3}
+                                onChange={(e) => {
+                                  const val = parseFloat(e.target.value);
+                                  updateSettings({ coverBloomStrength: val, coverBloom: val > 0 });
+                                }}
+                                className="flex-1 accent-white cursor-pointer"
+                              />
+                              <span className="text-xs font-mono text-white w-11 text-right">
+                                {Math.round((settings.coverBloomStrength ?? 0.3) * 100)}%
+                              </span>
+                            </div>
+                          </div>
 
-                    <div className="flex flex-wrap gap-1.5">
-                      {[
-                        { label: 'Выкл', val: 0 },
-                        { label: 'Мягкий', val: 0.3 },
-                        { label: 'Средний', val: 1.0 },
-                        { label: 'Яркий', val: 1.6 },
-                        { label: 'Ультра', val: 2.3 }
-                      ].map((p) => {
-                        const cur = settings.coverBloom ? (settings.coverBloomStrength ?? 0.3) : 0;
-                        const active = Math.abs(cur - p.val) < 0.15;
-                        return (
-                          <button
-                            key={p.label}
-                            onClick={() => updateSettings({ coverBloomStrength: p.val, coverBloom: p.val > 0 })}
-                            className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
-                              active
-                                ? 'bg-white text-black border-white'
-                                : 'bg-white/[0.04] text-zinc-300 border-white/[0.08] hover:bg-white/[0.1]'
-                            }`}
-                          >
-                            {p.label}
-                          </button>
-                        );
-                      })}
+                          <div className="flex flex-wrap gap-1.5">
+                            {[
+                              { label: 'Выкл', val: 0 },
+                              { label: 'Мягкий', val: 0.3 },
+                              { label: 'Средний', val: 1.0 },
+                              { label: 'Яркий', val: 1.6 },
+                              { label: 'Ультра', val: 2.3 }
+                            ].map((p) => {
+                              const cur = settings.coverBloom ? (settings.coverBloomStrength ?? 0.3) : 0;
+                              const active = Math.abs(cur - p.val) < 0.15;
+                              return (
+                                <button
+                                  key={p.label}
+                                  onClick={() => updateSettings({ coverBloomStrength: p.val, coverBloom: p.val > 0 })}
+                                  className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                                    active
+                                      ? 'bg-white text-black border-white'
+                                      : 'bg-white/[0.04] text-zinc-300 border-white/[0.08] hover:bg-white/[0.1]'
+                                  }`}
+                                >
+                                  {p.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
                     </div>
-                  </div>
+                  )}
                 </section>
               )}
 
@@ -2121,36 +2093,37 @@ export const SettingsView: React.FC = () => {
                     <span>Мини-плеер (нижняя панель)</span>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <div className="text-sm font-medium text-white">Стиль панели</div>
-                      <div className="text-xs text-zinc-400">Классическая полоса, парящая капсула или компакт</div>
-                    </div>
-                    <Segmented<MiniPlayerStyle>
-                      value={settings.miniPlayerStyle}
-                      onChange={(miniPlayerStyle) => updateSettings({ miniPlayerStyle })}
-                      options={[
-                        { id: 'classic', label: 'Классический' },
-                        { id: 'floating', label: 'Капсула' },
-                        { id: 'compact', label: 'Компактный' }
-                      ]}
-                    />
-                  </div>
+                  {(settings.progressStyle || 'capsule-fill') !== 'capsule-fill' && (
+                    <>
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <div className="text-sm font-medium text-white">Стиль панели</div>
+                          <div className="text-xs text-zinc-400">Классическая полоса, капсула или компакт</div>
+                        </div>
+                        <Segmented<MiniPlayerStyle>
+                          value={settings.miniPlayerStyle}
+                          onChange={(miniPlayerStyle) => updateSettings({ miniPlayerStyle })}
+                          options={[
+                            { id: 'classic', label: 'Классический' },
+                            { id: 'floating', label: 'Капсула' },
+                            { id: 'compact', label: 'Компактный' }
+                          ]}
+                        />
+                      </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Форма обложки</div>
-                      <div className="text-xs text-zinc-400">Квадрат со скруглением или вращающийся винил</div>
-                    </div>
-                    <Segmented<CoverShape>
-                      value={settings.coverShape}
-                      onChange={(coverShape) => updateSettings({ coverShape })}
-                      options={[
-                        { id: 'rounded', label: 'Закруглённый' },
-                        { id: 'vinyl', label: 'Винил (круг)' }
-                      ]}
-                    />
-                  </div>
+                      <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
+                        <div className="text-sm font-medium text-white">Форма обложки</div>
+                        <Segmented<CoverShape>
+                          value={settings.coverShape}
+                          onChange={(coverShape) => updateSettings({ coverShape })}
+                          options={[
+                            { id: 'rounded', label: 'Закруглённый' },
+                            { id: 'vinyl', label: 'Винил (круг)' }
+                          ]}
+                        />
+                      </div>
+                    </>
+                  )}
 
                   <div className="space-y-3 pt-3 border-t border-white/[0.06]">
                     <div>
@@ -2316,11 +2289,19 @@ export const SettingsView: React.FC = () => {
                       onChange={() => updateSettings({ miniPlayerShowSource: !(settings.miniPlayerShowSource ?? true) })}
                     />
                     <ToggleRow
-                      title="Светящаяся рамка в цвет обложки"
-                      subtitle="Мягкий неоновый контур мини-плеера в тон текущего трека"
+                      title="Светящаяся рамка мини-плеера"
+                      subtitle="Подсветка контура нижней панели"
                       checked={settings.miniPlayerGlowBorder ?? false}
                       onChange={() => updateSettings({ miniPlayerGlowBorder: !(settings.miniPlayerGlowBorder ?? false) })}
                     />
+                    {(settings.coverShape === 'vinyl' || settings.progressStyle === 'capsule-fill') && (
+                      <ToggleRow
+                        title="Винил-вращение обложки"
+                        subtitle="Вращение круглой обложки во время воспроизведения"
+                        checked={Boolean(settings.vinylSpin)}
+                        onChange={() => updateSettings({ vinylSpin: !settings.vinylSpin })}
+                      />
+                    )}
                   </div>
                 </section>
               )}
@@ -2560,14 +2541,23 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </section>
               ) : (
-                /* Modern Minimalist Profile Customization Studio — Sticky Live Preview Left + Editors Right */
+                /* Profile Customization — Static Profile Preview Left (does NOT scroll with viewport) + Editors Right */
                 <form onSubmit={handleSaveProfile} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-                  {/* Left Column: Full Live Profile Preview synchronized in real time */}
-                  <div className="xl:col-span-5 xl:sticky xl:top-2 space-y-4">
+                  {/* Left Column: Static Profile Preview + 3 Real KPI Cards (exact ProfileView layout) */}
+                  <div className="xl:col-span-5 space-y-4">
                     {(() => {
                       const isTransparent = (settings.profileStatsBloomMode || 'profile') === 'transparent';
                       const glassOp = settings.profileGlassOpacity ?? 0.16;
                       const panelIsLight = !isTransparent && isProfilePanelLight(profPanelTheme);
+                      const statsBloomMode = settings.profileStatsBloomMode || 'profile';
+                      const kpiBloom =
+                        statsBloomMode === 'transparent'
+                          ? 'rgba(255,255,255,0)'
+                          : statsBloomMode === 'track'
+                            ? coverBloomColor || profAccent
+                            : statsBloomMode === 'custom'
+                              ? settings.profileStatsBloomColor || profAccent
+                              : profAccent;
                       const livePanelStyle: React.CSSProperties = isTransparent
                         ? {
                             background: `rgba(18, 18, 24, ${glassOp.toFixed(2)})`,
@@ -2583,214 +2573,234 @@ export const SettingsView: React.FC = () => {
                                 ? '0 18px 46px rgba(0,0,0,0.42)'
                                 : `0 22px 60px rgba(0,0,0,0.42), 0 0 36px ${profAccent}22`
                           };
+                      const kpiPanelStyle: React.CSSProperties = isTransparent
+                        ? {
+                            background: `rgba(18, 18, 24, ${glassOp.toFixed(2)})`,
+                            borderColor: 'rgba(255,255,255,0.14)',
+                            boxShadow: 'none',
+                            backdropFilter: 'none'
+                          }
+                        : {
+                            ...getProfilePanelStyle(profPanelTheme),
+                            borderColor: `${kpiBloom}32`,
+                            boxShadow:
+                              profPanelTheme.bloom === false
+                                ? '0 14px 36px rgba(0,0,0,0.34)'
+                                : `0 16px 40px rgba(0,0,0,0.36), 0 0 28px ${kpiBloom}1C`
+                          };
+                      const hollowNumStyle: React.CSSProperties = {
+                        fontFamily: "'Druk Wide Bold', sans-serif",
+                        color: 'transparent',
+                        WebkitTextStroke: panelIsLight ? '1.6px rgba(9, 9, 11, 0.92)' : '1.6px rgba(255, 255, 255, 0.94)',
+                        paintOrder: 'stroke fill'
+                      };
                       const nickStyle = getNickGradientStyle(profNickGradient);
                       const textMain = panelIsLight ? 'text-zinc-950' : 'text-white';
                       const textSub = panelIsLight ? 'text-zinc-700' : 'text-zinc-400';
                       const chipCls = panelIsLight
                         ? 'bg-black/[0.06] border-black/[0.10] text-zinc-900'
                         : 'bg-white/[0.06] border-white/[0.10] text-zinc-200';
+                      const hoursListened = ((stats?.totalSeconds || 0) / 3600).toFixed(1);
+                      const likesPlaylist = playlists.find((p) => p.id === 'my-likes');
+                      const likedCount = likesPlaylist?.trackCount ?? 0;
+
                       return (
-                        <section
-                          style={livePanelStyle}
-                          className={`relative rounded-[28px] border transition-all duration-300 ${
-                            profCardFrame !== 'none' ? 'mt-16 mb-2' : 'mt-0'
-                          }`}
-                        >
-                          <ProfileCardFrameOverlay frameId={profCardFrame} />
-
-                          {/* Live Banner Preview */}
-                          <div
-                            style={
-                              !user.bannerUrl
-                                ? {
-                                    background: `radial-gradient(circle at 20% 20%, ${profAccent}88 0%, transparent 60%), radial-gradient(circle at 82% 35%, ${profAccent}48 0%, transparent 58%), linear-gradient(135deg, ${profAccent}24 0%, var(--bg-base) 100%)`
-                                  }
-                                : undefined
-                            }
-                            className="relative h-44 rounded-t-[27px] border-b border-white/[0.06] overflow-hidden transition-all duration-300"
+                        <>
+                          <section
+                            style={livePanelStyle}
+                            className={`relative rounded-[28px] border transition-all duration-300 ${
+                              profCardFrame !== 'none' ? 'mt-16 mb-2' : 'mt-0'
+                            }`}
                           >
-                            {user.bannerUrl && (
-                              <img src={user.bannerUrl} alt="banner" className="w-full h-full object-cover" />
-                            )}
+                            <ProfileCardFrameOverlay frameId={profCardFrame} />
+
+                            {/* Banner Preview */}
                             <div
-                              style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.72), transparent)' }}
-                              className="absolute inset-0 pointer-events-none"
-                            />
-                            <div className="absolute left-4 top-3 z-20 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/10 text-[10px] font-semibold uppercase tracking-wider text-zinc-200">
-                              Live-превью профиля
-                            </div>
-                            <div className="absolute right-3.5 bottom-3 z-30 flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                disabled={profUploading !== null}
-                                onClick={() => pickProfileImage('banner')}
-                                className="px-3 py-1.5 rounded-xl bg-black/65 hover:bg-black/85 backdrop-blur-xl border border-white/15 text-[11px] font-medium text-white flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
-                              >
-                                {profUploading === 'banner' ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : (
-                                  <ImagePlus className="w-3.5 h-3.5" />
-                                )}
-                                <span>Баннер / GIF</span>
-                              </button>
+                              style={
+                                !user.bannerUrl
+                                  ? {
+                                      background: `radial-gradient(circle at 20% 20%, ${profAccent}88 0%, transparent 60%), radial-gradient(circle at 82% 35%, ${profAccent}48 0%, transparent 58%), linear-gradient(135deg, ${profAccent}24 0%, var(--bg-base) 100%)`
+                                    }
+                                  : undefined
+                              }
+                              className="relative h-44 rounded-t-[27px] border-b border-white/[0.06] overflow-hidden transition-all duration-300"
+                            >
                               {user.bannerUrl && (
-                                <button
-                                  type="button"
-                                  disabled={profUploading !== null}
-                                  onClick={() => clearProfileImage('banner')}
-                                  className="p-1.5 rounded-xl bg-black/65 hover:bg-rose-500/35 backdrop-blur-xl border border-white/15 text-zinc-200 hover:text-white transition-colors cursor-pointer"
-                                  title="Убрать баннер"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
+                                <img src={user.bannerUrl} alt="banner" className="w-full h-full object-cover" />
                               )}
-                            </div>
-                          </div>
-
-                          {/* Avatar + Identity + Bio + Mini Stats */}
-                          <div className="px-5 pb-5 -mt-12 relative z-30 space-y-4">
-                            <div className="flex items-end justify-between gap-3">
-                              <div className="relative shrink-0">
+                              <div
+                                style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.72), transparent)' }}
+                                className="absolute inset-0 pointer-events-none"
+                              />
+                              <div className="absolute right-3.5 bottom-3 z-30 flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   disabled={profUploading !== null}
-                                  onClick={() => pickProfileImage('avatar')}
-                                  style={{
-                                    borderColor: profAccent,
-                                    boxShadow: isTransparent ? 'none' : `0 0 28px ${profAccent}55`
-                                  }}
-                                  className="relative w-24 h-24 rounded-full overflow-hidden bg-zinc-950 border-2 shadow-2xl group flex items-center justify-center transition-all cursor-pointer"
-                                  title="Загрузить фото или GIF аватар"
+                                  onClick={() => pickProfileImage('banner')}
+                                  className="px-3 py-1.5 rounded-xl bg-black/65 hover:bg-black/85 backdrop-blur-xl border border-white/15 text-[11px] font-medium text-white flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                                 >
-                                  {user.avatarUrl ? (
-                                    <img src={user.avatarUrl} alt={user.displayName} className="w-full h-full object-cover" />
+                                  {profUploading === 'banner' ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                   ) : (
-                                    <User className="w-9 h-9 text-zinc-500" />
+                                    <ImagePlus className="w-3.5 h-3.5" />
                                   )}
-                                  <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center gap-0.5 transition-opacity">
-                                    {profUploading === 'avatar' ? (
-                                      <Loader2 className="w-5 h-5 text-white animate-spin" />
+                                  <span>Баннер / GIF</span>
+                                </button>
+                                {user.bannerUrl && (
+                                  <button
+                                    type="button"
+                                    disabled={profUploading !== null}
+                                    onClick={() => clearProfileImage('banner')}
+                                    className="p-1.5 rounded-xl bg-black/65 hover:bg-rose-500/35 backdrop-blur-xl border border-white/15 text-zinc-200 hover:text-white transition-colors cursor-pointer"
+                                    title="Убрать баннер"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Avatar + Identity + Bio */}
+                            <div className="px-5 pb-5 -mt-12 relative z-30 space-y-4">
+                              <div className="flex items-end justify-between gap-3">
+                                <div className="relative shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={profUploading !== null}
+                                    onClick={() => pickProfileImage('avatar')}
+                                    style={{
+                                      borderColor: profAccent,
+                                      boxShadow: isTransparent ? 'none' : `0 0 28px ${profAccent}55`
+                                    }}
+                                    className="relative w-24 h-24 rounded-full overflow-hidden bg-zinc-950 border-2 shadow-2xl group flex items-center justify-center transition-all cursor-pointer"
+                                    title="Загрузить фото или GIF аватар"
+                                  >
+                                    {user.avatarUrl ? (
+                                      <img src={user.avatarUrl} alt={user.displayName} className="w-full h-full object-cover" />
                                     ) : (
-                                      <>
-                                        <ImagePlus className="w-4 h-4 text-white" />
-                                        <span className="text-[9px] font-semibold text-white/90">GIF / Фото</span>
-                                      </>
+                                      <User className="w-9 h-9 text-zinc-500" />
                                     )}
-                                  </div>
-                                </button>
-                                <AvatarFrameOverlay frameId={profAvatarFrame} />
+                                    <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center gap-0.5 transition-opacity">
+                                      {profUploading === 'avatar' ? (
+                                        <Loader2 className="w-5 h-5 text-white animate-spin" />
+                                      ) : (
+                                        <>
+                                          <ImagePlus className="w-4 h-4 text-white" />
+                                          <span className="text-[9px] font-semibold text-white/90">GIF / Фото</span>
+                                        </>
+                                      )}
+                                    </div>
+                                  </button>
+                                  <AvatarFrameOverlay frameId={profAvatarFrame} />
+                                </div>
+
+                                <div className="flex items-center gap-1.5 pb-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveView('profile')}
+                                    className={`px-3 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${chipCls}`}
+                                  >
+                                    <User className="w-3.5 h-3.5" />
+                                    <span>Профиль</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => logoutUser()}
+                                    className="p-2 rounded-xl bg-white/[0.05] hover:bg-rose-500/20 border border-white/[0.10] hover:border-rose-500/35 text-zinc-300 hover:text-rose-200 transition-colors cursor-pointer"
+                                    title="Выйти из аккаунта"
+                                  >
+                                    <LogOut className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
                               </div>
 
-                              <div className="flex items-center gap-1.5 pb-1">
-                                <button
-                                  type="button"
-                                  onClick={() => setActiveView('profile')}
-                                  className={`px-3 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${chipCls}`}
-                                >
-                                  <User className="w-3.5 h-3.5" />
-                                  <span>Профиль</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => logoutUser()}
-                                  className="p-2 rounded-xl bg-white/[0.05] hover:bg-rose-500/20 border border-white/[0.10] hover:border-rose-500/35 text-zinc-300 hover:text-rose-200 transition-colors cursor-pointer"
-                                  title="Выйти из аккаунта"
-                                >
-                                  <LogOut className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-
-                            <div className="space-y-1.5 min-w-0">
-                              {profStatus.trim() && (
-                                <span
-                                  style={{ borderColor: `${profAccent}55`, backgroundColor: `${profAccent}1E` }}
-                                  className={`inline-flex px-2.5 py-0.5 rounded-full border text-[10px] font-medium max-w-full truncate ${textMain}`}
-                                >
-                                  {profStatus}
-                                </span>
-                              )}
-                              <h2
-                                style={nickStyle}
-                                className={`text-xl font-druk leading-tight truncate ${
-                                  profNickGradient === 'none' ? textMain : ''
-                                }`}
-                              >
-                                {profName || user.displayName}
-                              </h2>
-                              <div className={`text-xs font-mono truncate ${textSub}`}>
-                                @{profUsername || user.username}
-                              </div>
-                              {profBio.trim() && (
-                                <p className={`text-xs leading-relaxed pt-1 line-clamp-3 ${textSub}`}>
-                                  {profBio}
-                                </p>
-                              )}
-                            </div>
-
-                            {/* Synchronized Mini Panel Cards Preview */}
-                            <div className="grid grid-cols-3 gap-2 pt-1">
-                              <div className={`p-2.5 rounded-2xl border ${chipCls}`}>
-                                <div className={`text-[9px] uppercase tracking-wider ${textSub}`}>Акцент</div>
-                                <div className="mt-1 flex items-center gap-1.5">
+                              <div className="space-y-1.5 min-w-0">
+                                {profStatus.trim() && (
                                   <span
-                                    style={{ backgroundColor: profAccent }}
-                                    className="w-3 h-3 rounded-full shrink-0 border border-white/20"
-                                  />
-                                  <span className="text-[10px] font-mono truncate">{profAccent.toUpperCase()}</span>
+                                    style={{ borderColor: `${profAccent}55`, backgroundColor: `${profAccent}1E` }}
+                                    className={`inline-flex px-2.5 py-0.5 rounded-full border text-[10px] font-medium max-w-full truncate ${textMain}`}
+                                  >
+                                    {profStatus}
+                                  </span>
+                                )}
+                                <h2
+                                  style={nickStyle}
+                                  className={`text-xl font-druk leading-tight truncate ${
+                                    profNickGradient === 'none' ? textMain : ''
+                                  }`}
+                                >
+                                  {profName || user.displayName}
+                                </h2>
+                                <div className={`text-xs font-mono truncate ${textSub}`}>
+                                  @{profUsername || user.username}
                                 </div>
-                              </div>
-                              <div className={`p-2.5 rounded-2xl border ${chipCls}`}>
-                                <div className={`text-[9px] uppercase tracking-wider ${textSub}`}>Панели</div>
-                                <div className="text-[11px] font-semibold mt-1 truncate">
-                                  {isTransparent
-                                    ? `Стекло ${Math.round(glassOp * 100)}%`
-                                    : profPanelTheme.mode === 'gradient'
-                                      ? 'Градиент'
-                                      : 'Сплошной'}
-                                </div>
-                              </div>
-                              <div className={`p-2.5 rounded-2xl border ${chipCls}`}>
-                                <div className={`text-[9px] uppercase tracking-wider ${textSub}`}>Полка</div>
-                                <div className="text-[11px] font-semibold mt-1 truncate">
-                                  {tasteShelf.tracks.length + tasteShelf.albums.length + tasteShelf.artists.length} эл.
-                                </div>
+                                {profBio.trim() && (
+                                  <p className={`text-xs leading-relaxed pt-1 line-clamp-3 ${textSub}`}>
+                                    {profBio}
+                                  </p>
+                                )}
                               </div>
                             </div>
+                          </section>
 
-                            {/* Live Taste Shelf Preview Strip */}
-                            {(tasteShelf.tracks.length > 0 || tasteShelf.artists.length > 0) && (
-                              <div className={`p-3 rounded-2xl border space-y-2 ${chipCls}`}>
-                                <div className={`text-[10px] font-semibold uppercase tracking-wider ${textSub}`}>
-                                  Полка вкуса
+                          {/* 3 Real KPI Panels positioned identically to ProfileView, updating in real time */}
+                          <div className="grid grid-cols-3 gap-3">
+                            {[
+                              {
+                                label: 'Часов музыки',
+                                value: hoursListened,
+                                icon: <Clock className="w-3.5 h-3.5" />
+                              },
+                              {
+                                label: 'Прослушиваний',
+                                value: String(stats?.totalPlays ?? 0),
+                                icon: <Headphones className="w-3.5 h-3.5" />
+                              },
+                              {
+                                label: 'Любимых треков',
+                                value: String(likedCount),
+                                icon: <Heart className="w-3.5 h-3.5" />
+                              }
+                            ].map((kpi) => (
+                              <div
+                                key={kpi.label}
+                                style={kpiPanelStyle}
+                                className="relative rounded-3xl border p-4 flex flex-col justify-between gap-3 overflow-hidden transition-all duration-300"
+                              >
+                                {!isTransparent && profPanelTheme.bloom !== false && (
+                                  <div
+                                    aria-hidden="true"
+                                    style={{
+                                      background: `radial-gradient(circle at 85% 15%, ${kpiBloom}28 0%, transparent 65%)`
+                                    }}
+                                    className="pointer-events-none absolute inset-0"
+                                  />
+                                )}
+                                <div className="relative z-10 flex items-center justify-between gap-1.5">
+                                  <span className={`text-[9px] font-semibold uppercase tracking-[0.10em] leading-tight ${textSub}`}>
+                                    {kpi.label}
+                                  </span>
+                                  <div
+                                    style={{
+                                      backgroundColor: `${profAccent}18`,
+                                      color: profAccent,
+                                      borderColor: `${profAccent}32`
+                                    }}
+                                    className="w-7 h-7 rounded-xl border flex items-center justify-center shrink-0"
+                                  >
+                                    {kpi.icon}
+                                  </div>
                                 </div>
-                                <div className="flex items-center gap-2 overflow-hidden">
-                                  {[...tasteShelf.tracks.slice(0, 2), ...tasteShelf.artists.slice(0, 2)]
-                                    .slice(0, 3)
-                                    .map((it: any, idx: number) => (
-                                      <div
-                                        key={`${it.id || it.name || idx}`}
-                                        className="flex items-center gap-2 min-w-0 flex-1 bg-black/20 rounded-xl p-1.5"
-                                      >
-                                        {(it.coverUrl || it.avatarUrl) ? (
-                                          <img
-                                            src={it.coverUrl || it.avatarUrl}
-                                            alt=""
-                                            className="w-7 h-7 rounded-lg object-cover shrink-0"
-                                          />
-                                        ) : (
-                                          <div className="w-7 h-7 rounded-lg bg-white/10 shrink-0" />
-                                        )}
-                                        <span className={`text-[10px] font-medium truncate ${textMain}`}>
-                                          {it.title || it.name}
-                                        </span>
-                                      </div>
-                                    ))}
+                                <div
+                                  style={hollowNumStyle}
+                                  className="relative z-10 text-2xl sm:text-[26px] font-bold leading-none tracking-tight tabular-nums select-none truncate"
+                                >
+                                  {kpi.value}
                                 </div>
                               </div>
-                            )}
+                            ))}
                           </div>
-                        </section>
+                        </>
                       );
                     })()}
                   </div>
@@ -4244,7 +4254,7 @@ export const SettingsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => updateSettings({ autoCacheOnExit: !(settings.autoCacheOnExit ?? true) })}
-                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
+                    className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer ${
                       (settings.autoCacheOnExit ?? true) ? 'bg-white' : 'bg-white/15'
                     }`}
                   >
@@ -4253,6 +4263,23 @@ export const SettingsView: React.FC = () => {
                         (settings.autoCacheOnExit ?? true) ? 'translate-x-5 bg-black' : 'translate-x-0 bg-zinc-400'
                       }`}
                     />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.07]">
+                  <div>
+                    <div className="text-xs font-semibold text-white">Сбросить настройки дизайна</div>
+                    <div className="text-[11px] text-zinc-400">
+                      Вернёт тему, сайдбар, паттерн, мини-плеер и Fullscreen к стандартным значениям
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetDesignOpen(true)}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.08] hover:bg-rose-500/20 border border-white/[0.10] hover:border-rose-500/35 text-xs font-semibold text-zinc-200 hover:text-rose-200 transition-colors cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Сбросить по умолчанию</span>
                   </button>
                 </div>
               </section>
@@ -4272,7 +4299,7 @@ export const SettingsView: React.FC = () => {
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div>
                     <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white text-black text-[11px] font-mono font-bold mb-3">
-                      Версия 1.3
+                      Версия {appInfo.version}
                     </div>
                     <h2 className="text-3xl font-druk tracking-tight text-white">NORZIFY</h2>
                     <p className="text-xs text-zinc-400 mt-1.5 max-w-lg leading-relaxed">
@@ -4635,6 +4662,21 @@ export const SettingsView: React.FC = () => {
           updateSettings({ customThemePresets: nextPresets });
           setToast(`Пресет «${pendingDeletePreset.name}» удалён`);
           setPendingDeletePreset(null);
+        }}
+      />
+
+      {/* Reset Design Confirmation Modal */}
+      <ConfirmModal
+        open={confirmResetDesignOpen}
+        title="Сбросить настройки дизайна?"
+        description="Все настройки оформления (тема, сайдбар, паттерн, мини-плеер и Fullscreen) вернутся к стандартным значениям."
+        confirmLabel="Сбросить"
+        cancelLabel="Отмена"
+        danger
+        onCancel={() => setConfirmResetDesignOpen(false)}
+        onConfirm={() => {
+          resetDesignSettings();
+          setConfirmResetDesignOpen(false);
         }}
       />
     </div>

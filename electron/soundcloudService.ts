@@ -27,6 +27,7 @@ export interface ArtistAlbum {
   scPlaylistId?: number;
   title: string;
   artist?: string;
+  kind?: 'album' | 'release';
   coverUrl: string | null;
   year: string;
   trackCount: number;
@@ -553,9 +554,11 @@ export class SoundCloudService {
 
         const rawCover = setItem.artwork_url || setTracks[0]?.coverUrl || null;
         const sumPlays = setTracks.reduce((acc, t) => acc + (t.playbackCount || 0), 0);
+        const totalCnt = Number(setItem.track_count) || setTracks.length;
         albums.push({
           id: `sc_alb_${aid}`,
           title: String(setItem.title || 'Album').trim(),
+          kind: totalCnt <= 1 ? 'release' : 'album',
           coverUrl: rawCover ? String(rawCover).replace('-large.', '-t500x500.') : null,
           year: setItem.created_at ? String(setItem.created_at).slice(0, 4) : '',
           trackCount: Math.max(Number(setItem.track_count) || 0, setTracks.length),

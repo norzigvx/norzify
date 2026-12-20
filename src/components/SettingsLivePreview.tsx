@@ -52,7 +52,8 @@ export const SettingsLivePreview: React.FC<SettingsLivePreviewProps> = ({ tab, s
       <div className="relative z-10 w-full flex flex-wrap items-center justify-between gap-4">
         {/* Left: Clean Live Parameters without AI label */}
         <div className="min-w-0 flex-1">
-          {tab === 'appearance' && subTab === 'general' && (
+          {tab === 'appearance' &&
+            (subTab === 'navigation' || subTab === 'interface' || subTab === 'effects' || subTab === 'general') && (
             <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-200">
               <span className="px-3 py-1.5 rounded-xl bg-white/[0.08] border border-white/[0.10] font-semibold">
                 Сайдбар: {settings.sidebarStyle || 'classic'}

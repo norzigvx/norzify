@@ -134,6 +134,7 @@ export interface ArtistAlbum {
   playbackCount?: number;
   tracks: Track[];
   artist?: string;
+  kind?: 'album' | 'release';
 }
 
 export interface LyricLine {

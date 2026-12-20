@@ -4,13 +4,17 @@ import { ArtistAlbum, SoundCloudService } from './soundcloudService';
 const YM_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
   Accept: 'application/json',
+  'Accept-Language': 'ru',
   Referer: 'https://music.yandex.ru/'
 };
 
-/* ---------------------------- Album dedup ---------------------------- */
+/* ---------------------------- Album & Track dedup ---------------------------- */
 
 const SUFFIX_RE =
   /\b(feat\.?|ft\.?|featuring|prod\.?|remix(es)?|deluxe|edition|expanded|remaster(ed)?|version|bonus|explicit|clean|single|ep|lp|сингл|делюкс|ремикс|издание|версия)\b.*$/i;
+
+const VARIANT_PENALTY_RE =
+  /\b(slowed|reverb|sped\s*up|nightcore|8d|bass\s*boost|karaoke|instrumental|cover|кавер|минус|ремикс|remix|pitched|mashup|live)\b/i;
 
 export function normalizeAlbumTitle(title: string): string {
   let s = (title || '').toLowerCase().replace(/ё/g, 'е');
@@ -19,6 +23,37 @@ export function normalizeAlbumTitle(title: string): string {
   s = s.replace(SUFFIX_RE, ' ');
   s = s.replace(/[^\p{L}\p{N}\s]/gu, ' ');
   return s.replace(/\s+/g, ' ').trim();
+}
+
+export function normalizeTrackTitle(title: string, artistHint?: string): string {
+  let s = (title || '').toLowerCase().replace(/ё/g, 'е');
+  if (artistHint) {
+    const cleanA = artistHint.toLowerCase().replace(/ё/g, 'е').trim();
+    if (cleanA.length >= 2) {
+      const escaped = cleanA.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      s = s.replace(new RegExp(`^${escaped}\\s*[-–—:|]\\s*`, 'i'), '');
+    }
+  }
+  s = s.replace(/[([{【][^)\]}】]*[)\]}】]/g, ' ');
+  s = s.replace(/\b(feat\.?|ft\.?|featuring|prod\.?\s*by)\b.*$/i, ' ');
+  s = s.replace(/[^\p{L}\p{N}\s]/gu, ' ');
+  return s.replace(/\s+/g, ' ').trim();
+}
+
+export function dedupTracksByTitle(tracks: DbTrack[], artistHint?: string): DbTrack[] {
+  const seenIds = new Set<string>();
+  const seenTitles = new Set<string>();
+  const out: DbTrack[] = [];
+  for (const t of tracks) {
+    if (!t || !t.id) continue;
+    if (seenIds.has(t.id)) continue;
+    const key = normalizeTrackTitle(t.title, artistHint || t.artist);
+    if (key && seenTitles.has(key)) continue;
+    seenIds.add(t.id);
+    if (key) seenTitles.add(key);
+    out.push(t);
+  }
+  return out;
 }
 
 function levenshtein(a: string, b: string): number {
@@ -70,9 +105,20 @@ export function dedupAlbums(albums: ArtistAlbum[], threshold = 0.85): ArtistAlbu
 
 /* --------------------------- Yandex Music --------------------------- */
 
-const norm = (s: string) => (s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]/gu, '');
+const normCompact = (s: string) => (s || '').toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}]/gu, '');
 
-async function ymJson(url: string, timeout = 6000): Promise<any | null> {
+function tokenOverlap(a: string, b: string): number {
+  const ta = new Set(a.split(' ').filter((w) => w.length >= 2));
+  const tb = new Set(b.split(' ').filter((w) => w.length >= 2));
+  if (ta.size === 0 || tb.size === 0) return 0;
+  let inter = 0;
+  ta.forEach((w) => {
+    if (tb.has(w)) inter++;
+  });
+  return inter / Math.max(ta.size, tb.size);
+}
+
+async function ymJson(url: string, timeout = 6500): Promise<any | null> {
   try {
     const res = await fetch(url, { headers: YM_HEADERS, signal: AbortSignal.timeout(timeout) });
     if (!res.ok) return null;
@@ -93,12 +139,12 @@ async function findYandexArtistId(artistName: string): Promise<number | null> {
   );
   const results: any[] = data?.result?.artists?.results || [];
   if (!results.length) return null;
-  const target = norm(artistName);
-  const exact = results.find((a) => norm(a.name) === target);
+  const target = normCompact(artistName);
+  const exact = results.find((a) => normCompact(a.name) === target);
   return Number((exact || results[0]).id) || null;
 }
 
-export async function fetchYandexArtistAlbums(artistName: string, limit = 20): Promise<ArtistAlbum[]> {
+export async function fetchYandexArtistAlbums(artistName: string, limit = 36): Promise<ArtistAlbum[]> {
   const id = await findYandexArtistId(artistName);
   if (!id) return [];
   let list: any[] = [];
@@ -111,26 +157,85 @@ export async function fetchYandexArtistAlbums(artistName: string, limit = 20): P
   return list
     .filter((a) => a && a.id && a.title)
     .slice(0, limit)
-    .map((a) => ({
-      id: `ym_alb_${a.id}`,
-      title: String(a.title) + (a.version ? ` (${a.version})` : ''),
-      artist: String(a.artists?.[0]?.name || artistName),
-      coverUrl: ymCover(a.coverUri || a.ogImage),
-      year: a.year ? String(a.year) : a.releaseDate ? String(a.releaseDate).slice(0, 4) : '',
-      trackCount: Number(a.trackCount) || 0,
-      playbackCount: Number(a.likesCount) || 0,
-      tracks: []
-    }));
+    .map((a) => {
+      const tc = Number(a.trackCount) || 0;
+      const isSingle = String(a.type || '').toLowerCase() === 'single' || tc <= 1;
+      return {
+        id: `ym_alb_${a.id}`,
+        title: String(a.title) + (a.version ? ` (${a.version})` : ''),
+        artist: String(a.artists?.[0]?.name || artistName),
+        kind: isSingle ? 'release' : 'album',
+        coverUrl: ymCover(a.coverUri || a.ogImage),
+        year: a.year ? String(a.year) : a.releaseDate ? String(a.releaseDate).slice(0, 4) : '',
+        trackCount: tc || 1,
+        playbackCount: Number(a.likesCount) || 0,
+        tracks: []
+      };
+    });
 }
 
-/** Resolves a Yandex album's tracklist into playable SoundCloud tracks (title + artist search). */
+function scoreSoundCloudCandidate(
+  cand: DbTrack,
+  targetTitleNorm: string,
+  targetTitleCompact: string,
+  targetArtistCompact: string,
+  targetDurationSec: number,
+  origHasVariantWord: boolean
+): number {
+  const candTitleNorm = normalizeTrackTitle(cand.title, cand.artist);
+  const candTitleCompact = normCompact(candTitleNorm || cand.title);
+  const candArtistCompact = normCompact(cand.artist);
+  const candFullCompact = normCompact(`${cand.artist} ${cand.title}`);
+
+  let score = 0;
+
+  if (candTitleCompact && targetTitleCompact) {
+    if (candTitleCompact === targetTitleCompact) {
+      score += 110;
+    } else if (candTitleCompact.includes(targetTitleCompact) || targetTitleCompact.includes(candTitleCompact)) {
+      score += 75;
+    } else {
+      const sim = 1 - levenshtein(candTitleNorm, targetTitleNorm) / Math.max(1, candTitleNorm.length, targetTitleNorm.length);
+      const ov = tokenOverlap(candTitleNorm, targetTitleNorm);
+      score += Math.round(Math.max(sim, ov) * 70);
+    }
+  }
+
+  if (targetArtistCompact.length >= 2) {
+    if (candArtistCompact === targetArtistCompact) {
+      score += 50;
+    } else if (candArtistCompact.includes(targetArtistCompact) || candFullCompact.includes(targetArtistCompact)) {
+      score += 36;
+    }
+  }
+
+  if (targetDurationSec > 20 && cand.duration > 20) {
+    const diff = Math.abs(cand.duration - targetDurationSec);
+    if (diff <= 6) score += 28;
+    else if (diff <= 15) score += 16;
+    else if (diff > 60) score -= 22;
+  }
+
+  if (!origHasVariantWord && VARIANT_PENALTY_RE.test(cand.title)) {
+    score -= 65;
+  }
+
+  if ((cand.playbackCount || 0) > 10000) score += 8;
+
+  return score;
+}
+
+/**
+ * Resolves EVERY track of a Yandex album into playable SoundCloud tracks using multi-stage search + scoring,
+ * strictly deduplicating by normalized track title so no duplicates appear.
+ */
 export async function resolveYandexAlbumViaSoundCloud(
   sc: SoundCloudService,
   ymAlbumId: string | number,
   artistName: string
 ): Promise<DbTrack[]> {
   const id = String(ymAlbumId).replace(/^ym_alb_/, '');
-  const data = await ymJson(`https://api.music.yandex.net/albums/${id}/with-tracks`, 8000);
+  const data = await ymJson(`https://api.music.yandex.net/albums/${id}/with-tracks`, 9000);
   const volumes: any[][] = data?.result?.volumes || [];
   const ymTracks = volumes.flat().filter((t) => t && t.title);
   const albumTitle = String(data?.result?.title || '');
@@ -138,37 +243,83 @@ export async function resolveYandexAlbumViaSoundCloud(
 
   const results: (DbTrack | null)[] = new Array(ymTracks.length).fill(null);
   let cursor = 0;
+
   const worker = async () => {
     while (cursor < ymTracks.length) {
       const i = cursor++;
       const t = ymTracks[i];
-      const artist = String(t.artists?.[0]?.name || artistName);
-      const title = String(t.title) + (t.version ? ` ${t.version}` : '');
+      const allArtists = Array.isArray(t.artists)
+        ? t.artists.map((a: any) => String(a?.name || '').trim()).filter(Boolean)
+        : [];
+      const primaryArtist = allArtists[0] || artistName;
+      const fullArtistDisplay = allArtists.join(', ') || artistName;
+      const rawTitle = String(t.title || '').trim();
+      const fullTitle = rawTitle + (t.version ? ` (${String(t.version).trim()})` : '');
+      const targetTitleNorm = normalizeTrackTitle(rawTitle, primaryArtist);
+      const targetTitleCompact = normCompact(targetTitleNorm || rawTitle);
+      const targetArtistCompact = normCompact(primaryArtist);
+      const targetDurationSec = t.durationMs ? Math.round(Number(t.durationMs) / 1000) : 0;
+      const origHasVariantWord = VARIANT_PENALTY_RE.test(fullTitle);
+
+      const pickBest = (candidates: DbTrack[]) => {
+        let best: DbTrack | null = null;
+        let bestScore = -999;
+        for (const c of candidates) {
+          const scVal = scoreSoundCloudCandidate(
+            c,
+            targetTitleNorm,
+            targetTitleCompact,
+            targetArtistCompact,
+            targetDurationSec,
+            origHasVariantWord
+          );
+          if (scVal > bestScore) {
+            bestScore = scVal;
+            best = c;
+          }
+        }
+        return { best, bestScore };
+      };
+
       try {
-        const found = await sc.search(`${artist} ${title}`, 6);
-        const nt = norm(t.title);
-        const na = norm(artist);
-        const best =
-          found.find((f) => norm(f.title).includes(nt) && (norm(f.artist).includes(na) || norm(f.title).includes(na))) ||
-          found.find((f) => norm(f.title).includes(nt)) ||
-          null;
-        if (best) {
+        // Stage 1: Artist + exact title
+        let pool = await sc.search(`${primaryArtist} ${rawTitle}`, 10);
+        let picked = pickBest(pool);
+
+        // Stage 2: Title + Artist (if weak match)
+        if (!picked.best || picked.bestScore < 85) {
+          const p2 = await sc.search(`${rawTitle} ${primaryArtist}`, 8).catch(() => []);
+          const c2 = pickBest([...pool, ...p2]);
+          if (c2.bestScore > picked.bestScore) picked = c2;
+          pool = [...pool, ...p2];
+        }
+
+        // Stage 3: Clean title only (for uploads where artist name isn't in SoundCloud title/handle)
+        if (!picked.best || picked.bestScore < 65) {
+          const cleanQ = targetTitleNorm || rawTitle;
+          if (cleanQ.length >= 2) {
+            const p3 = await sc.search(cleanQ, 8).catch(() => []);
+            const c3 = pickBest([...pool, ...p3]);
+            if (c3.bestScore > picked.bestScore) picked = c3;
+          }
+        }
+
+        if (picked.best && picked.bestScore >= 38) {
           results[i] = {
-            ...best,
-            album: albumTitle || best.album,
-            coverUrl: best.coverUrl || albumCover
+            ...picked.best,
+            title: fullTitle || picked.best.title,
+            artist: fullArtistDisplay || picked.best.artist,
+            album: albumTitle || picked.best.album,
+            coverUrl: albumCover || picked.best.coverUrl
           };
         }
       } catch {
-        // skip
+        // skip failed search
       }
     }
   };
-  await Promise.all(Array.from({ length: 5 }, worker));
-  const seen = new Set<string>();
-  return results.filter((t): t is DbTrack => {
-    if (!t || seen.has(t.id)) return false;
-    seen.add(t.id);
-    return true;
-  });
+
+  await Promise.all(Array.from({ length: 4 }, worker));
+  const resolved = results.filter((t): t is DbTrack => Boolean(t));
+  return dedupTracksByTitle(resolved, artistName);
 }

@@ -56,15 +56,15 @@ export const PlaylistsHubView: React.FC = () => {
             transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
             className="text-center space-y-2.5 pt-4"
           >
-            <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-white/[0.06] border border-white/[0.10] text-[10px] font-mono uppercase tracking-[0.26em] text-zinc-400">
-              <span>Космическая коллекция · {playlists.length}</span>
-            </div>
             <h1
               style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
               className="text-3xl sm:text-5xl tracking-tight text-white drop-shadow-[0_10px_40px_rgba(0,0,0,0.6)]"
             >
-              Ваши плейлисты:
+              Ваши плейлисты
             </h1>
+            <div className="text-xs font-mono text-zinc-400">
+              {playlists.length} плейлистов
+            </div>
           </motion.div>
 
           {/* 3D Grid of Large Playlist Covers + Big Create (+) Card */}

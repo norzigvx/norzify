@@ -16,6 +16,7 @@ import { SpotifyImportService } from './spotifyImportService';
 import { getSpotifyStyleCharts, ChartRegion, ChartPeriod } from './chartsService';
 import {
   dedupAlbums,
+  dedupTracksByTitle,
   fetchYandexArtistAlbums,
   resolveYandexAlbumViaSoundCloud
 } from './yandexArtistService';
@@ -880,15 +881,25 @@ function registerIpcHandlers(): void {
     appendUnique(db.getTracksByArtist(cleanName));
     appendUnique(featSearch);
 
-    // Sort all tracks with popular tracks first
+    // Sort all tracks with popular tracks first and deduplicate by normalized title
     profile.tracks.sort(
       (a, b) => (Number(b.playbackCount || b.playCount || 0) || 0) - (Number(a.playbackCount || a.playCount || 0) || 0)
     );
+    profile.tracks = dedupTracksByTitle(profile.tracks, cleanName);
 
-    // Strict dedup of SoundCloud albums + Yandex Music fallback when SC has no/few albums
+    // Deduplicate tracks inside SC albums too
+    for (const alb of profile.albums || []) {
+      if (Array.isArray(alb.tracks) && alb.tracks.length > 0) {
+        alb.tracks = dedupTracksByTitle(alb.tracks, cleanName);
+      }
+    }
+
+    // Strict dedup of SoundCloud albums + Yandex Music fallback when SC lacks albums or single releases
     let mergedAlbums = dedupAlbums(profile.albums || [], 0.85);
-    if (mergedAlbums.length < 2 && cleanName.length >= 2) {
-      const ymAlbums = await fetchYandexArtistAlbums(cleanName, 24).catch(() => []);
+    const scAlbumCount = mergedAlbums.filter((a) => (a.kind || (a.trackCount <= 1 ? 'release' : 'album')) === 'album').length;
+    const scReleaseCount = mergedAlbums.filter((a) => (a.kind || (a.trackCount <= 1 ? 'release' : 'album')) === 'release').length;
+    if ((scAlbumCount < 2 || scReleaseCount < 2) && cleanName.length >= 2) {
+      const ymAlbums = await fetchYandexArtistAlbums(cleanName, 36).catch(() => []);
       if (ymAlbums.length > 0) {
         mergedAlbums = dedupAlbums([...mergedAlbums, ...ymAlbums], 0.85);
       }

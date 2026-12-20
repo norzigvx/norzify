@@ -692,19 +692,55 @@ export const HomeView: React.FC = () => {
             )}
           </div>
 
-          {/* ===== TOP HEADER BAR: Large «МОЯ ВОЛНА» (Strict Druk Wide, Top-Left) + Live Vibe Badge (Top-Right) ===== */}
+          {/* ===== BACKGROUND «МОЯ ВОЛНА» WATERMARK (fits strictly inside panel bounds, subtle opacity + inner bloom) ===== */}
           <div
-            aria-hidden
-            className="absolute inset-x-0 top-1/2 -translate-y-1/2 z-[5] pointer-events-none select-none overflow-hidden flex items-center justify-center"
+            aria-hidden="true"
+            className="absolute inset-x-4 sm:inset-x-8 top-1/2 -translate-y-1/2 z-[5] pointer-events-none select-none overflow-hidden flex items-center justify-center"
           >
-            <span
-              className={`font-druk uppercase whitespace-nowrap leading-none font-bold w-full text-center ${
-                isLightTheme ? 'text-black' : 'text-white mix-blend-overlay'
-              }`}
-              style={{ fontFamily: "'Druk Wide Bold', sans-serif", fontSize: 'clamp(48px, 11.5vw, 220px)', opacity: 0.1, letterSpacing: '-0.01em' }}
+            <svg
+              viewBox="0 0 1200 180"
+              preserveAspectRatio="xMidYMid meet"
+              className="w-full max-w-[1160px] h-auto overflow-visible"
+              style={{ opacity: isLightTheme ? 0.065 : 0.055 }}
             >
-              МОЯ ВОЛНА
-            </span>
+              <defs>
+                <radialGradient id="my-wave-inner-bloom" cx="50%" cy="50%" r="60%">
+                  <stop offset="0%" stopColor={isLightTheme ? '#09090b' : '#ffffff'} stopOpacity="1" />
+                  <stop
+                    offset="55%"
+                    stopColor={bloomRgba(activeBloom, 1)}
+                    stopOpacity={isLightTheme ? '0.85' : '0.95'}
+                  />
+                  <stop
+                    offset="100%"
+                    stopColor={bloomRgba(activeBloom, 0.7)}
+                    stopOpacity={isLightTheme ? '0.55' : '0.45'}
+                  />
+                </radialGradient>
+                <filter id="my-wave-text-glow" x="-15%" y="-30%" width="130%" height="160%">
+                  <feGaussianBlur stdDeviation="10" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              <text
+                x="600"
+                y="132"
+                textAnchor="middle"
+                fill="url(#my-wave-inner-bloom)"
+                filter="url(#my-wave-text-glow)"
+                style={{
+                  fontFamily: "'Druk Wide Bold', sans-serif",
+                  fontSize: '108px',
+                  fontWeight: 700,
+                  letterSpacing: '0.02em'
+                }}
+              >
+                МОЯ ВОЛНА
+              </text>
+            </svg>
           </div>
           <div className="relative z-20 flex items-start justify-between gap-4">
             <div className="min-w-0">
