@@ -168,21 +168,32 @@ export class SoundCloudService {
     }
   }
 
+  private isPlayableTranscoding(t: ScTranscoding | null | undefined): boolean {
+    if (!t || t.snipped === true) return false;
+    const url = String(t.url || '').toLowerCase();
+    if (!url || url.includes('/preview/')) return false;
+    const proto = String(t.format?.protocol || '').toLowerCase();
+    // SoundCloud DRM-encrypted HLS (cbc-encrypted-hls / ctr-encrypted-hls = FairPlay/Widevine/PlayReady)
+    // cannot be decrypted in standard Electron/hls.js without a Widevine CDM.
+    // Treating them as non-directly-playable triggers seamless substitution with an unencrypted
+    // full SoundCloud upload or YouTube studio audio without affecting any normal tracks.
+    if (proto.includes('encrypted') || url.includes('encrypted-hls')) return false;
+    return true;
+  }
+
   private isItemSnipped(item: any): boolean {
     const transcodings: ScTranscoding[] = item?.media?.transcodings || [];
     const dur = Number(item?.duration) || 0;
     const fullDur = Number(item?.full_duration) || 0;
     const policy = String(item?.policy || '').toUpperCase();
-    const hasFullPlayableTranscoding = transcodings.some(
-      (t) => t && t.snipped !== true && !String(t.url || '').includes('/preview/')
-    );
+    const hasFullPlayableTranscoding = transcodings.some((t) => this.isPlayableTranscoding(t));
     const allTranscodingsSnipped =
       transcodings.length > 0 && !hasFullPlayableTranscoding;
 
     // Official label tracks often have monetization_model = HIGH_TIER / MID_TIER / BLACKBOX
     // even when policy is ALLOW/MONETIZE and full non-snipped streams are directly playable!
-    // Only mark as snipped if SoundCloud actually enforces SNIP/BLOCK, returns only /preview/ streams,
-    // or truncates duration to ~30s compared to full_duration.
+    // Only mark as snipped/unplayable if SoundCloud actually enforces SNIP/BLOCK, returns only
+    // /preview/ or DRM-encrypted streams, or truncates duration to ~30s compared to full_duration.
     return (
       policy === 'SNIP' ||
       policy === 'BLOCK' ||
@@ -747,7 +758,20 @@ export class SoundCloudService {
     try {
       const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
       const origLower = title.toLowerCase();
-      const modWords = ['slowed', 'reverb', 'nightcore', 'sped up', '8d', 'instrumental', 'karaoke', 'cover', 'remix'];
+      const modWords = [
+        'slowed',
+        'reverb',
+        'nightcore',
+        'sped up',
+        '8d',
+        'instrumental',
+        'karaoke',
+        'cover',
+        'remix',
+        'hardtekk',
+        'hardstyle',
+        'mashup'
+      ];
       const wantModified = modWords.some((w) => origLower.includes(w));
 
       const fetchQuery = async (q: string): Promise<any[]> => {
@@ -767,7 +791,7 @@ export class SoundCloudService {
           .filter((item) => {
             if (!item || item.policy === 'BLOCK' || this.isItemSnipped(item)) return false;
             const trs: any[] = item?.media?.transcodings || [];
-            const hasPlayable = trs.some((t) => !t?.snipped && !String(t?.url || '').includes('/preview/'));
+            const hasPlayable = trs.some((t) => this.isPlayableTranscoding(t));
             if (!hasPlayable) return false;
             const durMs = Number(item?.duration) || 0;
             if (durMs < 60000) return false;
@@ -873,11 +897,11 @@ export class SoundCloudService {
       }
     }
 
-    // If this track is a 30-second Go+ preview OR geo-blocked (no playable non-preview transcodings),
-    // automatically substitute a full playable SoundCloud upload before falling back to YouTube!
+    // If this track is a 30-second Go+ preview, geo-blocked, or DRM-encrypted HLS (no directly playable transcodings),
+    // automatically substitute a full unencrypted SoundCloud upload before falling back to YouTube!
     const hasPlayableDirect =
       Array.isArray(transcodings) &&
-      transcodings.some((t) => !t.snipped && !String(t.url || '').includes('/preview/'));
+      transcodings.some((t) => this.isPlayableTranscoding(t));
 
     if (isSnipped || !hasPlayableDirect) {
       const altUrl = resolvedMeta?.title
@@ -902,7 +926,7 @@ export class SoundCloudService {
       throw new Error('No SoundCloud audio transcodings found');
     }
 
-    const nonSnipped = transcodings.filter((t) => !t.snipped && !String(t.url || '').includes('/preview/'));
+    const nonSnipped = transcodings.filter((t) => this.isPlayableTranscoding(t));
     if (nonSnipped.length === 0) {
       throw new Error('SC_SNIPPED_ONLY');
     }
