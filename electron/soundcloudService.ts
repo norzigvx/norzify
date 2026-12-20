@@ -20,6 +20,7 @@ export interface ArtistSummary {
   followers: number;
   trackCount: number;
   permalinkUrl?: string;
+  verified?: boolean;
 }
 
 export interface ArtistAlbum {
@@ -41,8 +42,33 @@ export interface ArtistProfile {
   bannerUrl: string | null;
   followers: number;
   bio: string;
+  verified?: boolean;
   tracks: DbTrack[];
   albums: ArtistAlbum[];
+}
+
+const UNOFFICIAL_ARTIST_RE =
+  /\b(fan\s*page|fanpage|reupload|re-upload|archive|архив|перезалив|слив|сливы|leaks?|unofficial|tribute|slowed|reverb|sped\s*up|nightcore|lyrics|тексты|клипы|mashup|editz?)\b/i;
+
+function isOfficialVerifiedUser(u: any): boolean {
+  if (!u) return false;
+  const followers = Number(u.followers_count) || 0;
+  if (followers < 20_000) return false;
+  const name = String(u.username || u.full_name || '').trim();
+  const permalink = String(u.permalink || '');
+  if (!name || UNOFFICIAL_ARTIST_RE.test(name) || UNOFFICIAL_ARTIST_RE.test(permalink)) {
+    return false;
+  }
+  if (u.verified === true || u.badges?.verified === true) return true;
+  const tracks = Number(u.track_count) || 0;
+  return tracks >= 1;
+}
+
+function normArtistKey(name: string): string {
+  return (name || '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 /**
@@ -266,7 +292,7 @@ export class SoundCloudService {
       if (!res.ok) return [];
       const data: any = await res.json();
       const users: any[] = Array.isArray(data?.collection) ? data.collection : [];
-      return users
+      const mapped = users
         .map((u) => ({
           id: `sc_user_${u.id}`,
           scUserId: Number(u.id),
@@ -274,9 +300,24 @@ export class SoundCloudService {
           avatarUrl: u.avatar_url ? String(u.avatar_url).replace('-large.', '-t500x500.') : null,
           followers: Number(u.followers_count) || 0,
           trackCount: Number(u.track_count) || 0,
-          permalinkUrl: u.permalink_url ? String(u.permalink_url) : undefined
+          permalinkUrl: u.permalink_url ? String(u.permalink_url) : undefined,
+          verified: isOfficialVerifiedUser(u)
         }))
-        .sort((a, b) => b.followers - a.followers);
+        .sort((a, b) => {
+          if (Boolean(a.verified) !== Boolean(b.verified)) return a.verified ? -1 : 1;
+          return b.followers - a.followers;
+        });
+
+      // Deduplicate artists by normalized name so the same artist never repeats
+      const seen = new Set<string>();
+      const unique: ArtistSummary[] = [];
+      for (const a of mapped) {
+        const key = normArtistKey(a.name);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        unique.push(a);
+      }
+      return unique;
     } catch {
       return [];
     }
@@ -593,6 +634,7 @@ export class SoundCloudService {
       bannerUrl,
       followers: Number(user?.followers_count) || 0,
       bio: String(user?.description || '').slice(0, 220),
+      verified: isOfficialVerifiedUser(user),
       tracks,
       albums
     };

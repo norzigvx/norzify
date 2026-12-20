@@ -122,6 +122,7 @@ export interface ArtistSummary {
   followers: number;
   trackCount: number;
   permalinkUrl?: string;
+  verified?: boolean;
 }
 
 export interface ArtistAlbum {
@@ -172,6 +173,7 @@ export interface ArtistProfile {
   bannerUrl: string | null;
   followers: number;
   bio: string;
+  verified?: boolean;
   tracks: Track[];
   albums: ArtistAlbum[];
 }
