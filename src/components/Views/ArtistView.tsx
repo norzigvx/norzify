@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useMotionValue, useSpring, useTransform } from 'framer-motion';
 import {
   Play,
   Shuffle,
@@ -16,7 +16,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Search,
-  X
+  X,
+  Copy
 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { ArtistAlbum, Track } from '../../types';
@@ -99,6 +100,311 @@ const VerifiedBadge: React.FC<{ size?: number }> = ({ size = 20 }) => (
 
 const PAGE_SIZE = 3;
 
+interface CosmicStar {
+  id: number;
+  x: number;
+  y: number;
+  size: number;
+  opacity: number;
+  layer: 0 | 1 | 2;
+  delay: number;
+}
+
+const COSMIC_STARS: CosmicStar[] = Array.from({ length: 68 }, (_, i) => {
+  const s1 = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
+  const s2 = Math.sin(i * 93.9898 + 19.137) * 24634.6345;
+  const s3 = Math.sin(i * 45.164 + 63.726) * 19283.4821;
+  const r1 = s1 - Math.floor(s1);
+  const r2 = s2 - Math.floor(s2);
+  const r3 = s3 - Math.floor(s3);
+  const layer = (i % 3) as 0 | 1 | 2;
+  return {
+    id: i,
+    x: r1 * 100,
+    y: r2 * 100,
+    size: layer === 2 ? 2.4 + r3 * 1.4 : layer === 1 ? 1.5 + r3 * 1.0 : 1.0 + r3 * 0.7,
+    opacity: layer === 2 ? 0.65 + r3 * 0.35 : layer === 1 ? 0.38 + r3 * 0.32 : 0.2 + r3 * 0.25,
+    layer,
+    delay: r3 * 4
+  };
+});
+
+interface ArtistCosmicCardModalProps {
+  open: boolean;
+  onClose: () => void;
+  name: string;
+  avatarUrl: string | null;
+  followers: number;
+  verified?: boolean;
+  bloomColor: string;
+  bannerBloomColor: string;
+  showBloom: boolean;
+  onCopyName: () => void;
+}
+
+const ArtistCosmicCardModal: React.FC<ArtistCosmicCardModalProps> = ({
+  open,
+  onClose,
+  name,
+  avatarUrl,
+  followers,
+  verified,
+  bloomColor,
+  bannerBloomColor,
+  showBloom,
+  onCopyName
+}) => {
+  const [copied, setCopied] = useState(false);
+  const [glowPos, setGlowPos] = useState({ x: 50, y: 35 });
+
+  const mouseX = useMotionValue(0);
+  const mouseY = useMotionValue(0);
+
+  const springCfg = { stiffness: 150, damping: 20, mass: 0.6 };
+  const smoothX = useSpring(mouseX, springCfg);
+  const smoothY = useSpring(mouseY, springCfg);
+
+  const rotateY = useTransform(smoothX, [-0.5, 0.5], [-16, 16]);
+  const rotateX = useTransform(smoothY, [-0.5, 0.5], [14, -14]);
+  const cardShiftX = useTransform(smoothX, [-0.5, 0.5], [14, -14]);
+  const cardShiftY = useTransform(smoothY, [-0.5, 0.5], [10, -10]);
+  const coverShiftX = useTransform(smoothX, [-0.5, 0.5], [-10, 10]);
+  const coverShiftY = useTransform(smoothY, [-0.5, 0.5], [-8, 8]);
+
+  const star0X = useTransform(smoothX, [-0.5, 0.5], [10, -10]);
+  const star0Y = useTransform(smoothY, [-0.5, 0.5], [8, -8]);
+  const star1X = useTransform(smoothX, [-0.5, 0.5], [24, -24]);
+  const star1Y = useTransform(smoothY, [-0.5, 0.5], [18, -18]);
+  const star2X = useTransform(smoothX, [-0.5, 0.5], [42, -42]);
+  const star2Y = useTransform(smoothY, [-0.5, 0.5], [32, -32]);
+
+  useEffect(() => {
+    if (!open) {
+      setCopied(false);
+      mouseX.set(0);
+      mouseY.set(0);
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose, mouseX, mouseY]);
+
+  const handleBackdropMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const nx = e.clientX / window.innerWidth - 0.5;
+    const ny = e.clientY / window.innerHeight - 0.5;
+    mouseX.set(nx);
+    mouseY.set(ny);
+    setGlowPos({
+      x: Math.round((nx + 0.5) * 100),
+      y: Math.round((ny + 0.5) * 100)
+    });
+  };
+
+  const handleCopy = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onCopyName();
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+          onMouseMove={handleBackdropMove}
+          onClick={onClose}
+          className="fixed inset-0 z-[130] flex flex-col items-center justify-center p-6 overflow-hidden select-none"
+          style={{
+            backgroundColor: 'rgba(0, 0, 0, 0.70)',
+            backdropFilter: 'blur(8px)',
+            perspective: '1300px'
+          }}
+        >
+          {/* Deep Space Parallax Starfield (3 Z-layers) */}
+          <div aria-hidden="true" className="absolute inset-0 pointer-events-none overflow-hidden">
+            {[
+              { layer: 0 as const, x: star0X, y: star0Y },
+              { layer: 1 as const, x: star1X, y: star1Y },
+              { layer: 2 as const, x: star2X, y: star2Y }
+            ].map(({ layer, x, y }) => (
+              <motion.div key={layer} style={{ x, y }} className="absolute -inset-12">
+                {COSMIC_STARS.filter((s) => s.layer === layer).map((star) => (
+                  <span
+                    key={star.id}
+                    className="absolute rounded-full bg-white animate-pulse"
+                    style={{
+                      left: `${star.x}%`,
+                      top: `${star.y}%`,
+                      width: star.size,
+                      height: star.size,
+                      opacity: star.opacity,
+                      animationDuration: `${3.2 + star.delay}s`,
+                      animationDelay: `${star.delay * 0.4}s`,
+                      boxShadow:
+                        layer === 2 && showBloom
+                          ? `0 0 8px ${bloomRgba(bloomColor, 0.7)}`
+                          : '0 0 4px rgba(255,255,255,0.55)'
+                    }}
+                  />
+                ))}
+              </motion.div>
+            ))}
+
+            {/* Cosmic Nebula Glow behind the floating card */}
+            {showBloom && (
+              <motion.div
+                style={{ x: star1X, y: star1Y }}
+                className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full blur-[95px] opacity-65"
+              >
+                <div
+                  className="w-full h-full rounded-full"
+                  style={{
+                    background: `radial-gradient(circle at 38% 42%, ${bloomRgba(bloomColor, 0.58)} 0%, ${bloomRgba(bannerBloomColor, 0.34)} 45%, transparent 74%)`
+                  }}
+                />
+              </motion.div>
+            )}
+          </div>
+
+          {/* Floating 3D Artist Profile Card in Space */}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.84, y: 26 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.88, y: 18 }}
+            transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+            onClick={(e) => e.stopPropagation()}
+            className="relative z-10 flex flex-col items-center gap-6"
+          >
+            <motion.div
+              style={{
+                rotateX,
+                rotateY,
+                x: cardShiftX,
+                y: cardShiftY,
+                transformStyle: 'preserve-3d',
+                boxShadow: showBloom
+                  ? `0 38px 90px rgba(0,0,0,0.82), 0 0 65px ${bloomRgba(bloomColor, 0.42)}, 0 0 2px ${bloomRgba(bloomColor, 0.85)}`
+                  : '0 38px 90px rgba(0,0,0,0.82)'
+              }}
+              className="relative w-[300px] sm:w-[355px] h-[410px] sm:h-[480px] rounded-[32px] overflow-hidden border border-white/[0.18] bg-zinc-950"
+            >
+              {/* Parallax Cover Artwork */}
+              {avatarUrl ? (
+                <motion.img
+                  src={avatarUrl}
+                  alt={name}
+                  style={{ x: coverShiftX, y: coverShiftY, scale: 1.09 }}
+                  className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+                />
+              ) : (
+                <div className="absolute inset-0 flex items-center justify-center bg-zinc-900">
+                  <Music2 className="w-20 h-20 text-zinc-600" />
+                </div>
+              )}
+
+              {/* Holographic Space Specular Sheen */}
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 pointer-events-none transition-opacity duration-200"
+                style={{
+                  background: showBloom
+                    ? `radial-gradient(360px circle at ${glowPos.x}% ${glowPos.y}%, ${bloomRgba(bloomColor, 0.30)} 0%, rgba(255,255,255,0.08) 28%, transparent 66%)`
+                    : `radial-gradient(320px circle at ${glowPos.x}% ${glowPos.y}%, rgba(255,255,255,0.12) 0%, transparent 60%)`
+                }}
+              />
+
+              {/* Dynamic Luminous Edge Bloom Ring */}
+              {showBloom && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-[32px] pointer-events-none"
+                  style={{
+                    padding: '1.5px',
+                    background: `radial-gradient(300px circle at ${glowPos.x}% ${glowPos.y}%, ${bloomRgba(bloomColor, 0.95)}, ${bloomRgba(bannerBloomColor, 0.35)} 50%, rgba(255,255,255,0.12) 100%)`,
+                    WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                    WebkitMaskComposite: 'xor',
+                    maskComposite: 'exclude'
+                  }}
+                />
+              )}
+
+              {/* Bottom Black-to-Transparent Gradient for Crisp Identity */}
+              <div
+                aria-hidden="true"
+                className="absolute inset-x-0 bottom-0 h-[54%] pointer-events-none"
+                style={{
+                  background:
+                    'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.48) 48%, rgba(0,0,0,0.94) 100%)'
+                }}
+              />
+
+              {/* Elevated 3D Identity Layer */}
+              <div
+                className="absolute inset-x-0 bottom-0 z-10 p-6 sm:p-7 space-y-2"
+                style={{ transform: 'translateZ(36px)' }}
+              >
+                <div className="flex items-end gap-2 min-w-0">
+                  <h2
+                    style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
+                    className="text-2xl sm:text-[28px] font-bold tracking-tight leading-[1.12] text-white line-clamp-2 break-words min-w-0"
+                  >
+                    {name}
+                  </h2>
+                  {verified && (
+                    <span className="shrink-0 pb-[4px]">
+                      <VerifiedBadge size={22} />
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs font-medium text-white/75 flex items-center gap-1.5">
+                  <Users className="w-3.5 h-3.5 text-white/70 shrink-0" />
+                  <span className="truncate">{formatFollowers(followers)}</span>
+                </div>
+              </div>
+            </motion.div>
+
+            {/* Copy Artist Name Button Below Card */}
+            <motion.button
+              type="button"
+              whileHover={{ scale: 1.04, y: -1 }}
+              whileTap={{ scale: 0.96 }}
+              onClick={handleCopy}
+              style={
+                showBloom
+                  ? { boxShadow: `0 12px 34px rgba(0,0,0,0.55), 0 0 26px ${bloomRgba(bloomColor, 0.28)}` }
+                  : { boxShadow: '0 12px 34px rgba(0,0,0,0.55)' }
+              }
+              className="h-11 px-5 rounded-2xl bg-white/[0.11] hover:bg-white/[0.18] backdrop-blur-xl border border-white/20 text-white text-xs font-semibold inline-flex items-center gap-2.5 transition-colors cursor-pointer"
+            >
+              {copied ? (
+                <>
+                  <Check className="w-4 h-4 text-emerald-400" />
+                  <span>Имя скопировано</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-4 h-4 text-white/85" />
+                  <span>Скопировать имя исполнителя</span>
+                </>
+              )}
+            </motion.button>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>,
+    document.body
+  );
+};
+
 export const ArtistView: React.FC = () => {
   const {
     activeArtistProfile,
@@ -123,6 +429,8 @@ export const ArtistView: React.FC = () => {
   const [catalogModal, setCatalogModal] = useState<'albums' | 'releases' | null>(null);
   const [catalogQuery, setCatalogQuery] = useState('');
   const [bannerLoadFailed, setBannerLoadFailed] = useState(false);
+  const [cosmicCardOpen, setCosmicCardOpen] = useState(false);
+  const [cardTilt, setCardTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, active: false });
 
   const [artistAccent, setArtistAccent] = useState<string | null>(null);
   const [bannerAccent, setBannerAccent] = useState<string | null>(null);
@@ -130,6 +438,9 @@ export const ArtistView: React.FC = () => {
 
   const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
   const coverDriven = isCoverDrivenTheme(settings.theme);
+  const showArtistBloom =
+    (settings.artistBannerBloom ?? true) && (settings.bloomIntensity ?? 2.0) > 0 && !settings.gameMode;
+  const allowCardTilt = (settings.enable3dTilt ?? true) && !settings.gameMode;
 
   // Reset pagination/selection when switching artist
   useEffect(() => {
@@ -139,6 +450,7 @@ export const ArtistView: React.FC = () => {
     setCatalogModal(null);
     setCatalogQuery('');
     setBannerLoadFailed(false);
+    setCosmicCardOpen(false);
   }, [activeArtistProfile?.name, activeArtistProfile?.bannerUrl]);
 
   // Extract artist cover + banner palettes ONLY for OLED / GLOW; other themes strictly use theme bloom color
@@ -443,74 +755,106 @@ export const ArtistView: React.FC = () => {
         </button>
       </div>
 
-      {/* ==================== ARTIST HERO: FULL-WIDTH BLURRED BANNER BEHIND PORTRAIT CARD + DUAL BLOOM ==================== */}
+      {/* ==================== ARTIST HERO: FULL-WIDTH CRISP BANNER BEHIND 3D PORTRAIT CARD + DUAL BLOOM ==================== */}
       <motion.section
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
         className="relative shrink-0"
       >
-        {/* Dual Bloom Layer BEHIND the banner panel: cover bloom (left) + banner bloom (right) */}
-        <div
-          aria-hidden="true"
-          className="absolute -inset-2 rounded-[36px] pointer-events-none blur-2xl"
-          style={{
-            background: `radial-gradient(ellipse 46% 90% at 16% 50%, ${bloomRgba(bloomColor, isLightTheme ? 0.32 : 0.48)} 0%, transparent 72%), radial-gradient(ellipse 62% 95% at 74% 50%, ${bloomRgba(bannerBloomColor, isLightTheme ? 0.28 : 0.44)} 0%, transparent 74%)`
-          }}
-        />
+        {/* Dual Bloom Layer BEHIND the banner panel: cover bloom (left) + banner bloom (right) — toggleable in Settings */}
+        {showArtistBloom && (
+          <div
+            aria-hidden="true"
+            className="absolute -inset-2 rounded-[36px] pointer-events-none blur-2xl"
+            style={{
+              background: `radial-gradient(ellipse 46% 90% at 16% 50%, ${bloomRgba(bloomColor, isLightTheme ? 0.32 : 0.48)} 0%, transparent 72%), radial-gradient(ellipse 62% 95% at 74% 50%, ${bloomRgba(bannerBloomColor, isLightTheme ? 0.28 : 0.44)} 0%, transparent 74%)`
+            }}
+          />
+        )}
 
         {/* Full-Width Banner Panel sitting behind the portrait card */}
         <div
           style={{
-            boxShadow: isLightTheme
-              ? `0 20px 54px rgba(0,0,0,0.10), -18px 0 46px ${bloomRgba(bloomColor, 0.22)}, 18px 0 46px ${bloomRgba(bannerBloomColor, 0.20)}`
-              : `0 26px 68px rgba(0,0,0,0.65), -20px 0 54px ${bloomRgba(bloomColor, 0.30)}, 20px 0 54px ${bloomRgba(bannerBloomColor, 0.28)}`
+            boxShadow: showArtistBloom
+              ? isLightTheme
+                ? `0 20px 54px rgba(0,0,0,0.10), -18px 0 46px ${bloomRgba(bloomColor, 0.22)}, 18px 0 46px ${bloomRgba(bannerBloomColor, 0.20)}`
+                : `0 26px 68px rgba(0,0,0,0.65), -20px 0 54px ${bloomRgba(bloomColor, 0.30)}, 20px 0 54px ${bloomRgba(bannerBloomColor, 0.28)}`
+              : isLightTheme
+                ? '0 18px 46px rgba(0,0,0,0.10)'
+                : '0 24px 60px rgba(0,0,0,0.62)'
           }}
           className={`relative rounded-[30px] overflow-hidden border p-4 sm:p-5 flex flex-col md:flex-row items-stretch gap-5 ${
             isLightTheme ? 'border-black/[0.10] bg-zinc-200/80' : 'border-white/[0.11] bg-[#0b0b11]/90'
           }`}
         >
-          {/* Background Banner Photo (always blurred ~20px, proportional scaling without stretching) */}
+          {/* Crisp Background Banner Photo (NO blur, proportional scaling without stretching) */}
           {hasRealBanner ? (
             <img
               src={profile.bannerUrl!}
               alt={profile.name}
               onError={() => setBannerLoadFailed(true)}
-              className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-[20px] pointer-events-none select-none"
+              className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
             />
           ) : (
             profile.avatarUrl && (
               <img
                 src={profile.avatarUrl}
                 alt=""
-                className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-[20px] opacity-75 pointer-events-none select-none"
+                className="absolute inset-0 w-full h-full object-cover object-center opacity-85 pointer-events-none select-none"
               />
             )
           )}
 
-          {/* Subtle legibility scrim over the blurred banner */}
+          {/* Strengthened Black-to-Transparent Gradient over the Banner */}
           <div
             aria-hidden="true"
             className="absolute inset-0 pointer-events-none"
             style={{
-              background: isLightTheme
-                ? 'linear-gradient(180deg, rgba(0,0,0,0.14) 0%, rgba(0,0,0,0.22) 50%, rgba(0,0,0,0.58) 100%)'
-                : 'linear-gradient(180deg, rgba(6,6,12,0.24) 0%, rgba(6,6,12,0.34) 50%, rgba(6,6,12,0.74) 100%)'
+              background:
+                'linear-gradient(180deg, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.40) 42%, rgba(0,0,0,0.92) 100%), linear-gradient(90deg, rgba(0,0,0,0.52) 0%, rgba(0,0,0,0.16) 38%, rgba(0,0,0,0.12) 100%)'
             }}
           />
 
-          {/* LEFT: Portrait Artist Profile Card floating in front of the banner panel */}
-          <div
-            style={{
-              boxShadow: `0 18px 44px rgba(0,0,0,0.55), 0 0 28px ${bloomRgba(bloomColor, 0.25)}`
+          {/* LEFT: Interactive 3D Portrait Artist Card (edge bloom + tilt + click to open Cosmic 3D Modal) */}
+          <button
+            type="button"
+            onClick={() => setCosmicCardOpen(true)}
+            onMouseMove={(e) => {
+              if (!allowCardTilt) return;
+              const r = e.currentTarget.getBoundingClientRect();
+              const px = (e.clientX - r.left) / r.width;
+              const py = (e.clientY - r.top) / r.height;
+              setCardTilt({
+                rx: (0.5 - py) * 14,
+                ry: (px - 0.5) * 16,
+                gx: Math.round(px * 100),
+                gy: Math.round(py * 100),
+                active: true
+              });
             }}
-            className="relative z-10 w-full md:w-[232px] lg:w-[254px] h-[296px] sm:h-[316px] shrink-0 rounded-[24px] overflow-hidden border border-white/[0.16] bg-zinc-950"
+            onMouseLeave={() => setCardTilt({ rx: 0, ry: 0, gx: 50, gy: 50, active: false })}
+            style={{
+              transform: allowCardTilt
+                ? `perspective(900px) rotateX(${cardTilt.rx}deg) rotateY(${cardTilt.ry}deg) scale(${cardTilt.active ? 1.02 : 1})`
+                : undefined,
+              transition: cardTilt.active
+                ? 'transform 0.12s ease-out, box-shadow 0.2s ease-out'
+                : 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease-out',
+              boxShadow: showArtistBloom
+                ? cardTilt.active
+                  ? `0 24px 52px rgba(0,0,0,0.68), 0 0 38px ${bloomRgba(bloomColor, 0.44)}`
+                  : `0 18px 44px rgba(0,0,0,0.58), 0 0 26px ${bloomRgba(bloomColor, 0.24)}`
+                : '0 18px 44px rgba(0,0,0,0.58)'
+            }}
+            title="Нажмите, чтобы открыть карточку исполнителя"
+            className="group relative z-10 w-full md:w-[232px] lg:w-[254px] h-[296px] sm:h-[316px] shrink-0 rounded-[24px] overflow-hidden border border-white/[0.16] bg-zinc-950 text-left cursor-pointer will-change-transform"
           >
             {profile.avatarUrl ? (
               <img
                 src={profile.avatarUrl}
                 alt={profile.name}
-                className="absolute inset-0 w-full h-full object-cover object-center select-none"
+                className="absolute inset-0 w-full h-full object-cover object-center select-none transition-transform duration-500 group-hover:scale-[1.04]"
               />
             ) : (
               <div className="absolute inset-0 flex items-center justify-center bg-zinc-900">
@@ -518,33 +862,63 @@ export const ArtistView: React.FC = () => {
               </div>
             )}
 
+            {/* Dynamic Cursor Specular Sheen + Edge Bloom Border */}
+            {showArtistBloom && (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 pointer-events-none transition-opacity duration-200"
+                  style={{
+                    opacity: cardTilt.active ? 1 : 0,
+                    background: `radial-gradient(240px circle at ${cardTilt.gx}% ${cardTilt.gy}%, ${bloomRgba(bloomColor, 0.28)} 0%, transparent 65%)`
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0 rounded-[24px] pointer-events-none transition-opacity duration-200"
+                  style={{
+                    opacity: cardTilt.active ? 1 : 0.45,
+                    padding: '1.5px',
+                    background: `radial-gradient(220px circle at ${cardTilt.gx}% ${cardTilt.gy}%, ${bloomRgba(bloomColor, 0.95)}, ${bloomRgba(bloomColor, 0.25)} 55%, rgba(255,255,255,0.10) 100%)`,
+                    WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                    WebkitMaskComposite: 'xor',
+                    maskComposite: 'exclude'
+                  }}
+                />
+              </>
+            )}
+
             {/* Subtle bottom gradient for crisp readability of nickname on the cover */}
             <div
               aria-hidden="true"
-              className="absolute inset-x-0 bottom-0 h-[56%] pointer-events-none"
+              className="absolute inset-x-0 bottom-0 h-[58%] pointer-events-none"
               style={{
                 background:
-                  'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.44) 48%, rgba(0,0,0,0.90) 100%)'
+                  'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.48) 46%, rgba(0,0,0,0.92) 100%)'
               }}
             />
 
-            {/* Artist Name + Official Verified Badge + Followers on the cover */}
+            {/* Artist Name (max 2 lines) + Official Verified Badge (never wraps to new line) + Followers */}
             <div className="absolute inset-x-0 bottom-0 z-10 p-4 sm:p-5 space-y-1.5">
-              <div className="flex items-center gap-2 flex-wrap">
+              <div className="flex items-end gap-1.5 min-w-0">
                 <h1
                   style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
-                  className="text-xl sm:text-[22px] font-bold tracking-tight leading-[1.12] text-white break-words max-w-full"
+                  className="text-lg sm:text-[20px] font-bold tracking-tight leading-[1.14] text-white line-clamp-2 break-words min-w-0"
                 >
                   {profile.name}
                 </h1>
-                {profile.verified && <VerifiedBadge size={20} />}
+                {profile.verified && (
+                  <span className="shrink-0 pb-[3px]">
+                    <VerifiedBadge size={19} />
+                  </span>
+                )}
               </div>
               <div className="text-[11px] font-medium text-white/75 flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-white/70 shrink-0" />
                 <span className="truncate">{formatFollowers(profile.followers)}</span>
               </div>
             </div>
-          </div>
+          </button>
 
           {/* RIGHT: Content Area on top of the full-width blurred banner */}
           <div className="relative z-10 flex-1 min-w-0 flex flex-col justify-between py-1 sm:py-1.5 pr-1">
@@ -1030,6 +1404,23 @@ export const ArtistView: React.FC = () => {
           </AnimatePresence>,
           document.body
         )}
+
+      {/* ==================== COSMIC 3D ARTIST CARD SHOWCASE MODAL ==================== */}
+      <ArtistCosmicCardModal
+        open={cosmicCardOpen}
+        onClose={() => setCosmicCardOpen(false)}
+        name={profile.name}
+        avatarUrl={profile.avatarUrl || null}
+        followers={profile.followers}
+        verified={profile.verified}
+        bloomColor={bloomColor}
+        bannerBloomColor={bannerBloomColor}
+        showBloom={showArtistBloom}
+        onCopyName={() => {
+          navigator.clipboard?.writeText(profile.name).catch(() => {});
+          setToast(`Скопировано: ${profile.name}`);
+        }}
+      />
     </div>
   );
 };

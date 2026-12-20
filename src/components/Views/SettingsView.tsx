@@ -1459,6 +1459,12 @@ export const SettingsView: React.FC = () => {
 
                         <div className="pt-2 border-t border-white/[0.06]">
                           <ToggleRow
+                            title="Блум профиля исполнителя"
+                            subtitle="Свечение позади баннера и по краям карточки артиста"
+                            checked={settings.artistBannerBloom ?? true}
+                            onChange={() => updateSettings({ artistBannerBloom: !(settings.artistBannerBloom ?? true) })}
+                          />
+                          <ToggleRow
                             title="3D-наклон и подсветка граней"
                             subtitle="Реакция карточек и кнопок на курсор"
                             checked={settings.enable3dTilt ?? true}

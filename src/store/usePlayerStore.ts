@@ -371,6 +371,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   glassBlur: 'medium',
   bgPattern: 'stars',
   bloomIntensity: 2.0,
+  artistBannerBloom: true,
   trackDensity: 'comfortable',
   animSpeed: 'normal',
   vinylSpin: false,

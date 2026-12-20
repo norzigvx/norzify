@@ -245,6 +245,7 @@ export interface AppSettings {
   glassBlur: GlassBlurPreset;
   bgPattern: BgPattern;
   bloomIntensity: number;
+  artistBannerBloom?: boolean;
   trackDensity: TrackDensity;
   animSpeed: AnimSpeed;
   vinylSpin: boolean;
