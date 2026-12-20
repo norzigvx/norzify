@@ -8,7 +8,7 @@
 
   <p>
     <a href="https://github.com/norzigvx/norzify/releases">
-      <img src="https://img.shields.io/badge/version-v1.5.13-blueviolet?style=for-the-badge" alt="Version" />
+      <img src="https://img.shields.io/badge/version-v1.5.14-blueviolet?style=for-the-badge" alt="Version" />
     </a>
     <img src="https://img.shields.io/badge/platform-Windows-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Platform" />
     <img src="https://img.shields.io/badge/Electron-React%20%2B%20TS-47848F?style=for-the-badge&logo=electron&logoColor=white" alt="Electron" />

@@ -20,7 +20,8 @@ import {
   X,
   RotateCcw,
   Loader2,
-  Eye
+  Eye,
+  Share2
 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import {
@@ -639,6 +640,18 @@ export const ProfileView: React.FC = () => {
 
             {/* Top-Right Actions */}
             <div className="absolute top-4 right-4 flex items-center gap-2 z-10">
+              <button
+                onClick={() => {
+                  const link = `https://norzify.xyz/@${encodeURIComponent(user.username)}`;
+                  navigator.clipboard?.writeText(link).catch(() => {});
+                  setToast(`Ссылка скопирована: norzify.xyz/@${user.username}`);
+                }}
+                className="h-8 px-3 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-xl border border-white/15 text-xs font-medium text-zinc-100 flex items-center gap-1.5 transition-colors cursor-pointer"
+                title={`Скопировать ссылку: https://norzify.xyz/@${user.username}`}
+              >
+                <Share2 className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden sm:inline">Поделиться</span>
+              </button>
               <button
                 onClick={openAccountSettings}
                 className="h-8 px-3 rounded-xl bg-black/60 hover:bg-black/80 backdrop-blur-xl border border-white/15 text-xs font-medium text-zinc-100 flex items-center gap-1.5 transition-colors cursor-pointer"
