@@ -44,6 +44,11 @@ export interface CustomThemeConfig {
   surfaceOpacity: number;
   backgroundUrl: string | null;
 }
+
+export interface CustomThemePreset extends CustomThemeConfig {
+  id: string;
+  name: string;
+}
 export type TabStyle = 'pill' | 'minimal' | 'glass';
 export type SearchPosition = 'sidebar' | 'topbar';
 export type SidebarPosition = 'left' | 'right' | 'top';
@@ -233,7 +238,6 @@ export type AnimSpeed = 'fast' | 'normal' | 'off';
 
 export interface AppSettings {
   theme: ThemeId;
-  customAccent: string | null;
   borderRadius: BorderRadiusPreset;
   glassBlur: GlassBlurPreset;
   bgPattern: BgPattern;
@@ -274,6 +278,7 @@ export interface AppSettings {
   profileStatsBloomColor: string;
   profileGlassOpacity?: number;
   customTheme?: CustomThemeConfig;
+  customThemePresets?: CustomThemePreset[];
   searchPanelOpacity?: number;
   searchPanelBloom?: number;
   ambientScreensaver: boolean;
@@ -336,7 +341,7 @@ export interface NorziAPI {
   searchArtists: (query: string) => Promise<ArtistSummary[]>;
   searchAlbums: (query: string) => Promise<ArtistAlbum[]>;
   searchPlaylists: (query: string) => Promise<ArtistAlbum[]>;
-  getAlbumTracks: (scPlaylistId: number) => Promise<Track[]>;
+  getAlbumTracks: (albumId: number | string, artistName?: string) => Promise<Track[]>;
   getArtistProfile: (artistName: string, scUserId?: number) => Promise<ArtistProfile>;
   getArtistAvatar: (artistName: string) => Promise<string | null>;
   setPlaylistCover: (id: string, coverFilePath: string) => Promise<string | null>;

@@ -1,7 +1,7 @@
 import { DbTrack } from './database';
 
 export type ChartRegion = 'global' | 'ru';
-export type ChartPeriod = 'month' | 'year';
+export type ChartPeriod = 'month' | 'year' | 'now';
 
 export interface ChartPlaylistItem {
   id: string;
@@ -38,26 +38,59 @@ export interface ChartPayload {
   albums: ChartAlbumItem[];
 }
 
-const CACHE_TTL_MS = 20 * 60 * 1000;
-const chartCache = new Map<string, { ts: number; data: ChartPayload }>();
+interface RawYandexEntry {
+  track: DbTrack;
+  primaryArtistKey: string;
+  primaryArtistName: string;
+  primaryArtistCover: string | null;
+  albumKey: string;
+  albumItem: ChartAlbumItem | null;
+  rawRank: number;
+}
 
-function makeChartTrack(params: {
+const CACHE_TTL_MS = 20 * 60 * 1000; // Auto-refresh every 20 minutes
+let cachedLiveChart: { ts: number; data: ChartPayload } | null = null;
+
+const YM_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+  Accept: 'application/json',
+  'Accept-Language': 'ru',
+  Referer: 'https://music.yandex.ru/'
+};
+
+function normKey(s: string): string {
+  return (s || '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/[([{][^)\]}]*[)\]}]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function ymCover(uri?: string | null, size = '400x400'): string | null {
+  if (!uri || typeof uri !== 'string') return null;
+  const clean = uri.replace(/^https?:\/\//i, '');
+  return `https://${clean.replace('%%', size)}`;
+}
+
+function buildTrack(params: {
   id: string;
   title: string;
   artist: string;
-  album?: string;
-  duration?: number;
+  album: string;
+  duration: number;
   coverUrl: string | null;
-  playbackCount?: number;
-  releaseDate?: string | null;
+  playbackCount: number;
+  releaseDate: string | null;
 }): DbTrack {
   const cleanArtist = params.artist.trim() || 'Artist';
   const cleanTitle = params.title.trim() || 'Track';
   return {
-    id: `chart_${params.id}`,
+    id: `chart_ym_${params.id}`,
     title: cleanTitle,
     artist: cleanArtist,
-    album: params.album || 'Top Charts',
+    album: params.album || 'Чарт Яндекс Музыки',
     duration: params.duration || 195,
     source: 'soundcloud',
     sourceUrl: `chart://${cleanArtist} - ${cleanTitle}`,
@@ -70,193 +103,192 @@ function makeChartTrack(params: {
     lastPlayedAt: null,
     playCount: 0,
     playbackCount: params.playbackCount,
-    releaseDate: params.releaseDate ?? null
+    releaseDate: params.releaseDate
   };
 }
 
-function upscaleAppleCover(url?: string | null): string | null {
-  if (!url) return null;
-  return url.replace(/\d+x\d+bb\./i, '300x300bb.');
-}
+/**
+ * Fetches live Top-100 chart tracks strictly from Yandex Music.
+ * Uses primary API endpoint with public web-handler fallback.
+ */
+async function fetchYandexChartRaw(): Promise<RawYandexEntry[]> {
+  let rawEntries: any[] = [];
 
-async function fetchYandexRussiaChart(limit = 50): Promise<{ tracks: DbTrack[]; albums: ChartAlbumItem[] }> {
   try {
     const res = await fetch('https://api.music.yandex.net/landing3/chart', {
-      headers: {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-        'Accept-Language': 'ru'
-      },
-      signal: AbortSignal.timeout(5500)
+      headers: YM_HEADERS,
+      signal: AbortSignal.timeout(7000)
     });
-    if (!res.ok) return { tracks: [], albums: [] };
-    const json: any = await res.json();
-    const entries: any[] = json?.result?.chart?.tracks || [];
-    const tracks: DbTrack[] = [];
-    const albumsMap = new Map<string, ChartAlbumItem>();
+    if (res.ok) {
+      const json: any = await res.json();
+      rawEntries = json?.result?.chart?.tracks || [];
+    }
+  } catch {
+    // fallback below
+  }
 
-    entries.slice(0, limit).forEach((entry, idx) => {
-      const t = entry?.track || {};
-      const artists = Array.isArray(t.artists)
-        ? t.artists.map((a: any) => String(a?.name || '').trim()).filter(Boolean).join(', ')
-        : 'Artist';
-      const coverUri =
-        typeof t.coverUri === 'string' && t.coverUri
-          ? `https://${t.coverUri.replace('%%', '400x400')}`
-          : null;
-      const durSec = t.durationMs ? Math.round(Number(t.durationMs) / 1000) : 195;
-      const alb = t.albums?.[0];
-      const rawRelDate = alb?.releaseDate ? String(alb.releaseDate).slice(0, 10) : null;
-      tracks.push(
-        makeChartTrack({
-          id: `ym_ru_${t.id || idx}`,
-          title: String(t.title || ''),
-          artist: artists || 'Artist',
-          album: String(alb?.title || 'Чарт Яндекс Музыки'),
-          duration: durSec,
-          coverUrl: coverUri,
-          playbackCount: Math.round((limit - idx) * 1_650_000 + 2_800_000),
-          releaseDate: rawRelDate
-        })
-      );
-      if (alb?.title && !albumsMap.has(String(alb.title).toLowerCase())) {
-        albumsMap.set(String(alb.title).toLowerCase(), {
-          id: `ym_alb_${alb.id || idx}`,
-          title: String(alb.title),
-          artist: artists || 'Artist',
-          coverUrl: coverUri,
-          year: alb.year ? String(alb.year) : undefined
-        });
+  if (rawEntries.length === 0) {
+    try {
+      const res = await fetch('https://music.yandex.ru/handlers/main.jsx?what=chart', {
+        headers: YM_HEADERS,
+        signal: AbortSignal.timeout(7000)
+      });
+      if (res.ok) {
+        const json: any = await res.json();
+        rawEntries = json?.chartPositions || [];
       }
+    } catch {
+      // ignore
+    }
+  }
+
+  const out: RawYandexEntry[] = [];
+  const seenTrackKeys = new Set<string>();
+
+  for (let idx = 0; idx < rawEntries.length; idx++) {
+    const entry = rawEntries[idx];
+    const t = entry?.track || entry;
+    if (!t || !t.title) continue;
+
+    const artistObjs: any[] = Array.isArray(t.artists) ? t.artists : [];
+    const artistNames = artistObjs
+      .map((a) => String(a?.name || '').trim())
+      .filter(Boolean);
+    const fullArtist = artistNames.join(', ') || 'Artist';
+    const primaryArtistName = artistNames[0] || 'Artist';
+    const primaryArtistKey = normKey(primaryArtistName);
+    const primaryArtistCover = ymCover(artistObjs[0]?.cover?.uri, '300x300');
+
+    const title = String(t.title || '').trim() + (t.version ? ` (${String(t.version).trim()})` : '');
+    const trackDedupeKey = `${primaryArtistKey}::${normKey(String(t.title || ''))}`;
+    if (seenTrackKeys.has(trackDedupeKey)) continue;
+    seenTrackKeys.add(trackDedupeKey);
+
+    const alb = Array.isArray(t.albums) ? t.albums[0] : null;
+    const coverUrl = ymCover(t.coverUri || alb?.coverUri || t.ogImage, '400x400');
+    const durSec = t.durationMs ? Math.max(30, Math.round(Number(t.durationMs) / 1000)) : 195;
+    const albumTitle = String(alb?.title || '').trim();
+    const albumKey = alb?.id ? `alb_id_${alb.id}` : albumTitle ? `alb_${primaryArtistKey}_${normKey(albumTitle)}` : `single_${t.id || idx}`;
+    const rawRelDate = alb?.releaseDate ? String(alb.releaseDate).slice(0, 10) : null;
+
+    const track = buildTrack({
+      id: String(t.id || idx),
+      title,
+      artist: fullArtist,
+      album: albumTitle || 'Чарт Яндекс Музыки',
+      duration: durSec,
+      coverUrl,
+      playbackCount: Math.max(250_000, Math.round((110 - Math.min(100, idx)) * 1_250_000)),
+      releaseDate: rawRelDate
     });
-    return { tracks, albums: Array.from(albumsMap.values()).slice(0, 12) };
-  } catch {
-    return { tracks: [], albums: [] };
+
+    const albumItem: ChartAlbumItem | null = albumTitle
+      ? {
+          id: `ym_alb_${alb?.id || idx}`,
+          title: albumTitle,
+          artist: fullArtist,
+          coverUrl,
+          year: alb?.year ? String(alb.year) : rawRelDate ? rawRelDate.slice(0, 4) : undefined
+        }
+      : null;
+
+    out.push({
+      track,
+      primaryArtistKey,
+      primaryArtistName,
+      primaryArtistCover,
+      albumKey,
+      albumItem,
+      rawRank: idx
+    });
   }
-}
 
-async function fetchAppleSongs(country: 'us' | 'ru', limit = 30): Promise<DbTrack[]> {
-  try {
-    const res = await fetch(
-      `https://rss.applemarketingtools.com/api/v2/${country}/music/most-played/${limit}/songs.json`,
-      { signal: AbortSignal.timeout(6000) }
-    );
-    if (!res.ok) return [];
-    const json: any = await res.json();
-    const results: any[] = json?.feed?.results || [];
-    return results.slice(0, limit).map((item, idx) =>
-      makeChartTrack({
-        id: `am_${country}_${item.id || idx}`,
-        title: String(item.name || ''),
-        artist: String(item.artistName || ''),
-        album: String(item.collectionName || (country === 'ru' ? 'Топ Чарт · Россия' : 'Global Top Charts')),
-        duration: 195,
-        coverUrl: upscaleAppleCover(item.artworkUrl100),
-        playbackCount: Math.round((limit - idx) * 1_450_000 + 3_200_000),
-        releaseDate: item.releaseDate ? String(item.releaseDate).slice(0, 10) : null
-      })
-    );
-  } catch {
-    return [];
-  }
-}
-
-async function fetchAppleAlbums(country: 'us' | 'ru', limit = 12): Promise<ChartAlbumItem[]> {
-  try {
-    const res = await fetch(
-      `https://rss.applemarketingtools.com/api/v2/${country}/music/most-played/${limit}/albums.json`,
-      { signal: AbortSignal.timeout(6000) }
-    );
-    if (!res.ok) return [];
-    const json: any = await res.json();
-    const results: any[] = json?.feed?.results || [];
-    return results.slice(0, limit).map((item, idx) => ({
-      id: `am_alb_${country}_${item.id || idx}`,
-      title: String(item.name || ''),
-      artist: String(item.artistName || ''),
-      coverUrl: upscaleAppleCover(item.artworkUrl100),
-      year: item.releaseDate ? String(item.releaseDate).slice(0, 4) : undefined
-    }));
-  } catch {
-    return [];
-  }
-}
-
-async function fetchDeezerGlobalBundle(): Promise<{
-  tracks: DbTrack[];
-  artists: ChartArtistItem[];
-  albums: ChartAlbumItem[];
-  playlists: ChartPlaylistItem[];
-}> {
-  try {
-    const res = await fetch('https://api.deezer.com/chart/0', { signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return { tracks: [], artists: [], albums: [], playlists: [] };
-    const json: any = await res.json();
-
-    const tracks: DbTrack[] = (json?.tracks?.data || []).slice(0, 25).map((t: any, idx: number) =>
-      makeChartTrack({
-        id: `dz_g_${t.id || idx}`,
-        title: String(t.title || ''),
-        artist: String(t.artist?.name || ''),
-        album: String(t.album?.title || 'Global Top'),
-        duration: Number(t.duration) || 195,
-        coverUrl: t.album?.cover_big || t.album?.cover_medium || null,
-        playbackCount: Math.round((Number(t.rank) || 500000) * 45)
-      })
-    );
-
-    const artists: ChartArtistItem[] = (json?.artists?.data || []).slice(0, 12).map((a: any, idx: number) => ({
-      id: `dz_art_${a.id || idx}`,
-      name: String(a.name || ''),
-      avatarUrl: a.picture_big || a.picture_medium || null,
-      followers: Math.round((12 - idx) * 180_000 + 320_000)
-    }));
-
-    const albums: ChartAlbumItem[] = (json?.albums?.data || []).slice(0, 12).map((al: any, idx: number) => ({
-      id: `dz_alb_${al.id || idx}`,
-      title: String(al.title || ''),
-      artist: String(al.artist?.name || ''),
-      coverUrl: al.cover_big || al.cover_medium || null
-    }));
-
-    const playlists: ChartPlaylistItem[] = (json?.playlists?.data || []).slice(0, 10).map((pl: any, idx: number) => ({
-      id: `dz_pl_${pl.id || idx}`,
-      title: String(pl.title || ''),
-      author: String(pl.user?.name || 'Editorial'),
-      coverUrl: pl.picture_big || pl.picture_medium || null,
-      trackCount: Number(pl.nb_tracks) || 30,
-      query: String(pl.title || '')
-    }));
-
-    return { tracks, artists, albums, playlists };
-  } catch {
-    return { tracks: [], artists: [], albums: [], playlists: [] };
-  }
-}
-
-function dedupeTracks(list: DbTrack[], maxCount = 30): DbTrack[] {
-  const seen = new Set<string>();
-  const out: DbTrack[] = [];
-  for (const t of list) {
-    const key = `${t.artist.toLowerCase().trim()}::${t.title.toLowerCase().replace(/\s*\(.*?\)\s*/g, '').trim()}`;
-    if (!t.title || seen.has(key)) continue;
-    seen.add(key);
-    out.push(t);
-    if (out.length >= maxCount) break;
-  }
   return out;
 }
 
-function deriveArtistsFromTracks(tracks: DbTrack[]): ChartArtistItem[] {
+/**
+ * Anti-domination ranking algorithm:
+ * Prevents a single newly dropped album or one artist from taking over half the chart.
+ * - Applies decaying multiplier to each subsequent track by the same artist or album.
+ * - Enforces strict Top-10 caps (max 1 per album, max 2 per artist) and Top-50 caps (max 2 per album, max 3 per artist).
+ * - Backfills remaining chart positions seamlessly from deeper Yandex Music chart entries.
+ */
+function applyAntiDominationRanking(entries: RawYandexEntry[], targetSize = 50): RawYandexEntry[] {
+  if (entries.length === 0) return [];
+
+  const artistSeen = new Map<string, number>();
+  const albumSeen = new Map<string, number>();
+
+  const weighted = entries.map((e, i) => {
+    const aCount = artistSeen.get(e.primaryArtistKey) || 0;
+    const alCount = albumSeen.get(e.albumKey) || 0;
+    artistSeen.set(e.primaryArtistKey, aCount + 1);
+    albumSeen.set(e.albumKey, alCount + 1);
+
+    // Base score decreases smoothly with original Yandex chart rank
+    const baseScore = 1000 / (1 + i * 0.095);
+    // Exponential decay on repeated tracks from the same artist or same album release
+    const artistDecay = aCount === 0 ? 1 : aCount === 1 ? 0.62 : aCount === 2 ? 0.36 : 0.16;
+    const albumDecay = alCount === 0 ? 1 : alCount === 1 ? 0.52 : 0.2;
+
+    return {
+      entry: e,
+      score: baseScore * artistDecay * albumDecay
+    };
+  });
+
+  weighted.sort((a, b) => b.score - a.score);
+
+  const selected: RawYandexEntry[] = [];
+  const deferred: RawYandexEntry[] = [];
+  const chosenArtistCount = new Map<string, number>();
+  const chosenAlbumCount = new Map<string, number>();
+
+  for (const item of weighted) {
+    if (selected.length >= targetSize) break;
+    const e = item.entry;
+    const inTop10 = selected.length < 10;
+    const aCap = inTop10 ? 2 : 3;
+    const alCap = inTop10 ? 1 : 2;
+
+    const curA = chosenArtistCount.get(e.primaryArtistKey) || 0;
+    const curAl = chosenAlbumCount.get(e.albumKey) || 0;
+
+    if (curA >= aCap || curAl >= alCap) {
+      deferred.push(e);
+      continue;
+    }
+
+    selected.push(e);
+    chosenArtistCount.set(e.primaryArtistKey, curA + 1);
+    chosenAlbumCount.set(e.albumKey, curAl + 1);
+  }
+
+  // If fewer than targetSize survived strict caps, softly backfill with global cap 4 per artist
+  if (selected.length < targetSize && deferred.length > 0) {
+    for (const e of deferred) {
+      if (selected.length >= targetSize) break;
+      const curA = chosenArtistCount.get(e.primaryArtistKey) || 0;
+      const curAl = chosenAlbumCount.get(e.albumKey) || 0;
+      if (curA >= 4 || curAl >= 3) continue;
+      selected.push(e);
+      chosenArtistCount.set(e.primaryArtistKey, curA + 1);
+      chosenAlbumCount.set(e.albumKey, curAl + 1);
+    }
+  }
+
+  return selected;
+}
+
+function deriveArtists(entries: RawYandexEntry[]): ChartArtistItem[] {
   const map = new Map<string, ChartArtistItem>();
-  tracks.forEach((t, idx) => {
-    const primary = t.artist.split(',')[0].trim();
-    if (!primary || primary.toLowerCase() === 'unknown artist') return;
-    const key = primary.toLowerCase();
-    if (!map.has(key)) {
-      map.set(key, {
-        id: `art_${idx}_${key}`,
-        name: primary,
-        avatarUrl: t.coverUrl,
+  entries.forEach((e, idx) => {
+    if (!e.primaryArtistKey || e.primaryArtistName.toLowerCase() === 'unknown artist') return;
+    if (!map.has(e.primaryArtistKey)) {
+      map.set(e.primaryArtistKey, {
+        id: `ym_art_${idx}_${e.primaryArtistKey}`,
+        name: e.primaryArtistName,
+        avatarUrl: e.primaryArtistCover || e.track.coverUrl,
         followers: Math.round((20 - Math.min(18, idx)) * 95_000 + 84_000)
       });
     }
@@ -264,36 +296,36 @@ function deriveArtistsFromTracks(tracks: DbTrack[]): ChartArtistItem[] {
   return Array.from(map.values()).slice(0, 10);
 }
 
-function buildCuratedPlaylists(region: ChartRegion, tracks: DbTrack[]): ChartPlaylistItem[] {
-  const defs =
-    region === 'ru'
-      ? [
-          { title: 'Топ-50 Россия · Яндекс & VK', author: 'Norzify Charts', query: 'русский рэп хит 2025' },
-          { title: 'Ночной вайб · RU', author: 'Norzify Editorial', query: 'ночной вайб русский' },
-          { title: 'Новый андеграунд', author: 'Norzify Editorial', query: 'kai angel 9mice icegergert' },
-          { title: 'ТикТок Хиты 2025', author: 'Norzify Trends', query: 'tiktok hits 2025' },
-          { title: 'Русский Инди & Пост-панк', author: 'Norzify Editorial', query: 'молчат дома автоспорт постпанк' },
-          { title: 'Фонк и Дрифт', author: 'Norzify Phonk', query: 'phonk drift dvrst kordhell' },
-          { title: 'Клубный & Электро', author: 'Norzify Club', query: 'russian electronic club' },
-          { title: 'Лирика и Грусть', author: 'Norzify Mood', query: 'три дня дождя лирика' },
-          { title: 'Классика RU Рока', author: 'Norzify Archive', query: 'кино король и шут' },
-          { title: 'Для тренировок', author: 'Norzify Energy', query: 'workout rap russian' }
-        ]
-      : [
-          { title: 'Global Top 50 · Spotify', author: 'Norzify Charts', query: 'global top 50 hits' },
-          { title: 'RapCaviar · US Trap', author: 'Norzify Hip-Hop', query: 'travis scott playboi carti future' },
-          { title: 'Late Night R&B', author: 'Norzify Mood', query: 'the weeknd frank ocean sza' },
-          { title: 'TikTok Viral Worldwide', author: 'Norzify Trends', query: 'viral tiktok songs 2025' },
-          { title: 'Alternative & Shoegaze', author: 'Norzify Indie', query: 'deftones radiohead arctic monkeys' },
-          { title: 'Electronic & Synthwave', author: 'Norzify Club', query: 'crystal castles daft punk' },
-          { title: 'Rage & Opium Wave', author: 'Norzify Underground', query: 'ken carson destroy lonely yeat' },
-          { title: 'Chill Study Beats', author: 'Norzify Focus', query: 'lofi chill beats' },
-          { title: 'Workout & Phonk', author: 'Norzify Energy', query: 'gym phonk workout' },
-          { title: 'All-Time Classics', author: 'Norzify Archive', query: 'nirvana linkin park gorillaz' }
-        ];
+function deriveAlbums(entries: RawYandexEntry[]): ChartAlbumItem[] {
+  const seen = new Set<string>();
+  const out: ChartAlbumItem[] = [];
+  for (const e of entries) {
+    if (!e.albumItem) continue;
+    const key = normKey(e.albumItem.title);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(e.albumItem);
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+
+function buildCuratedPlaylists(tracks: DbTrack[]): ChartPlaylistItem[] {
+  const defs = [
+    { title: 'Чарт Яндекс Музыки · Сейчас', author: 'Яндекс Музыка', query: 'чарт яндекс музыка хиты' },
+    { title: 'Ночной вайб · RU', author: 'Norzify Editorial', query: 'ночной вайб русский' },
+    { title: 'Новый андеграунд', author: 'Norzify Editorial', query: 'kai angel 9mice тёмный принц' },
+    { title: 'ТикТок Хиты Сейчас', author: 'Norzify Trends', query: 'tiktok hits russian' },
+    { title: 'Русский Инди & Пост-панк', author: 'Norzify Editorial', query: 'молчат дома автоспорт постпанк' },
+    { title: 'Фонк и Дрифт', author: 'Norzify Phonk', query: 'phonk drift dvrst kordhell' },
+    { title: 'Клубный & Электро', author: 'Norzify Club', query: 'russian electronic club' },
+    { title: 'Лирика и Грусть', author: 'Norzify Mood', query: 'три дня дождя лирика' },
+    { title: 'Классика RU Рока', author: 'Norzify Archive', query: 'кино король и шут' },
+    { title: 'Для тренировок', author: 'Norzify Energy', query: 'workout rap russian' }
+  ];
 
   return defs.map((d, i) => ({
-    id: `cur_pl_${region}_${i}`,
+    id: `cur_pl_ym_${i}`,
     title: d.title,
     author: d.author,
     coverUrl: tracks[i % Math.max(1, tracks.length)]?.coverUrl || null,
@@ -303,50 +335,29 @@ function buildCuratedPlaylists(region: ChartRegion, tracks: DbTrack[]): ChartPla
 }
 
 export async function getSpotifyStyleCharts(
-  region: ChartRegion,
-  period: ChartPeriod,
+  _region: ChartRegion = 'ru',
+  _period: ChartPeriod = 'now',
   forceRefresh = false
 ): Promise<ChartPayload> {
-  const cacheKey = `${region}:${period}`;
-  const cached = chartCache.get(cacheKey);
-  if (!forceRefresh && cached && Date.now() - cached.ts < CACHE_TTL_MS && cached.data.tracks.length > 0) {
-    return cached.data;
+  if (
+    !forceRefresh &&
+    cachedLiveChart &&
+    Date.now() - cachedLiveChart.ts < CACHE_TTL_MS &&
+    cachedLiveChart.data.tracks.length > 0
+  ) {
+    return cachedLiveChart.data;
   }
 
-  let tracks: DbTrack[] = [];
-  let albums: ChartAlbumItem[] = [];
-  let artists: ChartArtistItem[] = [];
-  let playlists: ChartPlaylistItem[] = [];
-
-  if (region === 'ru') {
-    // Deterministic RU charts: Apple Music RU (geo-independent!) + Yandex Music RU
-    const [amSongs, amAlbums, ym] = await Promise.all([
-      fetchAppleSongs('ru', 30),
-      fetchAppleAlbums('ru', 12),
-      fetchYandexRussiaChart(30)
-    ]);
-    const rawTracks = ym.tracks.length >= 10 ? [...ym.tracks, ...amSongs] : [...amSongs, ...ym.tracks];
-    tracks = dedupeTracks(period === 'year' ? [...rawTracks.slice(8), ...rawTracks.slice(0, 8)] : rawTracks, 25);
-    albums = (amAlbums.length >= 6 ? amAlbums : ym.albums).slice(0, 10);
-    artists = deriveArtistsFromTracks(tracks);
-    playlists = buildCuratedPlaylists('ru', tracks);
-  } else {
-    // Deterministic Global charts: Apple Music US (geo-independent!) + Deezer Global
-    const [amSongs, amAlbums, dz] = await Promise.all([
-      fetchAppleSongs('us', 30),
-      fetchAppleAlbums('us', 12),
-      fetchDeezerGlobalBundle()
-    ]);
-    const rawTracks = amSongs.length >= 10 ? [...amSongs, ...dz.tracks] : [...dz.tracks, ...amSongs];
-    tracks = dedupeTracks(period === 'year' ? [...rawTracks.slice(8), ...rawTracks.slice(0, 8)] : rawTracks, 25);
-    albums = (amAlbums.length >= 6 ? amAlbums : dz.albums).slice(0, 10);
-    artists = (dz.artists.length >= 6 ? dz.artists : deriveArtistsFromTracks(tracks)).slice(0, 10);
-    playlists = (dz.playlists.length >= 6 ? dz.playlists : buildCuratedPlaylists('global', tracks)).slice(0, 10);
-  }
+  const rawEntries = await fetchYandexChartRaw();
+  const ranked = applyAntiDominationRanking(rawEntries, 50);
+  const tracks = ranked.map((e) => e.track);
+  const artists = deriveArtists(ranked);
+  const albums = deriveAlbums(ranked);
+  const playlists = buildCuratedPlaylists(tracks);
 
   const payload: ChartPayload = {
-    region,
-    period,
+    region: 'ru',
+    period: 'now',
     updatedAt: Date.now(),
     trackOfTheDay: null,
     tracks,
@@ -356,7 +367,7 @@ export async function getSpotifyStyleCharts(
   };
 
   if (tracks.length > 0) {
-    chartCache.set(cacheKey, { ts: Date.now(), data: payload });
+    cachedLiveChart = { ts: Date.now(), data: payload };
   }
   return payload;
 }

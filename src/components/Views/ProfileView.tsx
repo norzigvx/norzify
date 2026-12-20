@@ -27,8 +27,10 @@ import {
   formatNorziTag,
   getCloudFavoriteTrack,
   getCloudTasteShelf,
+  hasCloudSession,
   setCloudFavoriteTrack,
-  TasteShelf
+  TasteShelf,
+  updateCloudProfile
 } from '../../services/cloudService';
 import { getNickGradientStyle } from '../NickGradients';
 import { TasteShelfSection } from '../TasteShelfSection';
@@ -38,6 +40,7 @@ import {
   AvatarFrameOverlay,
   ProfileCardFrameOverlay,
   decodeProfileFrames,
+  encodeProfileFrames,
   getProfilePanelSurfaceBg,
   isProfilePanelLight
 } from '../ProfileFrames';
@@ -129,6 +132,8 @@ export const ProfileView: React.FC = () => {
     openAuthModal,
     setActiveView,
     setSettingsTab,
+    setUser,
+    updateSettings,
     setToast
   } = usePlayerStore();
 
@@ -144,6 +149,146 @@ export const ProfileView: React.FC = () => {
   const [favQuery, setFavQuery] = useState('');
   const [favOnlineRes, setFavOnlineRes] = useState<Track[]>([]);
   const [favSearching, setFavSearching] = useState(false);
+  const [topArtistPickerOpen, setTopArtistPickerOpen] = useState(false);
+  const [topArtistQuery, setTopArtistQuery] = useState('');
+  const [topArtistOnlineRes, setTopArtistOnlineRes] = useState<Array<{ name: string; avatarUrl: string | null }>>([]);
+  const [topArtistSearching, setTopArtistSearching] = useState(false);
+  const [savingTopArtist, setSavingTopArtist] = useState(false);
+
+  // Full cloud sync & one-time migration of profile appearance settings (dim, blur, transparency, bloom mode)
+  useEffect(() => {
+    if (!user?.id) return;
+    const dec = decodeProfileFrames(user.badge);
+    if (dec.hasCloudAppearance) {
+      const ca = dec.appearance;
+      const patch: Record<string, any> = {};
+      if (ca.bgDim !== undefined && ca.bgDim !== settings.profileBgDim) patch.profileBgDim = ca.bgDim;
+      if (ca.bgBlur !== undefined && ca.bgBlur !== settings.profileBgBlur) patch.profileBgBlur = ca.bgBlur;
+      if (ca.statsBloomMode && ca.statsBloomMode !== settings.profileStatsBloomMode) {
+        patch.profileStatsBloomMode = ca.statsBloomMode;
+      }
+      if (ca.statsBloomColor && ca.statsBloomColor !== settings.profileStatsBloomColor) {
+        patch.profileStatsBloomColor = ca.statsBloomColor;
+      }
+      if (ca.glassOpacity !== undefined && ca.glassOpacity !== settings.profileGlassOpacity) {
+        patch.profileGlassOpacity = ca.glassOpacity;
+      }
+      if (Object.keys(patch).length > 0) updateSettings(patch);
+      return;
+    }
+
+    // Migrate legacy local appearance values to cloud once
+    const migratedBadge = encodeProfileFrames(
+      dec.avatarFrame,
+      dec.cardFrame,
+      dec.nickGradient,
+      dec.panelTheme,
+      {
+        bgDim: settings.profileBgDim ?? 0.45,
+        bgBlur: settings.profileBgBlur ?? 6,
+        statsBloomMode: settings.profileStatsBloomMode || 'profile',
+        statsBloomColor: settings.profileStatsBloomColor || '#8B5CF6',
+        glassOpacity: settings.profileGlassOpacity ?? 0.16,
+        topArtistName: dec.appearance.topArtistName || null,
+        topArtistAvatarUrl: dec.appearance.topArtistAvatarUrl || null
+      }
+    );
+    if (!migratedBadge || migratedBadge === (user.badge || '')) return;
+    let cancelled = false;
+    hasCloudSession()
+      .then((inCloud) => {
+        if (cancelled || !inCloud) return;
+        return updateCloudProfile({ badge: migratedBadge }).then((updated) => {
+          if (!cancelled && updated) {
+            setUser(updated);
+            window.norzi?.authUpdateProfile({ badge: migratedBadge }).catch(() => null);
+          }
+        });
+      })
+      .catch(() => {
+        // Fallback safely to local settings if offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  // Live online artist search inside Artist #1 picker
+  useEffect(() => {
+    if (!topArtistPickerOpen) return;
+    const q = topArtistQuery.trim();
+    if (q.length < 2 || !window.norzi?.searchArtists) {
+      setTopArtistOnlineRes([]);
+      setTopArtistSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setTopArtistSearching(true);
+    const t = setTimeout(async () => {
+      try {
+        const res = await window.norzi?.searchArtists(q);
+        if (!cancelled) {
+          setTopArtistOnlineRes(
+            (res || []).slice(0, 14).map((a: any) => ({
+              name: String(a.name || '').trim(),
+              avatarUrl: a.avatarUrl || null
+            }))
+          );
+        }
+      } catch {
+        if (!cancelled) setTopArtistOnlineRes([]);
+      } finally {
+        if (!cancelled) setTopArtistSearching(false);
+      }
+    }, 260);
+    return () => {
+      cancelled = true;
+      clearTimeout(t);
+    };
+  }, [topArtistPickerOpen, topArtistQuery]);
+
+  const selectCustomTopArtist = async (artist: { name: string; avatarUrl: string | null } | null) => {
+    if (!user || savingTopArtist) return;
+    setSavingTopArtist(true);
+    try {
+      let resolvedAvatar = artist?.avatarUrl || null;
+      if (artist && !resolvedAvatar && window.norzi?.getArtistAvatar) {
+        resolvedAvatar = await window.norzi.getArtistAvatar(artist.name).catch(() => null);
+      }
+      const dec = decodeProfileFrames(user.badge);
+      const nextBadge = encodeProfileFrames(
+        dec.avatarFrame,
+        dec.cardFrame,
+        dec.nickGradient,
+        dec.panelTheme,
+        {
+          bgDim: dec.appearance.bgDim ?? settings.profileBgDim ?? 0.45,
+          bgBlur: dec.appearance.bgBlur ?? settings.profileBgBlur ?? 6,
+          statsBloomMode: dec.appearance.statsBloomMode ?? settings.profileStatsBloomMode ?? 'profile',
+          statsBloomColor: dec.appearance.statsBloomColor ?? settings.profileStatsBloomColor ?? '#8B5CF6',
+          glassOpacity: dec.appearance.glassOpacity ?? settings.profileGlassOpacity ?? 0.16,
+          topArtistName: artist ? artist.name : null,
+          topArtistAvatarUrl: artist ? resolvedAvatar : null
+        }
+      );
+      const inCloud = await hasCloudSession().catch(() => false);
+      if (inCloud) {
+        const updated = await updateCloudProfile({ badge: nextBadge });
+        await window.norzi?.authUpdateProfile({ badge: nextBadge }).catch(() => null);
+        if (updated) setUser(updated);
+      } else if (window.norzi?.authUpdateProfile) {
+        const updated = await window.norzi.authUpdateProfile({ badge: nextBadge });
+        if (updated) setUser(updated);
+      }
+      setTopArtistPickerOpen(false);
+      setTopArtistQuery('');
+      setToast(artist ? `Артист №1 обновлён: ${artist.name}` : 'Артист №1 сброшен на авто');
+    } catch (err: any) {
+      setToast(err?.message || 'Не удалось сохранить артиста №1');
+    } finally {
+      setSavingTopArtist(false);
+    }
+  };
 
   // Load persisted custom favorite track from Cloud (with localStorage cache)
   useEffect(() => {
@@ -346,11 +491,25 @@ export const ProfileView: React.FC = () => {
   const isLightAccent =
     accentColor.toLowerCase() === '#ffffff' || accentColor.toLowerCase() === '#e4e4e7';
   const hoursListened = (stats.totalSeconds / 3600).toFixed(1);
-  const bgDim = Math.max(0, Math.min(0.95, settings.profileBgDim ?? 0.45));
-  const bgBlur = Math.max(0, Math.min(32, settings.profileBgBlur ?? 6));
-  const topArtist = stats.topArtists?.[0] || null;
+  const { avatarFrame, cardFrame, nickGradient, panelTheme, appearance: cloudAppearance } = decodeProfileFrames(user.badge);
+  const bgDim = Math.max(0, Math.min(0.95, settings.profileBgDim ?? cloudAppearance.bgDim ?? 0.45));
+  const bgBlur = Math.max(0, Math.min(32, settings.profileBgBlur ?? cloudAppearance.bgBlur ?? 6));
+  const autoTopArtist = stats.topArtists?.[0] || null;
+  const customTopArtistName = cloudAppearance.topArtistName || null;
+  const matchedStatForCustom = customTopArtistName
+    ? stats.topArtists?.find((a) => a.artist.toLowerCase() === customTopArtistName.toLowerCase()) || null
+    : null;
+  const topArtist = customTopArtistName
+    ? {
+        artist: customTopArtistName,
+        plays: matchedStatForCustom?.plays ?? 0,
+        coverUrl: cloudAppearance.topArtistAvatarUrl || matchedStatForCustom?.coverUrl || null,
+        isCustom: true
+      }
+    : autoTopArtist
+      ? { ...autoTopArtist, isCustom: false }
+      : null;
   const uniqueArtistsCount = stats.topArtists?.length || 0;
-  const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(user.badge);
   const panelIsLight = isProfilePanelLight(panelTheme);
   const hollowNumStyle: React.CSSProperties = {
     fontFamily: "'Druk Wide Bold', sans-serif",
@@ -1027,12 +1186,23 @@ export const ProfileView: React.FC = () => {
             />
 
             <div className="relative z-10 flex items-center justify-between gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
-                Артист №1
-              </span>
-              <span className="text-[11px] font-mono text-zinc-400">
-                {uniqueArtistsCount} арт.
-              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-zinc-400">
+                  Артист №1
+                </span>
+                <span className="text-[11px] font-mono text-zinc-500">
+                  · {uniqueArtistsCount} арт.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setTopArtistPickerOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.13] border border-white/[0.10] text-[10px] font-semibold text-zinc-200 hover:text-white transition-colors cursor-pointer"
+                title="Выбрать артиста №1 (синхронизируется в облаке)"
+              >
+                <Pencil className="w-3 h-3" />
+                <span>Изменить</span>
+              </button>
             </div>
 
             {topArtist ? (
@@ -1059,13 +1229,17 @@ export const ProfileView: React.FC = () => {
                     {topArtist.artist}
                   </div>
                   <div className="text-xs text-zinc-300">
-                    {topArtist.plays} прослушиваний
+                    {topArtist.plays > 0
+                      ? `${topArtist.plays} прослушиваний`
+                      : topArtist.isCustom
+                        ? 'Выбран вручную · Облако'
+                        : 'Главный артист'}
                   </div>
                 </div>
               </button>
             ) : (
               <div className="relative z-10 p-5 rounded-2xl bg-white/[0.04] border border-white/[0.08] text-xs text-zinc-400">
-                Послушайте треки, чтобы увидеть своего главного артиста.
+                Послушайте треки или выберите главного артиста вручную.
               </div>
             )}
             </TiltCard3D>
@@ -1294,6 +1468,149 @@ export const ProfileView: React.FC = () => {
                       <div className="min-w-0 flex-1">
                         <div className="text-xs font-semibold text-white truncate">{t.title}</div>
                         <div className="text-[11px] text-zinc-400 truncate">{t.artist}</div>
+                      </div>
+                      <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-white/[0.08] text-zinc-200 shrink-0">
+                        Выбрать
+                      </span>
+                    </button>
+                  ));
+                })()}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* ==================== TOP ARTIST #1 PICKER MODAL (CLOUD SYNCED) ==================== */}
+      <AnimatePresence>
+        {topArtistPickerOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setTopArtistPickerOpen(false)}
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.94, y: 10 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                boxShadow: `0 28px 80px rgba(0,0,0,0.85), 0 0 42px ${accentColor}26`
+              }}
+              className="w-full max-w-lg max-h-[80vh] rounded-3xl bg-[#0a0a0f]/95 backdrop-blur-2xl flex flex-col overflow-hidden"
+            >
+              <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-white/[0.07]">
+                <div>
+                  <h3 className="text-sm font-bold text-white">Выбрать артиста №1</h3>
+                  <p className="text-[11px] text-zinc-400 mt-0.5">
+                    Сохраняется в облаке и виден в вашем профиле
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTopArtistPickerOpen(false)}
+                  className="p-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.12] text-zinc-400 hover:text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-4 pt-3 pb-2 flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    autoFocus
+                    value={topArtistQuery}
+                    onChange={(e) => setTopArtistQuery(e.target.value)}
+                    placeholder="Поиск исполнителя..."
+                    className="w-full h-10 pl-9 pr-9 rounded-xl bg-white/[0.06] border border-white/[0.10] focus:border-white/30 text-xs text-white focus:outline-none"
+                  />
+                  {topArtistSearching && (
+                    <Loader2 className="w-3.5 h-3.5 text-zinc-400 animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                  )}
+                </div>
+                {customTopArtistName && (
+                  <button
+                    type="button"
+                    disabled={savingTopArtist}
+                    onClick={() => selectCustomTopArtist(null)}
+                    className="h-10 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-xs font-semibold text-zinc-200 flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    title="Сбросить на самого прослушиваемого артиста"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Авто</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-1.5">
+                {(() => {
+                  const q = topArtistQuery.trim().toLowerCase();
+                  const localArtists: Array<{ name: string; avatarUrl: string | null; sub: string }> = [];
+                  const seen = new Set<string>();
+                  for (const a of stats.topArtists || []) {
+                    const key = a.artist.toLowerCase();
+                    if (!key || seen.has(key)) continue;
+                    seen.add(key);
+                    localArtists.push({
+                      name: a.artist,
+                      avatarUrl: artistAvatars[a.artist] || a.coverUrl || null,
+                      sub: `${a.plays} прослушиваний`
+                    });
+                  }
+                  for (const fa of settings.followedArtists || []) {
+                    const key = fa.name.toLowerCase();
+                    if (!key || seen.has(key)) continue;
+                    seen.add(key);
+                    localArtists.push({
+                      name: fa.name,
+                      avatarUrl: fa.avatarUrl || null,
+                      sub: 'Подписка'
+                    });
+                  }
+                  const filteredLocal = q
+                    ? localArtists.filter((a) => a.name.toLowerCase().includes(q))
+                    : localArtists.slice(0, 20);
+
+                  const combined = [...filteredLocal];
+                  for (const oa of topArtistOnlineRes) {
+                    const key = oa.name.toLowerCase();
+                    if (!key || seen.has(key)) continue;
+                    seen.add(key);
+                    combined.push({ name: oa.name, avatarUrl: oa.avatarUrl, sub: 'SoundCloud' });
+                  }
+
+                  if (combined.length === 0) {
+                    return (
+                      <div className="py-10 text-center text-xs text-zinc-500">
+                        {topArtistSearching
+                          ? 'Ищем исполнителей...'
+                          : 'Введите имя артиста выше, чтобы выбрать его'}
+                      </div>
+                    );
+                  }
+
+                  return combined.map((a) => (
+                    <button
+                      key={`pick_art_${a.name.toLowerCase()}`}
+                      type="button"
+                      disabled={savingTopArtist}
+                      onClick={() => selectCustomTopArtist({ name: a.name, avatarUrl: a.avatarUrl })}
+                      className="w-full flex items-center gap-3 p-2.5 rounded-2xl bg-white/[0.03] hover:bg-white/[0.09] transition-all text-left cursor-pointer disabled:opacity-50"
+                    >
+                      <div className="w-10 h-10 rounded-full overflow-hidden bg-zinc-900 border border-white/10 shrink-0 flex items-center justify-center">
+                        {a.avatarUrl ? (
+                          <img src={a.avatarUrl} alt="" className="w-full h-full object-cover" />
+                        ) : (
+                          <Music2 className="w-4 h-4 text-zinc-600" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-semibold text-white truncate">{a.name}</div>
+                        <div className="text-[11px] text-zinc-400 truncate">{a.sub}</div>
                       </div>
                       <span className="text-[10px] font-semibold px-2.5 py-1 rounded-full bg-white/[0.08] text-zinc-200 shrink-0">
                         Выбрать

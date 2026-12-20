@@ -18,7 +18,7 @@ export interface NorziBridge {
   searchArtists: (query: string) => Promise<any[]>;
   searchAlbums: (query: string) => Promise<any[]>;
   searchPlaylists: (query: string) => Promise<any[]>;
-  getAlbumTracks: (scPlaylistId: number) => Promise<any[]>;
+  getAlbumTracks: (albumId: number | string, artistName?: string) => Promise<any[]>;
   getArtistProfile: (artistName: string, scUserId?: number) => Promise<any>;
   getArtistAvatar: (artistName: string) => Promise<string | null>;
   setPlaylistCover: (id: string, coverFilePath: string) => Promise<string | null>;
@@ -178,7 +178,7 @@ const api: NorziBridge = {
   searchArtists: (query) => ipcRenderer.invoke('search:artists', query),
   searchAlbums: (query) => ipcRenderer.invoke('search:albums', query),
   searchPlaylists: (query) => ipcRenderer.invoke('search:playlists', query),
-  getAlbumTracks: (scPlaylistId) => ipcRenderer.invoke('album:tracks', scPlaylistId),
+  getAlbumTracks: (albumId, artistName) => ipcRenderer.invoke('album:tracks', albumId, artistName),
   getArtistProfile: (artistName, scUserId) => ipcRenderer.invoke('artist:profile', artistName, scUserId),
   getArtistAvatar: (artistName) => ipcRenderer.invoke('artist:avatar', artistName),
   setPlaylistCover: (id, coverFilePath) => ipcRenderer.invoke('playlist:setCover', id, coverFilePath),

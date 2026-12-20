@@ -1245,17 +1245,21 @@ export const PlayerBar: React.FC = () => {
             }`}
             title="Аудио-эффекты: Reverb, Bass Boost, 8D Audio, Slowed, Nightcore"
           >
-            <Sparkles className="w-4 h-4" />
+            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 12h2.5l2-5 3 10 2.5-7 1.5 2H16" />
+              <circle cx="18.5" cy="12" r="2.5" />
+              <path d="M18.5 4v5.5M18.5 14.5V20" />
+            </svg>
           </motion.button>
 
           <AnimatePresence>
             {fxMenuOpen && (
               <motion.div
-                initial={{ opacity: 0, y: 18, scale: 0.92, filter: 'blur(8px)' }}
-                animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, y: 12, scale: 0.94, filter: 'blur(6px)' }}
-                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                initial={{ opacity: 0, y: 14, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.26, ease: [0.22, 1, 0.36, 1] } }}
+                exit={{ opacity: 0, y: 10, scale: 0.96, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
                 style={{
+                  willChange: 'transform, opacity',
                   boxShadow: `0 25px 70px rgba(0,0,0,0.88), 0 0 42px ${fxAccent}24`
                 }}
                 className="absolute bottom-12 right-0 w-[332px] rounded-3xl bg-[#08080b]/94 backdrop-blur-2xl overflow-hidden z-50 origin-bottom-right"
@@ -1564,18 +1568,18 @@ export const PlayerBar: React.FC = () => {
           <AnimatePresence>
             {outputMenuOpen && (
               <motion.div
-                initial={{ opacity: 0, y: 18, scale: 0.92, filter: 'blur(8px)' }}
-                animate={{ opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }}
-                exit={{ opacity: 0, y: 12, scale: 0.94, filter: 'blur(6px)' }}
-                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                initial={{ opacity: 0, y: 14, scale: 0.95 }}
+                animate={{ opacity: 1, y: 0, scale: 1, transition: { duration: 0.26, ease: [0.22, 1, 0.36, 1] } }}
+                exit={{ opacity: 0, y: 10, scale: 0.96, transition: { duration: 0.18, ease: [0.4, 0, 1, 1] } }}
                 style={{
+                  willChange: 'transform, opacity',
                   boxShadow: `0 25px 70px rgba(0,0,0,0.88), 0 0 42px ${fxAccent}24`
                 }}
                 className="absolute bottom-12 right-0 w-[332px] rounded-3xl bg-[#08080b]/94 backdrop-blur-2xl overflow-hidden z-50 origin-bottom-right"
               >
                 {/* Cover-Color Bloom Backdrop inside panel */}
                 <div className="absolute inset-0 pointer-events-none overflow-hidden">
-                  {currentTrack?.coverUrl && (
+                  {coverDrivenTheme && currentTrack?.coverUrl && (
                     <img
                       src={currentTrack.coverUrl}
                       alt=""
@@ -1592,29 +1596,28 @@ export const PlayerBar: React.FC = () => {
 
                 <div className="relative z-10 p-4 space-y-3">
                   {/* Header */}
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center justify-between gap-2 px-0.5">
                     <div className="flex items-center gap-2">
                       <span
                         style={{ backgroundColor: fxAccent, boxShadow: `0 0 12px ${fxAccent}` }}
-                        className="w-2 h-2 rounded-full"
+                        className="w-1.5 h-1.5 rounded-full"
                       />
-                      <span className="text-xs font-druk tracking-wide text-white">OUTPUT</span>
-                      <span className="text-[10px] text-zinc-400 font-mono">
-                        {outputDevices.length} устр.
+                      <span className="text-[11px] font-medium uppercase tracking-[0.22em] text-white/90">
+                        Output
                       </span>
+                      <span className="text-[10px] text-zinc-500 font-mono">{outputDevices.length}</span>
                     </div>
                     <button
                       onClick={loadOutputDevices}
-                      className="px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-[10px] text-zinc-200 flex items-center gap-1 transition-colors"
+                      className="p-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-zinc-300 hover:text-white flex items-center transition-colors"
                       title="Обновить список устройств"
                     >
                       <RefreshCw className={`w-3 h-3 ${devicesLoading ? 'animate-spin' : ''}`} />
-                      Обновить
                     </button>
                   </div>
 
                   {/* Output Device Cards */}
-                  <div className="space-y-1.5 max-h-[260px] overflow-y-auto pr-0.5">
+                  <div className="space-y-1 max-h-[260px] overflow-y-auto pr-0.5">
                     {outputDevices.length === 0 ? (
                       <div className="py-6 text-center text-xs text-zinc-400">
                         Устройства вывода не найдены
@@ -1636,8 +1639,7 @@ export const PlayerBar: React.FC = () => {
                         return (
                           <motion.button
                             key={dev.deviceId}
-                            whileHover={{ scale: 1.015 }}
-                            whileTap={{ scale: 0.985 }}
+                            whileTap={{ scale: 0.98 }}
                             onClick={async () => {
                               try {
                                 await setOutputDevice(dev.deviceId);
@@ -1647,16 +1649,15 @@ export const PlayerBar: React.FC = () => {
                             style={
                               isSelected
                                 ? {
-                                    backgroundColor: `${fxAccent}22`,
-                                    borderColor: `${fxAccent}80`,
-                                    boxShadow: `0 0 22px ${fxAccent}25`
+                                    backgroundColor: `${fxAccent}1f`,
+                                    boxShadow: `inset 0 0 0 1px ${fxAccent}40`
                                   }
                                 : undefined
                             }
-                            className={`w-full flex items-center gap-3 p-2.5 rounded-2xl border text-left transition-all ${
+                            className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-2xl text-left transition-all ${
                               isSelected
                                 ? 'text-white'
-                                : 'bg-white/[0.04] border-white/[0.08] text-zinc-300 hover:bg-white/[0.09] hover:border-white/15'
+                                : 'bg-white/[0.04] text-zinc-300 hover:bg-white/[0.09] hover:text-white'
                             }`}
                           >
                             <div
@@ -1665,21 +1666,21 @@ export const PlayerBar: React.FC = () => {
                                   ? {
                                       backgroundColor: fxAccent,
                                       color: fxAccentText,
-                                      boxShadow: `0 0 14px ${fxAccent}66`
+                                      boxShadow: `0 0 14px ${fxAccent}55`
                                     }
                                   : undefined
                               }
-                              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
+                              className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
                                 isSelected ? '' : 'bg-white/[0.06] text-zinc-400'
                               }`}
                             >
-                              <DevIcon className="w-4 h-4" />
+                              <DevIcon className="w-3.5 h-3.5" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <div className="text-xs font-semibold truncate text-white">
+                              <div className="text-[12px] font-medium tracking-wide truncate">
                                 {dev.title}
                               </div>
-                              <div className="text-[10px] text-zinc-400 font-mono truncate">
+                              <div className="text-[10px] text-zinc-500 truncate">
                                 {dev.driver}
                               </div>
                             </div>
@@ -1688,7 +1689,7 @@ export const PlayerBar: React.FC = () => {
                                 style={{ color: fxAccent }}
                                 className="shrink-0"
                               >
-                                <Check className="w-4 h-4" />
+                                <Check className="w-3.5 h-3.5" />
                               </span>
                             )}
                           </motion.button>

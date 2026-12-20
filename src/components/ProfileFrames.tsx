@@ -475,25 +475,76 @@ export function isProfilePanelLight(theme?: ProfilePanelTheme | null): boolean {
   return (hexLuminance(theme.c1) + hexLuminance(theme.c2)) * 0.5 > 0.55;
 }
 
+export interface ProfileCloudAppearance {
+  bgDim?: number;
+  bgBlur?: number;
+  statsBloomMode?: 'profile' | 'track' | 'custom' | 'transparent';
+  statsBloomColor?: string;
+  glassOpacity?: number;
+  topArtistName?: string | null;
+  topArtistAvatarUrl?: string | null;
+}
+
 export function encodeProfileFrames(
   avatarFrame: AvatarFrameId,
   cardFrame: CardFrameId,
   nickGradient: NickGradientId = 'none',
-  panelTheme?: ProfilePanelTheme
+  panelTheme?: ProfilePanelTheme,
+  appearance?: ProfileCloudAppearance
 ): string {
   const pt = panelTheme || DEFAULT_PROFILE_PANEL_THEME;
   const dimVal = Math.max(0, Math.min(95, Math.round(Number(pt.dim ?? (pt.mode === 'glass' ? 28 : 78)))));
   const hasCustomPanel = pt.mode !== 'default' || pt.bloom === false || dimVal !== 78;
-  if (avatarFrame === 'none' && cardFrame === 'none' && nickGradient === 'none' && !hasCustomPanel) {
+  const hasAppearance = Boolean(
+    appearance &&
+      (appearance.bgDim !== undefined ||
+        appearance.bgBlur !== undefined ||
+        appearance.statsBloomMode !== undefined ||
+        appearance.statsBloomColor !== undefined ||
+        appearance.glassOpacity !== undefined)
+  );
+  const hasTopArtist = Boolean(appearance?.topArtistName && appearance.topArtistName.trim());
+
+  if (
+    avatarFrame === 'none' &&
+    cardFrame === 'none' &&
+    nickGradient === 'none' &&
+    !hasCustomPanel &&
+    !hasAppearance &&
+    !hasTopArtist
+  ) {
     return '';
   }
-  const base = `frames:${avatarFrame}|${cardFrame}|${nickGradient}`;
-  if (!hasCustomPanel) {
-    return nickGradient === 'none' ? `frames:${avatarFrame}|${cardFrame}` : base;
+
+  const segments: string[] = [avatarFrame, cardFrame, nickGradient];
+  if (hasCustomPanel) {
+    const c1 = /^#[0-9a-f]{6}$/i.test(pt.c1) ? pt.c1 : DEFAULT_PROFILE_PANEL_THEME.c1;
+    const c2 = /^#[0-9a-f]{6}$/i.test(pt.c2) ? pt.c2 : DEFAULT_PROFILE_PANEL_THEME.c2;
+    segments.push(`p:${pt.mode},${c1},${c2},${pt.bloom ? 1 : 0},${dimVal}`);
   }
-  const c1 = /^#[0-9a-f]{6}$/i.test(pt.c1) ? pt.c1 : DEFAULT_PROFILE_PANEL_THEME.c1;
-  const c2 = /^#[0-9a-f]{6}$/i.test(pt.c2) ? pt.c2 : DEFAULT_PROFILE_PANEL_THEME.c2;
-  return `${base}|p:${pt.mode},${c1},${c2},${pt.bloom ? 1 : 0},${dimVal}`;
+  if (hasAppearance && appearance) {
+    const bgDimPct = Math.max(0, Math.min(95, Math.round((appearance.bgDim ?? 0.45) * 100)));
+    const bgBlurPx = Math.max(0, Math.min(32, Math.round(appearance.bgBlur ?? 6)));
+    const mode =
+      appearance.statsBloomMode === 'track' ||
+      appearance.statsBloomMode === 'custom' ||
+      appearance.statsBloomMode === 'transparent'
+        ? appearance.statsBloomMode
+        : 'profile';
+    const col = /^#[0-9a-f]{6}$/i.test(appearance.statsBloomColor || '')
+      ? (appearance.statsBloomColor as string)
+      : '#8B5CF6';
+    const glassPct = Math.max(4, Math.min(85, Math.round((appearance.glassOpacity ?? 0.16) * 100)));
+    segments.push(`a:${bgDimPct},${bgBlurPx},${mode},${col},${glassPct}`);
+  }
+  if (hasTopArtist && appearance?.topArtistName) {
+    const cleanName = encodeURIComponent(appearance.topArtistName.trim());
+    const cleanAvatar = appearance.topArtistAvatarUrl
+      ? encodeURIComponent(appearance.topArtistAvatarUrl.trim())
+      : '';
+    segments.push(`t:${cleanName}~${cleanAvatar}`);
+  }
+  return `frames:${segments.join('|')}`;
 }
 
 export function decodeProfileFrames(badge?: string | null): {
@@ -501,17 +552,22 @@ export function decodeProfileFrames(badge?: string | null): {
   cardFrame: CardFrameId;
   nickGradient: NickGradientId;
   panelTheme: ProfilePanelTheme;
+  appearance: ProfileCloudAppearance;
+  hasCloudAppearance: boolean;
 } {
   if (!badge || !badge.startsWith('frames:')) {
     return {
       avatarFrame: 'none',
       cardFrame: 'none',
       nickGradient: 'none',
-      panelTheme: { ...DEFAULT_PROFILE_PANEL_THEME }
+      panelTheme: { ...DEFAULT_PROFILE_PANEL_THEME },
+      appearance: {},
+      hasCloudAppearance: false
     };
   }
   const raw = badge.slice('frames:'.length);
-  const [af, cf, ng, ptRaw] = raw.split('|');
+  const segs = raw.split('|');
+  const [af, cf, ng] = segs;
   const validAf =
     isCustomGradientFrame(af) || AVATAR_FRAMES.some((f) => f.id === af)
       ? (af as AvatarFrameId)
@@ -523,23 +579,66 @@ export function decodeProfileFrames(badge?: string | null): {
   const validNg = isValidNickGradient(ng) ? (ng as NickGradientId) : 'none';
 
   let panelTheme: ProfilePanelTheme = { ...DEFAULT_PROFILE_PANEL_THEME };
-  if (ptRaw && ptRaw.startsWith('p:')) {
-    const parts = ptRaw.slice(2).split(',');
-    const mode =
-      parts[0] === 'solid' || parts[0] === 'gradient' || parts[0] === 'glass' ? parts[0] : 'default';
-    const c1 = /^#[0-9a-f]{6}$/i.test(parts[1] || '') ? parts[1] : DEFAULT_PROFILE_PANEL_THEME.c1;
-    const c2 = /^#[0-9a-f]{6}$/i.test(parts[2] || '') ? parts[2] : DEFAULT_PROFILE_PANEL_THEME.c2;
-    const bloom = parts[3] === '0' ? false : true;
-    const parsedDim = parts[4] !== undefined ? Number(parts[4]) : NaN;
-    const dim = Number.isFinite(parsedDim)
-      ? Math.max(0, Math.min(95, Math.round(parsedDim)))
-      : mode === 'glass'
-        ? 28
-        : 78;
-    panelTheme = { mode, c1, c2, bloom, dim };
+  const appearance: ProfileCloudAppearance = {};
+  let hasCloudAppearance = false;
+
+  for (let i = 3; i < segs.length; i++) {
+    const seg = segs[i];
+    if (!seg) continue;
+    if (seg.startsWith('p:')) {
+      const parts = seg.slice(2).split(',');
+      const mode =
+        parts[0] === 'solid' || parts[0] === 'gradient' || parts[0] === 'glass' ? parts[0] : 'default';
+      const c1 = /^#[0-9a-f]{6}$/i.test(parts[1] || '') ? parts[1] : DEFAULT_PROFILE_PANEL_THEME.c1;
+      const c2 = /^#[0-9a-f]{6}$/i.test(parts[2] || '') ? parts[2] : DEFAULT_PROFILE_PANEL_THEME.c2;
+      const bloom = parts[3] === '0' ? false : true;
+      const parsedDim = parts[4] !== undefined ? Number(parts[4]) : NaN;
+      const dim = Number.isFinite(parsedDim)
+        ? Math.max(0, Math.min(95, Math.round(parsedDim)))
+        : mode === 'glass'
+          ? 28
+          : 78;
+      panelTheme = { mode, c1, c2, bloom, dim };
+    } else if (seg.startsWith('a:')) {
+      const parts = seg.slice(2).split(',');
+      const dimPct = Number(parts[0]);
+      const blurPx = Number(parts[1]);
+      const sMode = parts[2];
+      const sColor = parts[3];
+      const glassPct = Number(parts[4]);
+      if (Number.isFinite(dimPct)) appearance.bgDim = Math.max(0, Math.min(0.95, dimPct / 100));
+      if (Number.isFinite(blurPx)) appearance.bgBlur = Math.max(0, Math.min(32, Math.round(blurPx)));
+      if (sMode === 'profile' || sMode === 'track' || sMode === 'custom' || sMode === 'transparent') {
+        appearance.statsBloomMode = sMode;
+      }
+      if (/^#[0-9a-f]{6}$/i.test(sColor || '')) appearance.statsBloomColor = sColor;
+      if (Number.isFinite(glassPct)) appearance.glassOpacity = Math.max(0.04, Math.min(0.85, glassPct / 100));
+      hasCloudAppearance = true;
+    } else if (seg.startsWith('t:')) {
+      const body = seg.slice(2);
+      const tildeIdx = body.indexOf('~');
+      const rawName = tildeIdx >= 0 ? body.slice(0, tildeIdx) : body;
+      const rawAv = tildeIdx >= 0 ? body.slice(tildeIdx + 1) : '';
+      try {
+        const decodedName = decodeURIComponent(rawName).trim();
+        if (decodedName) {
+          appearance.topArtistName = decodedName;
+          appearance.topArtistAvatarUrl = rawAv ? decodeURIComponent(rawAv).trim() || null : null;
+        }
+      } catch {
+        // ignore malformed encoding
+      }
+    }
   }
 
-  return { avatarFrame: validAf, cardFrame: validCf, nickGradient: validNg, panelTheme };
+  return {
+    avatarFrame: validAf,
+    cardFrame: validCf,
+    nickGradient: validNg,
+    panelTheme,
+    appearance,
+    hasCloudAppearance
+  };
 }
 
 /**

@@ -191,6 +191,7 @@ export const HomeView: React.FC = () => {
     setDiversityPulse({ seq: now + Math.random(), dir });
   };
 
+  const pendingCommitRef = useRef<number | null>(null);
   const handleDiversityDrag = (nextVal: number) => {
     const clamped = Math.max(0, Math.min(80, Math.round(nextVal)));
     const prev = draftDiversityRef.current;
@@ -209,13 +210,19 @@ export const HomeView: React.FC = () => {
     if (forceFx && clamped !== prevDraft) {
       triggerDiversityFx(clamped > prevDraft ? 'up' : 'down', true);
     }
-    if (clamped !== prevSaved) {
-      updateSettings({ waveDiversity: clamped });
-      if (isWaveActive) {
-        setTimeout(() => {
-          startWave(waveMood);
-        }, 120);
-      }
+    if (clamped !== prevSaved && pendingCommitRef.current !== clamped) {
+      // Lightweight commit: deduped (pointerup+mouseup fire together) and deferred to next frame
+      pendingCommitRef.current = clamped;
+      requestAnimationFrame(() => {
+        if (pendingCommitRef.current !== clamped) return;
+        pendingCommitRef.current = null;
+        updateSettings({ waveDiversity: clamped });
+        if (isWaveActive) {
+          setTimeout(() => {
+            startWave(waveMood);
+          }, 120);
+        }
+      });
     }
   };
 
@@ -686,29 +693,26 @@ export const HomeView: React.FC = () => {
           </div>
 
           {/* ===== TOP HEADER BAR: Large «МОЯ ВОЛНА» (Strict Druk Wide, Top-Left) + Live Vibe Badge (Top-Right) ===== */}
+          <div
+            aria-hidden
+            className="absolute inset-x-0 top-1/2 -translate-y-1/2 z-[5] pointer-events-none select-none overflow-hidden flex items-center justify-center"
+          >
+            <span
+              className={`font-druk uppercase whitespace-nowrap leading-none font-bold w-full text-center ${
+                isLightTheme ? 'text-black' : 'text-white mix-blend-overlay'
+              }`}
+              style={{ fontFamily: "'Druk Wide Bold', sans-serif", fontSize: 'clamp(48px, 11.5vw, 220px)', opacity: 0.1, letterSpacing: '-0.01em' }}
+            >
+              МОЯ ВОЛНА
+            </span>
+          </div>
           <div className="relative z-20 flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <h1
-                style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
-                className={`text-2xl sm:text-3xl md:text-[34px] font-bold uppercase tracking-[0.06em] leading-none select-none ${
-                  isLightTheme ? 'text-black' : 'text-white'
-                }`}
-              >
-                Моя волна
-              </h1>
-              <div
-                className={`mt-2 text-[11px] font-medium tracking-wide ${
-                  isLightTheme ? 'text-zinc-600' : 'text-zinc-400'
-                }`}
-              >
-                {waveSeedTrack
-                  ? `Волна по треку · ${waveSeedTrack.title}`
-                  : `${MOODS.find((m) => m.id === waveMood)?.label || 'Для тебя'}${
-                      waveLanguage !== 'auto'
-                        ? ` · ${waveLanguage === 'ru' ? 'Русские' : 'English'}`
-                        : ' · Персональный поток'
-                    }`}
-              </div>
+              {waveSeedTrack && (
+                <div className={`text-[11px] font-medium tracking-wide ${isLightTheme ? 'text-zinc-600' : 'text-zinc-400'}`}>
+                  {`Волна по треку · ${waveSeedTrack.title}`}
+                </div>
+              )}
             </div>
 
             {/* Right top status badge removed for cleaner minimal My Wave */}
@@ -1033,8 +1037,8 @@ export const HomeView: React.FC = () => {
                             onClick={(e) => e.stopPropagation()}
                             initial={{ opacity: 0, y: waveCfgPos.openUp ? 10 : -8, scale: 0.94 }}
                             animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, y: waveCfgPos.openUp ? 8 : -6, scale: 0.94 }}
-                            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                            exit={{ opacity: 0, y: waveCfgPos.openUp ? 12 : -10, scale: 0.92, filter: 'blur(4px)', transition: { duration: 0.22, ease: [0.4, 0, 0.2, 1] } }}
+                            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                             style={{
                               position: 'fixed',
                               left: waveCfgPos.left,
@@ -1148,7 +1152,7 @@ export const HomeView: React.FC = () => {
                                 <div className="relative h-7 flex items-center select-none">
                                   <div className={`w-full h-2 rounded-full overflow-hidden ${isLightTheme ? 'bg-black/10' : 'bg-white/12'}`}>
                                     <div
-                                      className="h-full rounded-full transition-[width] duration-75 ease-out"
+                                      className="h-full rounded-full"
                                       style={{
                                         width: `${waveDiversityRatio * 100}%`,
                                         background: `linear-gradient(90deg, ${bloomRgba(activeBloom, 0.55)}, ${bloomRgba(activeBloom, 1)})`,
@@ -1159,7 +1163,7 @@ export const HomeView: React.FC = () => {
 
                                   {/* Glowing thumb */}
                                   <div
-                                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-2 transition-[left,transform] duration-75 ease-out"
+                                    className="pointer-events-none absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-4 h-4 rounded-full bg-white border-2"
                                     style={{
                                       left: `${waveDiversityRatio * 100}%`,
                                       borderColor: bloomRgba(activeBloom, 0.95),
@@ -1173,6 +1177,7 @@ export const HomeView: React.FC = () => {
                                     max={80}
                                     step={1}
                                     value={waveDiversity}
+                                    onInput={(e) => handleDiversityDrag(Number((e.target as HTMLInputElement).value))}
                                     onChange={(e) => handleDiversityDrag(Number(e.target.value))}
                                     onPointerUp={(e) => commitDiversity(Number((e.target as HTMLInputElement).value), false)}
                                     onMouseUp={(e) => commitDiversity(Number((e.target as HTMLInputElement).value), false)}

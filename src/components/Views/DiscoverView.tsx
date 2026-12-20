@@ -124,9 +124,8 @@ export const DiscoverView: React.FC = () => {
 
   const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
   const nowPlayingStyle = settings.nowPlayingStyle || 'nebula';
-  const [region, setRegion] = useState<ChartRegion>('ru');
-  const [period, setPeriod] = useState<ChartPeriod>('month');
   const [tracks, setTracks] = useState<Track[]>([]);
+  const [chartUpdatedAt, setChartUpdatedAt] = useState<number | null>(null);
   const [playlists, setPlaylists] = useState<ChartPlaylistItem[]>([]);
   const [artists, setArtists] = useState<ChartArtistItem[]>([]);
   const [albums, setAlbums] = useState<ChartAlbumItem[]>([]);
@@ -307,17 +306,18 @@ export const DiscoverView: React.FC = () => {
     loadViralTracks(false);
   }, []);
 
-  const loadCharts = async (r: ChartRegion, p: ChartPeriod, force = false) => {
+  const loadCharts = async (force = false, silent = false) => {
     if (!window.norzi?.getCharts) return;
-    if (force) setRefreshing(true);
-    else setLoading(true);
+    if (force && !silent) setRefreshing(true);
+    else if (!silent) setLoading(true);
     try {
-      const res = await window.norzi.getCharts(r, p, force);
+      const res = await window.norzi.getCharts('ru', 'month', force);
       const list: Track[] = res?.tracks || [];
       setTracks(list);
       setPlaylists(res?.playlists || []);
       setArtists(res?.artists || []);
       setAlbums(res?.albums || []);
+      if (res?.updatedAt) setChartUpdatedAt(res.updatedAt);
 
       // Warm first 3 chart tracks for instant start
       for (const wt of list.slice(0, 3)) {
@@ -325,9 +325,9 @@ export const DiscoverView: React.FC = () => {
           window.norzi.prefetchStream(wt.sourceUrl);
         }
       }
-      if (force) setToast('Чарты обновлены');
+      if (force && !silent) setToast('Чарты обновлены');
     } catch {
-      setToast('Не удалось загрузить чарты — проверьте интернет');
+      if (!silent) setToast('Не удалось загрузить чарты — проверьте интернет');
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -335,8 +335,12 @@ export const DiscoverView: React.FC = () => {
   };
 
   useEffect(() => {
-    loadCharts(region, period, false);
-  }, [region, period]);
+    loadCharts(false, false);
+    const interval = window.setInterval(() => {
+      loadCharts(true, true);
+    }, 20 * 60 * 1000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   const handlePlayChartTrack = (track: Track) => {
     if (currentTrack?.id === track.id) {
@@ -780,84 +784,33 @@ export const DiscoverView: React.FC = () => {
           <h1 className="text-3xl font-druk tracking-tight text-white">Чарты</h1>
 
           <div className="flex flex-wrap items-center gap-2">
+            {/* Live status pill */}
+            <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl mono-surface text-[11px] font-medium text-zinc-300">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Актуально сейчас</span>
+              {chartUpdatedAt && (
+                <span className="text-[10px] font-mono text-zinc-500">
+                  · {new Date(chartUpdatedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}
+                </span>
+              )}
+            </div>
+
             {/* Play All */}
             {tracks.length > 0 && (
               <button
                 onClick={() => playTrack(tracks[0], tracks)}
-                className="px-3.5 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-lg"
+                className="px-3.5 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold flex items-center gap-1.5 transition-colors shadow-lg cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 Слушать топ
               </button>
             )}
 
-            {/* Region Switcher */}
-            <div className="inline-flex p-1 rounded-2xl mono-surface">
-              {[
-                { id: 'ru' as ChartRegion, label: 'Россия', icon: <Flame className="w-3.5 h-3.5" /> },
-                { id: 'global' as ChartRegion, label: 'Запад', icon: <Globe className="w-3.5 h-3.5" /> }
-              ].map((item) => {
-                const active = region === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => setRegion(item.id)}
-                    className={`relative px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                      active ? 'text-black' : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="chart-region-pill"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 rounded-xl bg-white"
-                      />
-                    )}
-                    <span className="relative z-10 flex items-center gap-1.5">
-                      {item.icon}
-                      {item.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Period Switcher */}
-            <div className="inline-flex p-1 rounded-2xl mono-surface">
-              {[
-                { id: 'month' as ChartPeriod, label: 'Месяц' },
-                { id: 'year' as ChartPeriod, label: 'Год' }
-              ].map((item) => {
-                const active = period === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => setPeriod(item.id)}
-                    className={`relative px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                      active ? 'text-black' : 'text-zinc-400 hover:text-white'
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="chart-period-pill"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                        className="absolute inset-0 rounded-xl bg-white"
-                      />
-                    )}
-                    <span className="relative z-10 flex items-center gap-1.5">
-                      <Calendar className="w-3.5 h-3.5" />
-                      {item.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-
             <button
-              onClick={() => loadCharts(region, period, true)}
+              onClick={() => loadCharts(true, false)}
               disabled={refreshing || loading}
-              className="p-2.5 rounded-xl mono-surface text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors disabled:opacity-40"
-              title="Обновить чарт"
+              className="p-2.5 rounded-xl mono-surface text-zinc-400 hover:text-white hover:bg-white/[0.08] transition-colors disabled:opacity-40 cursor-pointer"
+              title="Обновить чарт (автообновление каждые 20 мин)"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             </button>
@@ -867,14 +820,14 @@ export const DiscoverView: React.FC = () => {
         {loading ? (
           <div className="py-28 flex flex-col items-center justify-center gap-3 text-zinc-400">
             <Loader2 className="w-7 h-7 animate-spin text-white" />
-            <p className="text-xs">Загружаем чарты ({region === 'ru' ? 'Россия' : 'Запад'})...</p>
+            <p className="text-xs">Загружаем актуальный чарт...</p>
           </div>
         ) : tracks.length === 0 ? (
           <div className="rounded-3xl mono-surface p-12 text-center space-y-3">
             <p className="text-sm text-zinc-300">Не удалось загрузить чарт</p>
             <button
-              onClick={() => loadCharts(region, period, true)}
-              className="px-4 py-2 rounded-xl bg-white text-black text-xs font-semibold"
+              onClick={() => loadCharts(true, false)}
+              className="px-4 py-2 rounded-xl bg-white text-black text-xs font-semibold cursor-pointer"
             >
               Повторить
             </button>
@@ -882,7 +835,7 @@ export const DiscoverView: React.FC = () => {
         ) : (
           <AnimatePresence mode="wait">
             <motion.div
-              key={`${region}-${period}`}
+              key={`ym-live-${chartUpdatedAt || 0}`}
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -8 }}

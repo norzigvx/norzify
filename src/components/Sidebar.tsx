@@ -751,16 +751,17 @@ export const Sidebar: React.FC = () => {
                   <AnimatePresence>
                     {zenPlFlyoutOpen && (
                       <motion.div
-                        initial={{ opacity: 0, x: -12, scale: 0.96, filter: 'blur(6px)' }}
-                        animate={{ opacity: 1, x: 0, scale: 1, filter: 'blur(0px)' }}
-                        exit={{ opacity: 0, x: -10, scale: 0.96, filter: 'blur(4px)' }}
-                        transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                        initial={{ opacity: 0, x: -12, scale: 0.96 }}
+                        animate={{ opacity: 1, x: 0, scale: 1, transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] } }}
+                        exit={{ opacity: 0, x: -8, scale: 0.97, transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
                         onMouseEnter={openZenPlFlyout}
                         onMouseLeave={closeZenPlFlyoutSoon}
                         style={{
+                          y: '-50%',
+                          willChange: 'transform, opacity',
                           boxShadow: `0 24px 64px rgba(0,0,0,0.82), 0 0 38px rgba(${zenBloomRgb}, 0.24)`
                         }}
-                        className="absolute left-[calc(100%+14px)] top-1/2 -translate-y-1/2 w-[268px] max-h-[380px] rounded-[24px] bg-[#0a0a0f]/92 backdrop-blur-2xl border border-white/[0.11] overflow-hidden z-50 flex flex-col origin-left"
+                        className="absolute left-[calc(100%+14px)] top-1/2 w-[268px] max-h-[380px] rounded-[24px] bg-[#0a0a0f]/92 backdrop-blur-xl border border-white/[0.11] overflow-hidden z-50 flex flex-col origin-left"
                       >
                         <div
                           aria-hidden="true"

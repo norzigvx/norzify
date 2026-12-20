@@ -215,11 +215,7 @@ export const App: React.FC = () => {
     html.setAttribute('data-3d-tilt', (settings.enable3dTilt ?? true) ? 'true' : 'false');
     html.setAttribute('data-game-mode', settings.gameMode ? 'true' : 'false');
     html.removeAttribute('data-liquid-glass');
-    if (settings.customAccent) {
-      html.style.setProperty('--accent-glow', `${settings.customAccent}88`);
-    } else {
-      html.style.removeProperty('--accent-glow');
-    }
+    html.style.removeProperty('--accent-glow');
     if (settings.theme === 'custom') {
       const ct = settings.customTheme;
       html.style.setProperty('--custom-bloom', ct?.bloomColor || '#8B5CF6');
@@ -244,7 +240,6 @@ export const App: React.FC = () => {
     settings.glassBlur,
     settings.animSpeed,
     settings.trackDensity,
-    settings.customAccent,
     settings.fontSize,
     settings.uiScale,
     settings.enable3dTilt,
@@ -633,7 +628,7 @@ export const App: React.FC = () => {
           const effW = isTop
             ? 0
             : st === 'zen-rail'
-              ? 82
+              ? 84
               : st === 'floating'
                 ? (sidebarCollapsed ? 76 : sidebarWidth) + 20
                 : sidebarCollapsed

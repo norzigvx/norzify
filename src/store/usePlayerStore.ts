@@ -367,7 +367,6 @@ function loadLastPlaybackState(): {
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'oled',
-  customAccent: null,
   borderRadius: 'normal',
   glassBlur: 'medium',
   bgPattern: 'stars',
@@ -385,7 +384,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   tabStyle: 'pill',
   searchPosition: 'sidebar',
   sidebarPosition: 'left',
-  sidebarStyle: 'classic',
+  sidebarStyle: 'zen-rail',
   sidebarOpacity: 0.85,
   zenRailBloom: 0.65,
   zenRailOpacity: 0.92,
@@ -401,7 +400,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   miniPlayerShowSource: true,
   miniPlayerGlowBorder: false,
   coverShape: 'rounded',
-  progressStyle: 'pulse',
+  progressStyle: 'capsule-fill',
   profileBgDim: 0.45,
   profileBgBlur: 6,
   profileStatsBloomMode: 'profile',
@@ -412,6 +411,7 @@ const DEFAULT_SETTINGS: AppSettings = {
     surfaceOpacity: 0.65,
     backgroundUrl: null
   },
+  customThemePresets: [],
   searchPanelOpacity: 0.62,
   searchPanelBloom: 0.45,
   ambientScreensaver: true,
@@ -436,7 +436,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   waveBloomIntensity: 1.1,
   waveDiversity: 20,
   nowPlayingStyle: 'nebula',
-  fullscreenViz: 'spectrum',
+  fullscreenViz: 'none',
   fullscreenCoverAnim: 'bounce',
   fullscreenBounceStrength: 1.2,
   fullscreenLayout: 'split',
@@ -447,7 +447,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   fullscreenGrid: true,
   fullscreenSpace3d: true,
   fullscreenTilt3d: true,
-  fullscreenProgressStyle: 'glow',
+  fullscreenProgressStyle: 'capsule',
   fullscreenTrackAnim: 'portal',
   fullscreenInfoPos: 'below'
 };
@@ -626,7 +626,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     spotifyImportModalOpen: false,
     authModalOpen: false,
     authModalMode: 'login',
-    settingsTab: 'appearance',
+    settingsTab: ((): 'appearance' | 'account' | 'hotkeys' | 'audio' | 'about' => {
+      try {
+        const v = localStorage.getItem('norzify_settings_tab');
+        if (v === 'appearance' || v === 'account' || v === 'hotkeys' || v === 'audio' || v === 'about') return v;
+      } catch {}
+      return 'appearance';
+    })(),
     toastMessage: null,
 
     trackDirection: 1,
@@ -676,7 +682,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     activePlaylistTracks: [],
 
     searchQuery: '',
-    searchTab: 'all',
+    searchTab: ((): SearchTab => {
+      try {
+        const v = localStorage.getItem('norzify_search_tab');
+        if (v === 'all' || v === 'soundcloud' || v === 'youtube' || v === 'local') return v;
+      } catch {}
+      return 'all';
+    })(),
     searchResults: [],
     searchArtists: [],
     searchAlbums: [],
@@ -2158,12 +2170,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     setSearch: (searchQuery, tab) => {
+      if (tab) {
+        try { localStorage.setItem('norzify_search_tab', tab); } catch {}
+      }
       set((s) => ({ searchQuery, searchTab: tab ?? s.searchTab }));
     },
 
     runSearch: async (query, tab) => {
       const q = (query ?? get().searchQuery).trim();
       const activeTab = tab ?? get().searchTab;
+      if (tab) {
+        try { localStorage.setItem('norzify_search_tab', tab); } catch {}
+      }
       const mySeq = ++searchSeq;
 
       if (!q) {
@@ -2452,6 +2470,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     setSpotifyImportModalOpen: (spotifyImportModalOpen) => set({ spotifyImportModalOpen }),
     openAuthModal: (authModalMode = 'login') => set({ authModalOpen: true, authModalMode }),
     closeAuthModal: () => set({ authModalOpen: false }),
-    setSettingsTab: (settingsTab) => set({ settingsTab })
+    setSettingsTab: (settingsTab) => {
+      try { localStorage.setItem('norzify_settings_tab', settingsTab); } catch {}
+      set({ settingsTab });
+    }
   };
 });

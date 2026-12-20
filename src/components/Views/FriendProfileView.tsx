@@ -91,6 +91,8 @@ export const FriendProfileView: React.FC = () => {
   const {
     user,
     settings,
+    currentTrack,
+    isPlaying,
     activeFriendId,
     activeRoom,
     isRoomHost,
@@ -103,6 +105,8 @@ export const FriendProfileView: React.FC = () => {
     setActiveView,
     setToast
   } = usePlayerStore();
+
+  const [ownPreviewRole, setOwnPreviewRole] = useState<'public' | 'friend'>('public');
 
   const [hoveredHours, setHoveredHours] = useState<{ coverUrl: string; title: string; artist: string } | null>(null);
   const [hoveredPlays, setHoveredPlays] = useState<{ coverUrl: string; title: string; artist: string } | null>(null);
@@ -132,6 +136,7 @@ export const FriendProfileView: React.FC = () => {
   };
 
   useEffect(() => {
+    setOwnPreviewRole('public');
     if (!activeFriendId) {
       setDetails(null);
       setLoading(false);
@@ -346,9 +351,19 @@ export const FriendProfileView: React.FC = () => {
   const isLightTheme = false;
   const hoursValue = (details.totalSeconds / 3600).toFixed(1);
   const compatLabel = getCompatibilityStatus(compatibility.pct);
-  const friendOnline = isOnline(profile.last_seen);
-  const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(profile.badge);
-  const panelIsLight = isProfilePanelLight(panelTheme);
+  const isOwnPreview = Boolean(user && profile.id === user.id);
+  const previewAsFriend = isOwnPreview && ownPreviewRole === 'friend';
+  const friendOnline = previewAsFriend ? true : isOnline(profile.last_seen);
+  const { avatarFrame, cardFrame, nickGradient, panelTheme, appearance: cloudApp } = decodeProfileFrames(profile.badge);
+  const isTransparentStatsBloom = cloudApp.statsBloomMode === 'transparent';
+  const glassOpacity = Math.max(0.04, Math.min(0.85, cloudApp.glassOpacity ?? 0.16));
+  const bgDim = Math.max(0, Math.min(0.95, cloudApp.bgDim ?? 0.5));
+  const bgBlur = Math.max(0, Math.min(32, cloudApp.bgBlur ?? 6));
+  const resolvedBloomColor =
+    cloudApp.statsBloomMode === 'custom' && cloudApp.statsBloomColor
+      ? cloudApp.statsBloomColor
+      : accentColor;
+  const panelIsLight = !isTransparentStatsBloom && isProfilePanelLight(panelTheme);
   const hollowNumStyle: React.CSSProperties = {
     fontFamily: "'Druk Wide Bold', sans-serif",
     color: 'transparent',
@@ -361,8 +376,30 @@ export const FriendProfileView: React.FC = () => {
     WebkitTextStroke: panelIsLight ? '2.4px rgba(9, 9, 11, 0.94)' : '2.4px rgba(255, 255, 255, 0.96)',
     paintOrder: 'stroke fill'
   };
-  const customSurfaceBg = getProfilePanelSurfaceBg(panelTheme);
-  const showProfileBloom = panelTheme.bloom !== false;
+  const customSurfaceBg = isTransparentStatsBloom
+    ? `rgba(18, 18, 24, ${glassOpacity.toFixed(2)})`
+    : getProfilePanelSurfaceBg(panelTheme);
+  const showProfileBloom = !isTransparentStatsBloom && panelTheme.bloom !== false;
+  const displayTopArtists = (() => {
+    const base = details.topArtists || [];
+    if (!cloudApp.topArtistName) return base;
+    const targetLow = cloudApp.topArtistName.toLowerCase();
+    const existing = base.find((a) => a.artist.toLowerCase() === targetLow);
+    const pinned = {
+      artist: cloudApp.topArtistName,
+      plays: existing?.plays ?? 0,
+      coverUrl: cloudApp.topArtistAvatarUrl || existing?.coverUrl || null
+    };
+    return [pinned, ...base.filter((a) => a.artist.toLowerCase() !== targetLow)];
+  })();
+  const effectiveLiveTrack = previewAsFriend
+    ? profile.current_track || currentTrack || null
+    : profile.current_track;
+  const effectiveIsPlaying = previewAsFriend
+    ? profile.current_track
+      ? profile.is_playing
+      : isPlaying
+    : profile.is_playing;
 
   const uniqueCoverItems = (
     items: Array<{ coverUrl?: string | null; title?: string; artist?: string } | null | undefined>,
@@ -401,7 +438,8 @@ export const FriendProfileView: React.FC = () => {
       data-theme="oled"
       data-profile-bloom={showProfileBloom ? 'on' : 'off'}
       data-profile-panel-light={panelIsLight ? 'true' : 'false'}
-      data-profile-panel-glass={panelTheme.mode === 'glass' ? 'true' : 'false'}
+      data-profile-panel-glass={!isTransparentStatsBloom && panelTheme.mode === 'glass' ? 'true' : 'false'}
+      data-profile-panel-transparent={isTransparentStatsBloom ? 'true' : 'false'}
       className="relative h-full overflow-y-auto text-white sidebar-safe-inset"
       style={
         {
@@ -414,19 +452,22 @@ export const FriendProfileView: React.FC = () => {
         } as React.CSSProperties
       }
     >
-      {/* Friend's Custom Profile Background (aspect-preserving parallax, visible to everyone!) */}
+      {/* Friend's Custom Profile Background (aspect-preserving parallax + cloud dim & blur, visible to everyone!) */}
       {profile.background_url && (
         <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
           <img
             src={profile.background_url}
             alt=""
             style={{
-              filter: 'blur(6px)',
-              transform: `translate3d(${(-bgParallax.x).toFixed(1)}px, ${(-bgParallax.y).toFixed(1)}px, 0) scale(1.07)`
+              filter: bgBlur > 0 ? `blur(${bgBlur}px)` : undefined,
+              transform: `translate3d(${(-bgParallax.x).toFixed(1)}px, ${(-bgParallax.y).toFixed(1)}px, 0) scale(${(1.06 + bgBlur * 0.004).toFixed(3)})`
             }}
-            className="w-full h-full object-cover opacity-55 transition-transform duration-300 ease-out"
+            className="w-full h-full object-cover opacity-80 transition-transform duration-300 ease-out"
           />
-          <div className="absolute inset-0 bg-black/50" />
+          <div
+            style={{ backgroundColor: `rgba(0, 0, 0, ${bgDim})` }}
+            className="absolute inset-0 transition-colors duration-300"
+          />
           <div
             style={{ background: 'linear-gradient(to bottom, transparent 40%, var(--bg-base) 100%)' }}
             className="absolute inset-0"
@@ -438,11 +479,11 @@ export const FriendProfileView: React.FC = () => {
       {showProfileBloom && (
         <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
           <div
-            style={{ backgroundColor: accentColor }}
+            style={{ backgroundColor: resolvedBloomColor }}
             className="absolute -top-24 left-1/4 w-[460px] h-[260px] rounded-full blur-[150px] opacity-[0.22]"
           />
           <div
-            style={{ backgroundColor: accentColor }}
+            style={{ backgroundColor: resolvedBloomColor }}
             className="absolute bottom-[-80px] right-1/5 w-[360px] h-[220px] rounded-full blur-[155px] opacity-[0.16]"
           />
         </div>
@@ -461,9 +502,36 @@ export const FriendProfileView: React.FC = () => {
           </button>
 
           {profile.id === user?.id && (
-            <div className="h-9 inline-flex items-center gap-2 px-3.5 rounded-xl bg-white/[0.08] backdrop-blur-xl border border-white/[0.15] text-xs font-medium text-zinc-200">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
-              <span>Предпросмотр: так ваш профиль видят другие пользователи</span>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="h-9 inline-flex items-center gap-2 px-3.5 rounded-xl bg-white/[0.08] backdrop-blur-xl border border-white/[0.15] text-xs font-medium text-zinc-200">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
+                <span>
+                  {previewAsFriend
+                    ? 'Предпросмотр: так ваш профиль видят ваши друзья'
+                    : 'Предпросмотр: так ваш профиль видят другие пользователи'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOwnPreviewRole((r) => (r === 'friend' ? 'public' : 'friend'))}
+                style={
+                  previewAsFriend
+                    ? {
+                        backgroundColor: accentColor,
+                        color: getContrastInk(accentColor),
+                        borderColor: accentColor
+                      }
+                    : undefined
+                }
+                className={`h-9 inline-flex items-center gap-1.5 px-3.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                  previewAsFriend
+                    ? 'shadow-lg'
+                    : 'bg-white/[0.08] hover:bg-white/[0.15] border-white/[0.16] text-white'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 shrink-0" />
+                <span>{previewAsFriend ? 'Как видят люди' : 'Как видят мои друзья'}</span>
+              </button>
             </div>
           )}
         </div>
@@ -481,8 +549,8 @@ export const FriendProfileView: React.FC = () => {
             glowColor={friendGlow}
             borderGlowColor={friendBorderGlow}
             style={{
-              borderColor: `${accentColor}30`,
-              boxShadow: `0 20px 60px rgba(0,0,0,0.45)`
+              borderColor: isTransparentStatsBloom ? 'rgba(255,255,255,0.14)' : `${accentColor}30`,
+              boxShadow: isTransparentStatsBloom ? 'none' : `0 20px 60px rgba(0,0,0,0.45)`
             }}
             className="rounded-3xl mono-surface border"
           >
@@ -602,15 +670,33 @@ export const FriendProfileView: React.FC = () => {
                 </button>
 
                 {user && profile.id === user.id && (
-                  <button
-                    type="button"
-                    disabled
-                    className="h-9 px-3.5 rounded-xl bg-white/90 text-black text-xs font-semibold flex items-center gap-1.5 opacity-85 cursor-default"
-                    title="Так кнопку видят другие пользователи"
-                  >
-                    <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                    Добавить в друзья
-                  </button>
+                  previewAsFriend ? (
+                    <>
+                      <span className="h-9 px-3.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-200 text-xs font-semibold flex items-center gap-1.5">
+                        <Check className="w-3.5 h-3.5 shrink-0" />
+                        В друзьях
+                      </span>
+                      <button
+                        type="button"
+                        disabled
+                        className="h-9 px-3.5 rounded-xl border border-rose-500/35 bg-rose-500/15 text-rose-200 text-xs font-semibold flex items-center gap-1.5 opacity-80 cursor-default"
+                        title="Так кнопку видят ваши друзья"
+                      >
+                        <UserMinus className="w-3.5 h-3.5 shrink-0" />
+                        Удалить из друзей
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled
+                      className="h-9 px-3.5 rounded-xl bg-white/90 text-black text-xs font-semibold flex items-center gap-1.5 opacity-85 cursor-default"
+                      title="Так кнопку видят другие пользователи"
+                    >
+                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                      Добавить в друзья
+                    </button>
+                  )
                 )}
 
                 {user && profile.id !== user.id && (
@@ -673,30 +759,30 @@ export const FriendProfileView: React.FC = () => {
               </div>
             </div>
 
-            {/* Live Now Playing / Paused Strip */}
-            {friendOnline && (
-              profile.current_track ? (
+            {/* Live Now Playing / Paused Strip (friends see live status; hidden in public stranger preview) */}
+            {friendOnline && (!isOwnPreview || previewAsFriend) && (
+              effectiveLiveTrack ? (
                 <div
                   style={{ borderColor: `${accentColor}2E` }}
                   className="relative overflow-hidden p-2.5 pr-3.5 rounded-2xl bg-black/45 border flex items-center gap-3.5 backdrop-blur-xl"
                 >
-                  {profile.current_track.coverUrl && (
+                  {effectiveLiveTrack.coverUrl && (
                     <img
-                      src={profile.current_track.coverUrl}
+                      src={effectiveLiveTrack.coverUrl}
                       alt=""
                       className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-15 blur-2xl scale-125"
                     />
                   )}
                   <div className="relative z-10 w-11 h-11 rounded-xl overflow-hidden bg-zinc-900 border border-white/15 shrink-0 flex items-center justify-center">
-                    {profile.current_track.coverUrl ? (
-                      <img src={profile.current_track.coverUrl} alt="" className="w-full h-full object-cover" />
+                    {effectiveLiveTrack.coverUrl ? (
+                      <img src={effectiveLiveTrack.coverUrl} alt="" className="w-full h-full object-cover" />
                     ) : (
                       <Headphones className="w-4 h-4 text-zinc-500" />
                     )}
                   </div>
                   <div className="relative z-10 min-w-0 flex-1">
                     <div className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.12em]">
-                      {profile.is_playing ? (
+                      {effectiveIsPlaying ? (
                         <span className="inline-flex items-end gap-[2px] h-2.5">
                           <span className="w-[2px] h-2.5 rounded-full bg-emerald-400 animate-pulse" />
                           <span
@@ -711,17 +797,17 @@ export const FriendProfileView: React.FC = () => {
                       ) : (
                         <span className="w-1.5 h-1.5 rounded-full bg-zinc-400" />
                       )}
-                      <span className={profile.is_playing ? 'text-emerald-400' : 'text-zinc-400'}>
-                        {profile.is_playing ? 'Слушает сейчас' : 'На паузе'}
+                      <span className={effectiveIsPlaying ? 'text-emerald-400' : 'text-zinc-400'}>
+                        {effectiveIsPlaying ? 'Слушает сейчас' : 'На паузе'}
                       </span>
                     </div>
                     <div className="text-xs font-semibold text-white truncate mt-0.5">
-                      {profile.current_track.title}{' '}
-                      <span className="font-normal text-zinc-300">— {profile.current_track.artist}</span>
+                      {effectiveLiveTrack.title}{' '}
+                      <span className="font-normal text-zinc-300">— {effectiveLiveTrack.artist}</span>
                     </div>
                   </div>
                   <button
-                    onClick={() => playTrack(profile.current_track as Track, [profile.current_track as Track])}
+                    onClick={() => playTrack(effectiveLiveTrack as Track, [effectiveLiveTrack as Track])}
                     style={{ backgroundColor: accentColor, color: getContrastInk(accentColor) }}
                     className="relative z-10 w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 transition-transform shrink-0 shadow-md cursor-pointer"
                     title="Слушать"
@@ -1288,11 +1374,11 @@ export const FriendProfileView: React.FC = () => {
         </div>
 
         {/* ==================== TOP ARTISTS ==================== */}
-        {details.topArtists.length > 0 && (
+        {displayTopArtists.length > 0 && (
           <section className="space-y-3.5">
             <h2 className="text-[15px] font-bold tracking-tight text-white">Артисты</h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-              {details.topArtists.slice(0, 6).map((art, idx) => {
+              {displayTopArtists.slice(0, 6).map((art, idx) => {
                 const imgSrc = artistAvatars[art.artist] || art.coverUrl;
                 return (
                   <motion.div

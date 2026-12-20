@@ -1695,15 +1695,25 @@ main,
   box-shadow: 0 0 10px 2px rgba(255, 255, 255, 0.9);
 }
 
-/* Full-bleed view bloom behind sidebar: backgrounds span 100% width while content respects sidebar width */
+/* Full-bleed view bloom behind sidebar: backgrounds span 100% width while content respects sidebar width symmetrically */
+:root {
+  --view-pad-x: 1.5rem;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --view-pad-x: 2rem;
+  }
+}
+
 .sidebar-safe-inset {
   padding-left: var(--sidebar-inset-left, 0px);
   padding-right: var(--sidebar-inset-right, 0px);
 }
 
 .sidebar-safe-pad-x {
-  padding-left: calc(1.75rem + var(--sidebar-inset-left, 0px));
-  padding-right: calc(1.75rem + var(--sidebar-inset-right, 0px));
+  padding-left: calc(var(--view-pad-x, 1.75rem) + var(--sidebar-inset-left, 0px)) !important;
+  padding-right: calc(var(--view-pad-x, 1.75rem) + var(--sidebar-inset-right, 0px)) !important;
 }
 
 /* ==================== iOS-STYLE SIDEBAR TAB JIGGLE ==================== */

@@ -29,8 +29,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Plus,
-  Image
+  Image,
+  Pencil
 } from 'lucide-react';
+import { ConfirmModal } from '../Modals/ConfirmModal';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { SettingsLivePreview } from '../SettingsLivePreview';
 import {
@@ -47,7 +49,8 @@ import {
   buildCustomGradientFrame,
   ProfilePanelTheme,
   DEFAULT_PROFILE_PANEL_THEME,
-  getProfilePanelStyle
+  getProfilePanelStyle,
+  isProfilePanelLight
 } from '../ProfileFrames';
 import {
   NICK_GRADIENTS,
@@ -63,6 +66,7 @@ import {
   BloomLevel,
   BorderRadiusPreset,
   CoverShape,
+  CustomThemePreset,
   FontFamilyOption,
   FontSizeOption,
   FullscreenCoverAnim,
@@ -294,7 +298,27 @@ export const SettingsView: React.FC = () => {
 
   const tab = settingsTab;
   const setTab = setSettingsTab;
-  const [subTab, setSubTab] = useState<AppearanceSubTab>('general');
+  const [subTab, setSubTabState] = useState<AppearanceSubTab>(() => {
+    try {
+      const saved = localStorage.getItem('norzify_settings_subtab');
+      if (
+        saved === 'general' ||
+        saved === 'themes' ||
+        saved === 'wave' ||
+        saved === 'miniplayer' ||
+        saved === 'fullscreen'
+      ) {
+        return saved;
+      }
+    } catch {}
+    return 'general';
+  });
+  const setSubTab = (next: AppearanceSubTab) => {
+    try {
+      localStorage.setItem('norzify_settings_subtab', next);
+    } catch {}
+    setSubTabState(next);
+  };
 
   // Auto-exit iOS sidebar edit mode when leaving Settings
   useEffect(() => {
@@ -346,6 +370,8 @@ export const SettingsView: React.FC = () => {
   const [profUploading, setProfUploading] = useState<'avatar' | 'banner' | 'background' | null>(null);
   const [autoLaunch, setAutoLaunch] = useState(true);
   const [customThemeModalOpen, setCustomThemeModalOpen] = useState(false);
+  const [editingPresetId, setEditingPresetId] = useState<string | null>(null);
+  const [draftCustomThemeName, setDraftCustomThemeName] = useState('Моя тема');
   const [draftCustomTheme, setDraftCustomTheme] = useState<{
     bloomColor: string;
     surfaceOpacity: number;
@@ -355,6 +381,9 @@ export const SettingsView: React.FC = () => {
     surfaceOpacity: settings.customTheme?.surfaceOpacity ?? 0.65,
     backgroundUrl: settings.customTheme?.backgroundUrl || null
   });
+  const [pendingDeletePreset, setPendingDeletePreset] = useState<CustomThemePreset | null>(null);
+  const [renamingPresetId, setRenamingPresetId] = useState<string | null>(null);
+  const [renamingPresetValue, setRenamingPresetValue] = useState('');
   const [accountBgParallax, setAccountBgParallax] = useState({ x: 0, y: 0 });
 
   // Auto-updater state
@@ -419,15 +448,46 @@ export const SettingsView: React.FC = () => {
         setCustomGradC2(parsedCustom.c2);
         setCustomGradAnim(parsedCustom.animated);
       }
+      // Hydrate local profile appearance settings from Cloud (or migrate old local values to Cloud)
+      const cloudApp = frames.appearance;
+      if (frames.hasCloudAppearance) {
+        const patchLocal: Record<string, any> = {};
+        if (cloudApp.bgDim !== undefined) patchLocal.profileBgDim = cloudApp.bgDim;
+        if (cloudApp.bgBlur !== undefined) patchLocal.profileBgBlur = cloudApp.bgBlur;
+        if (cloudApp.statsBloomMode !== undefined) patchLocal.profileStatsBloomMode = cloudApp.statsBloomMode;
+        if (cloudApp.statsBloomColor !== undefined) patchLocal.profileStatsBloomColor = cloudApp.statsBloomColor;
+        if (cloudApp.glassOpacity !== undefined) patchLocal.profileGlassOpacity = cloudApp.glassOpacity;
+        if (Object.keys(patchLocal).length > 0) {
+          updateSettings(patchLocal);
+        }
+      }
       getCloudTasteShelf(user.id).then(setTasteShelf).catch(() => {});
       const acc = user.accentColor || '#FFFFFF';
       setProfAccent(acc);
+      const effectiveAppearance = frames.hasCloudAppearance
+        ? cloudApp
+        : {
+            bgDim: settings.profileBgDim ?? 0.45,
+            bgBlur: settings.profileBgBlur ?? 6,
+            statsBloomMode: settings.profileStatsBloomMode || 'profile',
+            statsBloomColor: settings.profileStatsBloomColor || '#8B5CF6',
+            glassOpacity: settings.profileGlassOpacity ?? 0.16,
+            topArtistName: cloudApp.topArtistName || null,
+            topArtistAvatarUrl: cloudApp.topArtistAvatarUrl || null
+          };
+      const initialBadge = encodeProfileFrames(
+        frames.avatarFrame,
+        frames.cardFrame,
+        frames.nickGradient,
+        frames.panelTheme,
+        effectiveAppearance
+      );
       lastSavedSigRef.current = JSON.stringify({
         displayName: (user.displayName || '').trim(),
         username: (user.username || '').trim().replace(/^@/, ''),
         statusText: (user.statusText || '').trim(),
         bio: (user.bio || '').trim(),
-        badge: encodeProfileFrames(frames.avatarFrame, frames.cardFrame, frames.nickGradient, frames.panelTheme),
+        badge: frames.hasCloudAppearance ? initialBadge : user.badge || '',
         accentColor: acc
       });
     }
@@ -456,12 +516,21 @@ export const SettingsView: React.FC = () => {
 
   const saveProfilePatch = async (silent = false) => {
     if (!window.norzi || !user) return;
+    const existingDec = decodeProfileFrames(user.badge);
     const patch = {
       displayName: profName.trim(),
       username: profUsername.trim().replace(/^@/, ''),
       statusText: profStatus.trim(),
       bio: profBio.trim(),
-      badge: encodeProfileFrames(profAvatarFrame, profCardFrame, profNickGradient, profPanelTheme),
+      badge: encodeProfileFrames(profAvatarFrame, profCardFrame, profNickGradient, profPanelTheme, {
+        bgDim: settings.profileBgDim ?? 0.45,
+        bgBlur: settings.profileBgBlur ?? 6,
+        statsBloomMode: settings.profileStatsBloomMode || 'profile',
+        statsBloomColor: settings.profileStatsBloomColor || '#8B5CF6',
+        glassOpacity: settings.profileGlassOpacity ?? 0.16,
+        topArtistName: existingDec.appearance.topArtistName || null,
+        topArtistAvatarUrl: existingDec.appearance.topArtistAvatarUrl || null
+      }),
       accentColor: profAccent
     };
     const sig = JSON.stringify(patch);
@@ -513,7 +582,12 @@ export const SettingsView: React.FC = () => {
     profCardFrame,
     profNickGradient,
     profAccent,
-    profPanelTheme
+    profPanelTheme,
+    settings.profileBgDim,
+    settings.profileBgBlur,
+    settings.profileStatsBloomMode,
+    settings.profileStatsBloomColor,
+    settings.profileGlassOpacity
   ]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
@@ -673,7 +747,7 @@ export const SettingsView: React.FC = () => {
         className="pointer-events-none absolute inset-0 z-0"
       />
 
-      <div className="settings-3d-deck relative z-10 h-full w-full flex flex-col px-5 sm:px-7 lg:px-8 py-4 sm:py-5 min-h-0 sidebar-safe-pad-x">
+      <div className="settings-3d-deck relative z-10 h-full w-full flex flex-col py-4 sm:py-5 min-h-0 sidebar-safe-pad-x">
       {/* User's Custom Profile Background when inside Account Settings (with aspect-preserving parallax) */}
       <AnimatePresence>
         {activeAccountBg && (
@@ -1438,51 +1512,6 @@ export const SettingsView: React.FC = () => {
                       ]}
                     />
                   </div>
-
-                  {/* Custom Accent Glow Color */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
-                    <div>
-                      <div className="text-sm font-medium text-white">Свой цвет свечения акцента</div>
-                      <div className="text-xs text-zinc-400">Переопределяет цвет свечения кнопок и активных рамок</div>
-                    </div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <button
-                        onClick={() => updateSettings({ customAccent: null })}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                          !settings.customAccent
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/[0.05] text-zinc-400 border-white/10 hover:text-white'
-                        }`}
-                      >
-                        Авто
-                      </button>
-                      {['#A855F7', '#38BDF8', '#F43F5E', '#10B981', '#F59E0B', '#EC4899', '#22D3EE', '#FFFFFF'].map(
-                        (hex) => (
-                          <button
-                            key={hex}
-                            onClick={() => updateSettings({ customAccent: hex })}
-                            style={{ backgroundColor: hex }}
-                            className={`w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 ${
-                              settings.customAccent === hex ? 'border-white scale-110 shadow-lg' : 'border-black/40'
-                            }`}
-                            title={hex}
-                          />
-                        )
-                      )}
-                      <label
-                        className="w-6 h-6 rounded-full border border-white/25 bg-white/10 flex items-center justify-center cursor-pointer text-[10px] text-white hover:scale-110 transition-transform"
-                        title="Свой цвет"
-                      >
-                        +
-                        <input
-                          type="color"
-                          value={settings.customAccent || '#ffffff'}
-                          onChange={(e) => updateSettings({ customAccent: e.target.value })}
-                          className="sr-only"
-                        />
-                      </label>
-                    </div>
-                  </div>
                   </section>
                 </div>
               )}
@@ -1497,6 +1526,8 @@ export const SettingsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
+                        setEditingPresetId(null);
+                        setDraftCustomThemeName(`Моя тема ${(settings.customThemePresets?.length || 0) + 1}`);
                         setDraftCustomTheme({
                           bloomColor: settings.customTheme?.bloomColor || '#8B5CF6',
                           surfaceOpacity: settings.customTheme?.surfaceOpacity ?? 0.65,
@@ -1511,6 +1542,169 @@ export const SettingsView: React.FC = () => {
                     </button>
                   </div>
 
+                  {/* Saved Custom Theme Presets */}
+                  {(settings.customThemePresets?.length || 0) > 0 && (
+                    <div className="space-y-2.5 pb-3 border-b border-white/[0.06]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                          Сохранённые пресеты ({settings.customThemePresets?.length})
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
+                        {(settings.customThemePresets || []).map((preset) => {
+                          const isActivePreset =
+                            settings.theme === 'custom' &&
+                            settings.customTheme?.bloomColor === preset.bloomColor &&
+                            settings.customTheme?.surfaceOpacity === preset.surfaceOpacity &&
+                            (settings.customTheme?.backgroundUrl || null) === (preset.backgroundUrl || null);
+                          const isRenaming = renamingPresetId === preset.id;
+                          return (
+                            <div
+                              key={preset.id}
+                              onClick={() => {
+                                if (isRenaming) return;
+                                updateSettings({
+                                  theme: 'custom',
+                                  customTheme: {
+                                    bloomColor: preset.bloomColor,
+                                    surfaceOpacity: preset.surfaceOpacity,
+                                    backgroundUrl: preset.backgroundUrl
+                                  }
+                                });
+                                setToast(`Тема «${preset.name}» применена`);
+                              }}
+                              className={`group relative p-3 rounded-2xl border text-left overflow-hidden transition-all cursor-pointer ${
+                                isActivePreset
+                                  ? 'border-white ring-1 ring-white/40 bg-white/[0.09]'
+                                  : 'border-white/[0.10] bg-black/35 hover:border-white/30'
+                              }`}
+                            >
+                              <div className="relative h-14 rounded-xl mb-2.5 overflow-hidden bg-[#07070b] border border-white/10">
+                                {preset.backgroundUrl && (
+                                  <img
+                                    src={preset.backgroundUrl}
+                                    alt=""
+                                    className="absolute inset-0 w-full h-full object-cover opacity-75"
+                                  />
+                                )}
+                                <div
+                                  style={{
+                                    background: `radial-gradient(circle at 80% 20%, ${preset.bloomColor}99 0%, transparent 65%)`
+                                  }}
+                                  className="absolute inset-0"
+                                />
+                                <div className="absolute top-1.5 right-1.5 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setEditingPresetId(preset.id);
+                                      setDraftCustomThemeName(preset.name);
+                                      setDraftCustomTheme({
+                                        bloomColor: preset.bloomColor,
+                                        surfaceOpacity: preset.surfaceOpacity,
+                                        backgroundUrl: preset.backgroundUrl
+                                      });
+                                      setCustomThemeModalOpen(true);
+                                    }}
+                                    className="p-1.5 rounded-lg bg-black/70 hover:bg-black/90 text-zinc-200 hover:text-white transition-colors"
+                                    title="Изменить пресет"
+                                  >
+                                    <SlidersHorizontal className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setRenamingPresetId(preset.id);
+                                      setRenamingPresetValue(preset.name);
+                                    }}
+                                    className="p-1.5 rounded-lg bg-black/70 hover:bg-black/90 text-zinc-200 hover:text-white transition-colors"
+                                    title="Переименовать"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setPendingDeletePreset(preset);
+                                    }}
+                                    className="p-1.5 rounded-lg bg-black/70 hover:bg-rose-500/80 text-zinc-200 hover:text-white transition-colors"
+                                    title="Удалить пресет"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              {isRenaming ? (
+                                <div
+                                  className="flex items-center gap-1.5"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <input
+                                    autoFocus
+                                    value={renamingPresetValue}
+                                    onChange={(e) => setRenamingPresetValue(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        const clean = renamingPresetValue.trim() || preset.name;
+                                        const next = (settings.customThemePresets || []).map((p) =>
+                                          p.id === preset.id ? { ...p, name: clean } : p
+                                        );
+                                        updateSettings({ customThemePresets: next });
+                                        setRenamingPresetId(null);
+                                        setToast('Пресет переименован');
+                                      } else if (e.key === 'Escape') {
+                                        setRenamingPresetId(null);
+                                      }
+                                    }}
+                                    className="flex-1 min-w-0 h-7 px-2 rounded-lg bg-white/[0.08] border border-white/25 text-xs text-white focus:outline-none"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const clean = renamingPresetValue.trim() || preset.name;
+                                      const next = (settings.customThemePresets || []).map((p) =>
+                                        p.id === preset.id ? { ...p, name: clean } : p
+                                      );
+                                      updateSettings({ customThemePresets: next });
+                                      setRenamingPresetId(null);
+                                      setToast('Пресет переименован');
+                                    }}
+                                    className="p-1.5 rounded-lg bg-white text-black hover:bg-zinc-200"
+                                  >
+                                    <Check className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-bold text-white truncate">{preset.name}</div>
+                                    <div className="text-[10px] text-zinc-400 mt-0.5 flex items-center gap-1.5">
+                                      <span
+                                        style={{ backgroundColor: preset.bloomColor }}
+                                        className="w-2 h-2 rounded-full inline-block shrink-0"
+                                      />
+                                      <span className="font-mono">{Math.round(preset.surfaceOpacity * 100)}%</span>
+                                      {preset.backgroundUrl && <span>· Фон</span>}
+                                    </div>
+                                  </div>
+                                  {isActivePreset && (
+                                    <span className="px-2 py-0.5 rounded-full bg-white text-black text-[9px] font-bold shrink-0">
+                                      Активна
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3">
                     {/* Custom User Theme Card */}
                     <motion.button
@@ -1520,6 +1714,8 @@ export const SettingsView: React.FC = () => {
                         if (settings.customTheme?.backgroundUrl || settings.theme === 'custom') {
                           updateSettings({ theme: 'custom' });
                         } else {
+                          setEditingPresetId(null);
+                          setDraftCustomThemeName(`Моя тема ${(settings.customThemePresets?.length || 0) + 1}`);
                           setDraftCustomTheme({
                             bloomColor: settings.customTheme?.bloomColor || '#8B5CF6',
                             surfaceOpacity: settings.customTheme?.surfaceOpacity ?? 0.65,
@@ -1530,6 +1726,8 @@ export const SettingsView: React.FC = () => {
                       }}
                       onContextMenu={(e) => {
                         e.preventDefault();
+                        setEditingPresetId(null);
+                        setDraftCustomThemeName(`Моя тема ${(settings.customThemePresets?.length || 0) + 1}`);
                         setDraftCustomTheme({
                           bloomColor: settings.customTheme?.bloomColor || '#8B5CF6',
                           surfaceOpacity: settings.customTheme?.surfaceOpacity ?? 0.65,
@@ -1551,6 +1749,8 @@ export const SettingsView: React.FC = () => {
                         <span
                           onClick={(e) => {
                             e.stopPropagation();
+                            setEditingPresetId(null);
+                            setDraftCustomThemeName(`Моя тема ${(settings.customThemePresets?.length || 0) + 1}`);
                             setDraftCustomTheme({
                               bloomColor: settings.customTheme?.bloomColor || '#8B5CF6',
                               surfaceOpacity: settings.customTheme?.surfaceOpacity ?? 0.65,
@@ -2360,139 +2560,243 @@ export const SettingsView: React.FC = () => {
                   </div>
                 </section>
               ) : (
-                /* Modern Minimalist Profile Customization Studio — Full-Screen Grid */
+                /* Modern Minimalist Profile Customization Studio — Sticky Live Preview Left + Editors Right */
                 <form onSubmit={handleSaveProfile} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-                  {/* Live Profile Card Preview (shows Banner, Avatar, Custom Color, Avatar Frame & Card Frame in real time!) */}
-                  <section
-                    style={{
-                      borderColor: `${profAccent}40`,
-                      boxShadow: `0 22px 60px rgba(0,0,0,0.42), 0 0 36px ${profAccent}18`
-                    }}
-                    className={`relative xl:col-span-6 rounded-[28px] mono-surface border ${profCardFrame !== 'none' ? 'mt-16 mb-3' : 'mt-0'}`}
-                  >
-                    <ProfileCardFrameOverlay frameId={profCardFrame} />
-
-                    {/* Banner Preview */}
-                    <div
-                      style={
-                        !user.bannerUrl
-                          ? {
-                              background: `radial-gradient(circle at 20% 20%, ${profAccent}88 0%, transparent 60%), radial-gradient(circle at 82% 35%, ${profAccent}48 0%, transparent 58%), linear-gradient(135deg, ${profAccent}24 0%, var(--bg-base) 100%)`
-                            }
-                          : undefined
-                      }
-                      className="relative h-40 rounded-t-[27px] border-b border-white/[0.06] overflow-hidden transition-all duration-300"
-                    >
-                      {user.bannerUrl && (
-                        <img src={user.bannerUrl} alt="banner" className="w-full h-full object-cover" />
-                      )}
-                      <div
-                        style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.7), transparent)' }}
-                        className="absolute inset-0 pointer-events-none"
-                      />
-                      <div className="absolute right-4 bottom-3 z-30 flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={profUploading !== null}
-                          onClick={() => pickProfileImage('banner')}
-                          className="px-3 py-1.5 rounded-xl bg-black/65 hover:bg-black/85 backdrop-blur-xl border border-white/15 text-[11px] font-medium text-white flex items-center gap-1.5 transition-colors disabled:opacity-50"
+                  {/* Left Column: Full Live Profile Preview synchronized in real time */}
+                  <div className="xl:col-span-5 xl:sticky xl:top-2 space-y-4">
+                    {(() => {
+                      const isTransparent = (settings.profileStatsBloomMode || 'profile') === 'transparent';
+                      const glassOp = settings.profileGlassOpacity ?? 0.16;
+                      const panelIsLight = !isTransparent && isProfilePanelLight(profPanelTheme);
+                      const livePanelStyle: React.CSSProperties = isTransparent
+                        ? {
+                            background: `rgba(18, 18, 24, ${glassOp.toFixed(2)})`,
+                            borderColor: 'rgba(255,255,255,0.14)',
+                            boxShadow: 'none',
+                            backdropFilter: 'none'
+                          }
+                        : {
+                            ...getProfilePanelStyle(profPanelTheme),
+                            borderColor: `${profAccent}40`,
+                            boxShadow:
+                              profPanelTheme.bloom === false
+                                ? '0 18px 46px rgba(0,0,0,0.42)'
+                                : `0 22px 60px rgba(0,0,0,0.42), 0 0 36px ${profAccent}22`
+                          };
+                      const nickStyle = getNickGradientStyle(profNickGradient);
+                      const textMain = panelIsLight ? 'text-zinc-950' : 'text-white';
+                      const textSub = panelIsLight ? 'text-zinc-700' : 'text-zinc-400';
+                      const chipCls = panelIsLight
+                        ? 'bg-black/[0.06] border-black/[0.10] text-zinc-900'
+                        : 'bg-white/[0.06] border-white/[0.10] text-zinc-200';
+                      return (
+                        <section
+                          style={livePanelStyle}
+                          className={`relative rounded-[28px] border transition-all duration-300 ${
+                            profCardFrame !== 'none' ? 'mt-16 mb-2' : 'mt-0'
+                          }`}
                         >
-                          {profUploading === 'banner' ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <ImagePlus className="w-3.5 h-3.5" />
-                          )}
-                          <span>Баннер / GIF</span>
-                        </button>
-                        {user.bannerUrl && (
-                          <button
-                            type="button"
-                            disabled={profUploading !== null}
-                            onClick={() => clearProfileImage('banner')}
-                            className="p-1.5 rounded-xl bg-black/65 hover:bg-rose-500/35 backdrop-blur-xl border border-white/15 text-zinc-200 hover:text-white transition-colors"
-                            title="Убрать баннер"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </div>
+                          <ProfileCardFrameOverlay frameId={profCardFrame} />
 
-                    {/* Avatar + Identity + Quick Actions */}
-                    <div className="px-6 pb-6 -mt-12 relative z-30 flex flex-wrap items-end justify-between gap-4">
-                      <div className="flex items-end gap-5 min-w-0">
-                        <div className="relative shrink-0">
-                          <button
-                            type="button"
-                            disabled={profUploading !== null}
-                            onClick={() => pickProfileImage('avatar')}
-                            style={{
-                              borderColor: profAccent,
-                              boxShadow: `0 0 28px ${profAccent}55`
-                            }}
-                            className="relative w-24 h-24 rounded-full overflow-hidden bg-zinc-950 border-2 shadow-2xl group flex items-center justify-center transition-all"
-                            title="Загрузить фото или GIF аватар"
+                          {/* Live Banner Preview */}
+                          <div
+                            style={
+                              !user.bannerUrl
+                                ? {
+                                    background: `radial-gradient(circle at 20% 20%, ${profAccent}88 0%, transparent 60%), radial-gradient(circle at 82% 35%, ${profAccent}48 0%, transparent 58%), linear-gradient(135deg, ${profAccent}24 0%, var(--bg-base) 100%)`
+                                  }
+                                : undefined
+                            }
+                            className="relative h-44 rounded-t-[27px] border-b border-white/[0.06] overflow-hidden transition-all duration-300"
                           >
-                            {user.avatarUrl ? (
-                              <img src={user.avatarUrl} alt={user.displayName} className="w-full h-full object-cover" />
-                            ) : (
-                              <User className="w-9 h-9 text-zinc-500" />
+                            {user.bannerUrl && (
+                              <img src={user.bannerUrl} alt="banner" className="w-full h-full object-cover" />
                             )}
-                            <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center gap-0.5 transition-opacity">
-                              {profUploading === 'avatar' ? (
-                                <Loader2 className="w-5 h-5 text-white animate-spin" />
-                              ) : (
-                                <>
-                                  <ImagePlus className="w-4 h-4 text-white" />
-                                  <span className="text-[9px] font-semibold text-white/90">GIF / Фото</span>
-                                </>
+                            <div
+                              style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.72), transparent)' }}
+                              className="absolute inset-0 pointer-events-none"
+                            />
+                            <div className="absolute left-4 top-3 z-20 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md border border-white/10 text-[10px] font-semibold uppercase tracking-wider text-zinc-200">
+                              Live-превью профиля
+                            </div>
+                            <div className="absolute right-3.5 bottom-3 z-30 flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={profUploading !== null}
+                                onClick={() => pickProfileImage('banner')}
+                                className="px-3 py-1.5 rounded-xl bg-black/65 hover:bg-black/85 backdrop-blur-xl border border-white/15 text-[11px] font-medium text-white flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                              >
+                                {profUploading === 'banner' ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <ImagePlus className="w-3.5 h-3.5" />
+                                )}
+                                <span>Баннер / GIF</span>
+                              </button>
+                              {user.bannerUrl && (
+                                <button
+                                  type="button"
+                                  disabled={profUploading !== null}
+                                  onClick={() => clearProfileImage('banner')}
+                                  className="p-1.5 rounded-xl bg-black/65 hover:bg-rose-500/35 backdrop-blur-xl border border-white/15 text-zinc-200 hover:text-white transition-colors cursor-pointer"
+                                  title="Убрать баннер"
+                                >
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
                               )}
                             </div>
-                          </button>
-                          <AvatarFrameOverlay frameId={profAvatarFrame} />
-                        </div>
-
-                        <div className="pb-1 min-w-0 space-y-1">
-                          {profStatus.trim() && (
-                            <span
-                              style={{ borderColor: `${profAccent}50`, backgroundColor: `${profAccent}1E` }}
-                              className="inline-flex px-2.5 py-0.5 rounded-full border text-[10px] font-medium text-zinc-100 max-w-xs truncate"
-                            >
-                              {profStatus}
-                            </span>
-                          )}
-                          <h2 className="text-xl font-druk text-white leading-none truncate">
-                            {profName || user.displayName}
-                          </h2>
-                          <div className="text-xs font-mono text-zinc-400 truncate">
-                            @{profUsername || user.username}
                           </div>
-                        </div>
-                      </div>
 
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setActiveView('profile')}
-                          className="px-3.5 py-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] text-xs font-semibold text-white flex items-center gap-1.5 transition-colors"
-                        >
-                          <User className="w-3.5 h-3.5" />
-                          <span>Профиль</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => logoutUser()}
-                          className="px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-rose-500/20 border border-white/[0.10] hover:border-rose-500/35 text-xs font-medium text-zinc-300 hover:text-rose-200 flex items-center gap-1.5 transition-colors"
-                        >
-                          <LogOut className="w-3.5 h-3.5" />
-                          <span>Выйти</span>
-                        </button>
-                      </div>
-                    </div>
-                  </section>
+                          {/* Avatar + Identity + Bio + Mini Stats */}
+                          <div className="px-5 pb-5 -mt-12 relative z-30 space-y-4">
+                            <div className="flex items-end justify-between gap-3">
+                              <div className="relative shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={profUploading !== null}
+                                  onClick={() => pickProfileImage('avatar')}
+                                  style={{
+                                    borderColor: profAccent,
+                                    boxShadow: isTransparent ? 'none' : `0 0 28px ${profAccent}55`
+                                  }}
+                                  className="relative w-24 h-24 rounded-full overflow-hidden bg-zinc-950 border-2 shadow-2xl group flex items-center justify-center transition-all cursor-pointer"
+                                  title="Загрузить фото или GIF аватар"
+                                >
+                                  {user.avatarUrl ? (
+                                    <img src={user.avatarUrl} alt={user.displayName} className="w-full h-full object-cover" />
+                                  ) : (
+                                    <User className="w-9 h-9 text-zinc-500" />
+                                  )}
+                                  <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center gap-0.5 transition-opacity">
+                                    {profUploading === 'avatar' ? (
+                                      <Loader2 className="w-5 h-5 text-white animate-spin" />
+                                    ) : (
+                                      <>
+                                        <ImagePlus className="w-4 h-4 text-white" />
+                                        <span className="text-[9px] font-semibold text-white/90">GIF / Фото</span>
+                                      </>
+                                    )}
+                                  </div>
+                                </button>
+                                <AvatarFrameOverlay frameId={profAvatarFrame} />
+                              </div>
 
-                  {/* Minimalist Profile Info & Media Controls */}
-                  <section className="xl:col-span-6 rounded-[26px] mono-surface border border-white/[0.08] p-6 space-y-5">
+                              <div className="flex items-center gap-1.5 pb-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveView('profile')}
+                                  className={`px-3 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${chipCls}`}
+                                >
+                                  <User className="w-3.5 h-3.5" />
+                                  <span>Профиль</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => logoutUser()}
+                                  className="p-2 rounded-xl bg-white/[0.05] hover:bg-rose-500/20 border border-white/[0.10] hover:border-rose-500/35 text-zinc-300 hover:text-rose-200 transition-colors cursor-pointer"
+                                  title="Выйти из аккаунта"
+                                >
+                                  <LogOut className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="space-y-1.5 min-w-0">
+                              {profStatus.trim() && (
+                                <span
+                                  style={{ borderColor: `${profAccent}55`, backgroundColor: `${profAccent}1E` }}
+                                  className={`inline-flex px-2.5 py-0.5 rounded-full border text-[10px] font-medium max-w-full truncate ${textMain}`}
+                                >
+                                  {profStatus}
+                                </span>
+                              )}
+                              <h2
+                                style={nickStyle}
+                                className={`text-xl font-druk leading-tight truncate ${
+                                  profNickGradient === 'none' ? textMain : ''
+                                }`}
+                              >
+                                {profName || user.displayName}
+                              </h2>
+                              <div className={`text-xs font-mono truncate ${textSub}`}>
+                                @{profUsername || user.username}
+                              </div>
+                              {profBio.trim() && (
+                                <p className={`text-xs leading-relaxed pt-1 line-clamp-3 ${textSub}`}>
+                                  {profBio}
+                                </p>
+                              )}
+                            </div>
+
+                            {/* Synchronized Mini Panel Cards Preview */}
+                            <div className="grid grid-cols-3 gap-2 pt-1">
+                              <div className={`p-2.5 rounded-2xl border ${chipCls}`}>
+                                <div className={`text-[9px] uppercase tracking-wider ${textSub}`}>Акцент</div>
+                                <div className="mt-1 flex items-center gap-1.5">
+                                  <span
+                                    style={{ backgroundColor: profAccent }}
+                                    className="w-3 h-3 rounded-full shrink-0 border border-white/20"
+                                  />
+                                  <span className="text-[10px] font-mono truncate">{profAccent.toUpperCase()}</span>
+                                </div>
+                              </div>
+                              <div className={`p-2.5 rounded-2xl border ${chipCls}`}>
+                                <div className={`text-[9px] uppercase tracking-wider ${textSub}`}>Панели</div>
+                                <div className="text-[11px] font-semibold mt-1 truncate">
+                                  {isTransparent
+                                    ? `Стекло ${Math.round(glassOp * 100)}%`
+                                    : profPanelTheme.mode === 'gradient'
+                                      ? 'Градиент'
+                                      : 'Сплошной'}
+                                </div>
+                              </div>
+                              <div className={`p-2.5 rounded-2xl border ${chipCls}`}>
+                                <div className={`text-[9px] uppercase tracking-wider ${textSub}`}>Полка</div>
+                                <div className="text-[11px] font-semibold mt-1 truncate">
+                                  {tasteShelf.tracks.length + tasteShelf.albums.length + tasteShelf.artists.length} эл.
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* Live Taste Shelf Preview Strip */}
+                            {(tasteShelf.tracks.length > 0 || tasteShelf.artists.length > 0) && (
+                              <div className={`p-3 rounded-2xl border space-y-2 ${chipCls}`}>
+                                <div className={`text-[10px] font-semibold uppercase tracking-wider ${textSub}`}>
+                                  Полка вкуса
+                                </div>
+                                <div className="flex items-center gap-2 overflow-hidden">
+                                  {[...tasteShelf.tracks.slice(0, 2), ...tasteShelf.artists.slice(0, 2)]
+                                    .slice(0, 3)
+                                    .map((it: any, idx: number) => (
+                                      <div
+                                        key={`${it.id || it.name || idx}`}
+                                        className="flex items-center gap-2 min-w-0 flex-1 bg-black/20 rounded-xl p-1.5"
+                                      >
+                                        {(it.coverUrl || it.avatarUrl) ? (
+                                          <img
+                                            src={it.coverUrl || it.avatarUrl}
+                                            alt=""
+                                            className="w-7 h-7 rounded-lg object-cover shrink-0"
+                                          />
+                                        ) : (
+                                          <div className="w-7 h-7 rounded-lg bg-white/10 shrink-0" />
+                                        )}
+                                        <span className={`text-[10px] font-medium truncate ${textMain}`}>
+                                          {it.title || it.name}
+                                        </span>
+                                      </div>
+                                    ))}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </section>
+                      );
+                    })()}
+                  </div>
+
+                  {/* Right Column: Minimalist Profile Info & Media Controls */}
+                  <section className="xl:col-span-7 rounded-[26px] mono-surface border border-white/[0.08] p-6 space-y-5">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                       <div>
                         <label className="text-[11px] font-medium text-zinc-400 block mb-1.5">Имя</label>
@@ -4131,6 +4435,17 @@ export const SettingsView: React.FC = () => {
                 </button>
               </div>
 
+              {/* Preset Name Input */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-white block">Название пресета</label>
+                <input
+                  value={draftCustomThemeName}
+                  onChange={(e) => setDraftCustomThemeName(e.target.value)}
+                  placeholder="Например: Ночной неон"
+                  className="w-full h-10 px-3.5 rounded-xl bg-white/[0.06] border border-white/[0.12] focus:border-white/35 text-xs text-white focus:outline-none transition-colors"
+                />
+              </div>
+
               {/* Live Preview Box */}
               <div className="relative h-32 rounded-2xl overflow-hidden border border-white/[0.10] bg-[#07070b] flex items-center justify-center">
                 {draftCustomTheme.backgroundUrl && (
@@ -4242,7 +4557,7 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setCustomThemeModalOpen(false)}
@@ -4253,22 +4568,75 @@ export const SettingsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => {
+                    const cleanName = draftCustomThemeName.trim() || `Тема ${(settings.customThemePresets?.length || 0) + 1}`;
+                    const existing = settings.customThemePresets || [];
+                    const nextPresets: CustomThemePreset[] = editingPresetId
+                      ? existing.map((p) =>
+                          p.id === editingPresetId ? { ...p, name: cleanName, ...draftCustomTheme } : p
+                        )
+                      : [
+                          ...existing,
+                          {
+                            id: `ct_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+                            name: cleanName,
+                            ...draftCustomTheme
+                          }
+                        ];
+                    updateSettings({
+                      theme: 'custom',
+                      customTheme: draftCustomTheme,
+                      customThemePresets: nextPresets
+                    });
+                    setCustomThemeModalOpen(false);
+                    setEditingPresetId(null);
+                    setToast(editingPresetId ? `Пресет «${cleanName}» обновлён` : `Пресет «${cleanName}» сохранён и применён`);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-white/[0.12] hover:bg-white/[0.18] text-xs font-semibold text-white cursor-pointer"
+                >
+                  {editingPresetId ? 'Сохранить изменения' : 'Сохранить как пресет'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
                     updateSettings({
                       theme: 'custom',
                       customTheme: draftCustomTheme
                     });
                     setCustomThemeModalOpen(false);
+                    setEditingPresetId(null);
                     setToast('Своя тема применена');
                   }}
                   className="px-5 py-2 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-bold cursor-pointer"
                 >
-                  Применить тему
+                  Применить
                 </button>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
+
+      {/* Delete Custom Theme Preset Confirmation Modal */}
+      <ConfirmModal
+        open={Boolean(pendingDeletePreset)}
+        title="Удалить пресет темы?"
+        description={
+          pendingDeletePreset
+            ? `Пресет «${pendingDeletePreset.name}» будет удалён без возможности восстановления.`
+            : ''
+        }
+        confirmLabel="Удалить"
+        cancelLabel="Отмена"
+        danger
+        onCancel={() => setPendingDeletePreset(null)}
+        onConfirm={() => {
+          if (!pendingDeletePreset) return;
+          const nextPresets = (settings.customThemePresets || []).filter((p) => p.id !== pendingDeletePreset.id);
+          updateSettings({ customThemePresets: nextPresets });
+          setToast(`Пресет «${pendingDeletePreset.name}» удалён`);
+          setPendingDeletePreset(null);
+        }}
+      />
     </div>
   );
 };

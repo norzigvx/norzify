@@ -14,6 +14,11 @@ import { LibraryService } from './libraryService';
 import { LyricsService } from './lyricsService';
 import { SpotifyImportService } from './spotifyImportService';
 import { getSpotifyStyleCharts, ChartRegion, ChartPeriod } from './chartsService';
+import {
+  dedupAlbums,
+  fetchYandexArtistAlbums,
+  resolveYandexAlbumViaSoundCloud
+} from './yandexArtistService';
 import { getDefaultInstallDir, InstallOptions, runInstallation, runSilentUpdate } from './installerService';
 import { checkForAppUpdates, downloadAndInstallUpdate, getAppVersionInfo } from './updaterService';
 
@@ -830,8 +835,12 @@ function registerIpcHandlers(): void {
     return soundcloud.searchPlaylists(q, 8).catch(() => []);
   });
 
-  ipcMain.handle('album:tracks', async (_, scPlaylistId: number) => {
-    return soundcloud.getAlbumTracks(scPlaylistId).catch(() => []);
+  ipcMain.handle('album:tracks', async (_, albumId: number | string, artistName?: string) => {
+    const rawId = String(albumId ?? '');
+    if (rawId.startsWith('ym_alb_')) {
+      return resolveYandexAlbumViaSoundCloud(soundcloud, rawId, artistName || '').catch(() => []);
+    }
+    return soundcloud.getAlbumTracks(Number(albumId)).catch(() => []);
   });
 
   ipcMain.handle('artist:profile', async (_, artistName: string, scUserId?: number) => {
@@ -870,6 +879,21 @@ function registerIpcHandlers(): void {
     // Include local/library tracks AND featured/collab tracks so feats appear on BOTH artists' profiles
     appendUnique(db.getTracksByArtist(cleanName));
     appendUnique(featSearch);
+
+    // Sort all tracks with popular tracks first
+    profile.tracks.sort(
+      (a, b) => (Number(b.playbackCount || b.playCount || 0) || 0) - (Number(a.playbackCount || a.playCount || 0) || 0)
+    );
+
+    // Strict dedup of SoundCloud albums + Yandex Music fallback when SC has no/few albums
+    let mergedAlbums = dedupAlbums(profile.albums || [], 0.85);
+    if (mergedAlbums.length < 2 && cleanName.length >= 2) {
+      const ymAlbums = await fetchYandexArtistAlbums(cleanName, 24).catch(() => []);
+      if (ymAlbums.length > 0) {
+        mergedAlbums = dedupAlbums([...mergedAlbums, ...ymAlbums], 0.85);
+      }
+    }
+    profile.albums = mergedAlbums;
 
     return profile;
   });

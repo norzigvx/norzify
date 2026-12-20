@@ -18,6 +18,8 @@ export const ArtistView: React.FC = () => {
   const { activeArtistProfile, isArtistLoading, user, settings, updateSettings, playTrack, setActiveView, refreshLibrary, setToast } =
     usePlayerStore();
   const [selectedAlbum, setSelectedAlbum] = useState<ArtistAlbum | null>(null);
+  const [resolvedAlbums, setResolvedAlbums] = useState<Record<string, any[]>>({});
+  const [loadingAlbumId, setLoadingAlbumId] = useState<string | null>(null);
   const [savingAlbumPl, setSavingAlbumPl] = useState(false);
 
   if (isArtistLoading) {
@@ -44,7 +46,44 @@ export const ArtistView: React.FC = () => {
   }
 
   const profile = activeArtistProfile;
-  const shownTracks = selectedAlbum ? selectedAlbum.tracks : profile.tracks;
+  const sortedArtistTracks = React.useMemo(
+    () =>
+      [...profile.tracks].sort(
+        (a, b) =>
+          (Number(b.playbackCount || b.playCount || 0) || 0) -
+          (Number(a.playbackCount || a.playCount || 0) || 0)
+      ),
+    [profile.tracks]
+  );
+
+  const selectedAlbumTracks = selectedAlbum
+    ? selectedAlbum.tracks?.length
+      ? selectedAlbum.tracks
+      : resolvedAlbums[selectedAlbum.id] || []
+    : [];
+  const shownTracks = selectedAlbum ? selectedAlbumTracks : sortedArtistTracks;
+
+  const handleSelectAlbum = async (alb: ArtistAlbum) => {
+    if (selectedAlbum?.id === alb.id) {
+      setSelectedAlbum(null);
+      return;
+    }
+    setSelectedAlbum(alb);
+    if ((!alb.tracks || alb.tracks.length === 0) && !resolvedAlbums[alb.id] && window.norzi?.getAlbumTracks) {
+      setLoadingAlbumId(alb.id);
+      try {
+        const tracks = await window.norzi.getAlbumTracks(alb.id, profile.name);
+        setResolvedAlbums((prev) => ({ ...prev, [alb.id]: tracks || [] }));
+        if (!tracks || tracks.length === 0) {
+          setToast('Не удалось найти треки альбома в SoundCloud');
+        }
+      } catch {
+        setResolvedAlbums((prev) => ({ ...prev, [alb.id]: [] }));
+      } finally {
+        setLoadingAlbumId((cur) => (cur === alb.id ? null : cur));
+      }
+    }
+  };
 
   return (
     <div className="h-full overflow-y-auto py-6 space-y-6 sidebar-safe-pad-x">
@@ -148,15 +187,14 @@ export const ArtistView: React.FC = () => {
       {/* Albums & Releases */}
       {profile.albums.length > 0 && (
         <section>
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-base font-bold font-display text-white flex items-center gap-2">
-              <Disc3 className="w-4 h-4" />
+          <div className="flex items-center justify-between mb-3.5">
+            <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
               Альбомы и релизы
             </h2>
             {selectedAlbum && (
               <button
                 onClick={() => setSelectedAlbum(null)}
-                className="text-xs text-zinc-400 hover:text-white underline"
+                className="text-xs text-zinc-400 hover:text-white underline cursor-pointer"
               >
                 Показать все треки артиста
               </button>
@@ -170,8 +208,8 @@ export const ArtistView: React.FC = () => {
                   key={alb.id}
                   whileHover={{ y: -3 }}
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => setSelectedAlbum(active ? null : alb)}
-                  className={`p-3 rounded-2xl mono-surface text-left transition-all ${
+                  onClick={() => handleSelectAlbum(alb)}
+                  className={`p-3 rounded-2xl mono-surface text-left transition-all cursor-pointer ${
                     active ? 'ring-2 ring-white bg-white/[0.12]' : 'hover:bg-white/[0.08]'
                   }`}
                 >
@@ -202,17 +240,17 @@ export const ArtistView: React.FC = () => {
         </section>
       )}
 
-      {/* Popular Tracks / Selected Album Tracks */}
-      <section className="flex flex-col h-[480px] shrink-0">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-base font-bold font-display text-white">
+      {/* Popular Tracks / Selected Album Tracks (no internal scroll — expands fully) */}
+      <section className="flex flex-col pb-10">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-3.5">
+          <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
             {selectedAlbum ? `Альбом: ${selectedAlbum.title}` : 'Популярные треки'}
           </h2>
-          {selectedAlbum && selectedAlbum.tracks.length > 0 && (
+          {selectedAlbum && selectedAlbumTracks.length > 0 && (
             <div className="flex items-center gap-2">
               <button
-                onClick={() => playTrack(selectedAlbum.tracks[0], selectedAlbum.tracks)}
-                className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-semibold flex items-center gap-1.5"
+                onClick={() => playTrack(selectedAlbumTracks[0], selectedAlbumTracks)}
+                className="px-3.5 py-1.5 rounded-full bg-white text-black text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <Play className="w-3.5 h-3.5 fill-current" />
                 Слушать альбом
@@ -220,11 +258,11 @@ export const ArtistView: React.FC = () => {
               <button
                 disabled={savingAlbumPl}
                 onClick={async () => {
-                  if (!window.norzi || !selectedAlbum.tracks.length) return;
+                  if (!window.norzi || !selectedAlbumTracks.length) return;
                   setSavingAlbumPl(true);
                   try {
                     const lastTrackCover =
-                      [...selectedAlbum.tracks].reverse().find((t) => Boolean(t.coverUrl))?.coverUrl ||
+                      [...selectedAlbumTracks].reverse().find((t) => Boolean(t.coverUrl))?.coverUrl ||
                       selectedAlbum.coverUrl ||
                       null;
                     const created = await window.norzi.createPlaylist(
@@ -234,7 +272,7 @@ export const ArtistView: React.FC = () => {
                       user?.id || 'guest'
                     );
                     if (created) {
-                      for (const t of selectedAlbum.tracks) {
+                      for (const t of selectedAlbumTracks) {
                         await window.norzi.addTrackToPlaylist(created.id, t);
                       }
                       await refreshLibrary();
@@ -244,16 +282,16 @@ export const ArtistView: React.FC = () => {
                           name: created.name,
                           description: created.description,
                           coverUrl: lastTrackCover || created.coverUrl,
-                          tracks: selectedAlbum.tracks
+                          tracks: selectedAlbumTracks
                         }).catch(() => {});
                       }
-                      setToast(`Создан плейлист «${selectedAlbum.title}» (${selectedAlbum.tracks.length} треков)`);
+                      setToast(`Создан плейлист «${selectedAlbum.title}» (${selectedAlbumTracks.length} треков)`);
                     }
                   } finally {
                     setSavingAlbumPl(false);
                   }
                 }}
-                className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 transition-colors"
+                className="px-3.5 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.12] disabled:opacity-40 text-white text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
               >
                 <FolderPlus className="w-3.5 h-3.5" />
                 Создать как плейлист
@@ -262,13 +300,19 @@ export const ArtistView: React.FC = () => {
           )}
         </div>
 
-        <div className="flex-1 min-h-0 flex flex-col">
+        {selectedAlbum && loadingAlbumId === selectedAlbum.id ? (
+          <div className="py-12 flex flex-col items-center justify-center gap-3 text-zinc-400">
+            <Loader2 className="w-6 h-6 animate-spin text-white" />
+            <span className="text-xs font-mono">Ищем треки альбома в SoundCloud...</span>
+          </div>
+        ) : (
           <TrackList
             tracks={shownTracks}
             allowDelete={false}
+            disableInternalScroll
             emptyText="У этого исполнителя не найдено доступных треков"
           />
-        </div>
+        )}
       </section>
     </div>
   );
