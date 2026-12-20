@@ -447,26 +447,34 @@ export const ProfileView: React.FC = () => {
   if (!user) {
     return (
       <div className="h-full flex items-center justify-center p-8">
-        <div className="max-w-md w-full rounded-[28px] mono-surface p-8 text-center shadow-2xl space-y-5">
-          <div className="w-16 h-16 rounded-full bg-white/[0.06] border border-white/10 mx-auto flex items-center justify-center">
-            <User className="w-7 h-7 text-zinc-400" />
+        <div className="relative max-w-md w-full rounded-[30px] mono-surface border border-white/[0.11] p-8 text-center shadow-2xl overflow-hidden space-y-5">
+          <div
+            aria-hidden="true"
+            style={{ background: 'radial-gradient(ellipse 75% 65% at 50% 0%, var(--bloom-a), transparent 72%)' }}
+            className="pointer-events-none absolute inset-x-0 top-0 h-36 opacity-35"
+          />
+          <div className="relative z-10 w-16 h-16 rounded-2xl bg-white/[0.07] border border-white/[0.12] mx-auto flex items-center justify-center">
+            <User className="w-7 h-7 text-white" />
           </div>
-          <div>
-            <h2 className="text-xl font-bold font-display text-white">Профиль Norzify</h2>
-            <p className="text-xs text-zinc-400 mt-1.5">
-              Войдите или зарегистрируйтесь, чтобы видеть свой профиль, статистику и друзей.
+          <div className="relative z-10">
+            <div style={{ fontFamily: "'Druk Wide Bold', sans-serif" }} className="text-[10px] tracking-[0.16em] uppercase text-zinc-400 mb-1.5">
+              NORZIFY CLOUD
+            </div>
+            <h2 className="text-xl font-bold text-white">Профиль и медиатека</h2>
+            <p className="text-xs text-zinc-400 mt-1.5 leading-relaxed">
+              Войдите или создайте аккаунт, чтобы настроить профиль, видеть статистику и добавлять друзей.
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-3 pt-1">
+          <div className="relative z-10 grid grid-cols-2 gap-2.5 pt-1">
             <button
               onClick={() => openAuthModal('login')}
-              className="h-11 rounded-2xl bg-white text-black font-semibold text-xs hover:bg-zinc-200 transition-colors"
+              className="h-11 rounded-2xl bg-white text-black font-semibold text-xs hover:bg-zinc-200 transition-colors cursor-pointer"
             >
               Войти
             </button>
             <button
               onClick={() => openAuthModal('register')}
-              className="h-11 rounded-2xl bg-white/[0.08] border border-white/15 text-white font-semibold text-xs hover:bg-white/[0.15] transition-colors"
+              className="h-11 rounded-2xl bg-white/[0.08] border border-white/[0.14] text-white font-semibold text-xs hover:bg-white/[0.15] transition-colors cursor-pointer"
             >
               Регистрация
             </button>

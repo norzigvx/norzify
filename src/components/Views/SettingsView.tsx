@@ -2479,27 +2479,40 @@ export const SettingsView: React.FC = () => {
               className="space-y-5"
             >
               {!user ? (
-                <section className="rounded-3xl mono-surface p-7 space-y-6">
-                  <div>
-                    <h2 className="text-xl font-bold font-display text-white">Аккаунт Norzify</h2>
-                    <p className="text-xs text-zinc-400 mt-1">
-                      Войдите в существующий аккаунт или создайте новый через почту с паролем или Google.
-                    </p>
+                <section className="relative rounded-[30px] mono-surface border border-white/[0.11] p-7 sm:p-8 space-y-6 overflow-hidden">
+                  <div
+                    aria-hidden="true"
+                    style={{ background: 'radial-gradient(ellipse 65% 60% at 15% 0%, var(--bloom-a), transparent 72%)' }}
+                    className="pointer-events-none absolute inset-x-0 top-0 h-40 opacity-30"
+                  />
+                  <div className="relative z-10 flex items-start gap-4">
+                    <div className="w-12 h-12 rounded-2xl bg-white/[0.08] border border-white/[0.14] flex items-center justify-center shrink-0">
+                      <User className="w-5 h-5 text-white" />
+                    </div>
+                    <div>
+                      <div style={{ fontFamily: "'Druk Wide Bold', sans-serif" }} className="text-[10px] tracking-[0.16em] uppercase text-zinc-400 mb-1">
+                        NORZIFY CLOUD
+                      </div>
+                      <h2 className="text-xl font-bold text-white">Аккаунт Norzify</h2>
+                      <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                        Войдите или создайте аккаунт через Google или почту, чтобы синхронизировать профиль, плейлисты и друзей.
+                      </p>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <motion.button
-                      whileTap={{ scale: 0.98 }}
+                      whileTap={{ scale: 0.985 }}
                       onClick={() => openAuthModal('login')}
-                      className="h-12 rounded-2xl bg-white text-black hover:bg-zinc-200 font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                      className="h-12 rounded-2xl bg-white text-black hover:bg-zinc-200 font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <User className="w-4 h-4" />
                       <span>Войти в аккаунт</span>
                     </motion.button>
                     <motion.button
-                      whileTap={{ scale: 0.98 }}
+                      whileTap={{ scale: 0.985 }}
                       onClick={() => openAuthModal('register')}
-                      className="h-12 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-white font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+                      className="h-12 rounded-2xl bg-white/[0.08] hover:bg-white/[0.15] border border-white/[0.14] text-white font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
                     >
                       <Mail className="w-4 h-4" />
                       <span>Регистрация</span>

@@ -252,43 +252,50 @@ export async function syncGoogleUserToCloud(
   emailRaw: string,
   displayName: string,
   avatarUrl: string | null,
-  mode: 'login' | 'register'
+  _mode: 'login' | 'register'
 ): Promise<UserAccount> {
   const email = emailRaw.trim().toLowerCase();
   const bridgePass = deriveGoogleBridgePassword(email);
 
   let userId: string | null = null;
 
-  if (mode === 'login') {
-    const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+  // Always try signing in first: whether the user clicked "Войти через Google" or "Регистрация через Google",
+  // Google already authenticated them, so if the cloud account exists, sign them in immediately on the 1st try!
+  const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+    email,
+    password: bridgePass
+  });
+
+  if (signInData.session?.user) {
+    userId = signInData.session.user.id;
+  } else {
+    // Account doesn't exist in cloud yet (or needs creation) -> create it cleanly on the 1st try
+    const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
       email,
-      password: bridgePass
+      password: bridgePass,
+      options: {
+        data: { display_name: displayName, provider: 'google' }
+      }
     });
-    if (signInData.session?.user) {
-      userId = signInData.session.user.id;
-    } else if (signInErr) {
-      // First-time migration of an existing local Google user into Supabase Cloud
-      const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
+
+    if (signUpData.session?.user) {
+      userId = signUpData.session.user.id;
+    } else if (signUpData.user && !signUpData.session) {
+      // If Supabase Confirm Email is enabled, prompt OTP confirmation cleanly
+      throw new Error('OTP_REQUIRED:Мы отправили код подтверждения на вашу почту. Введите его ниже.');
+    } else if (signUpErr && signUpErr.message.toLowerCase().includes('already')) {
+      // Retry sign-in once in case of race condition; if password differs, this email was registered with email+password
+      const { data: retryData } = await supabase.auth.signInWithPassword({
         email,
         password: bridgePass
       });
-      if (signUpData.session?.user) {
-        userId = signUpData.session.user.id;
+      if (retryData.session?.user) {
+        userId = retryData.session.user.id;
       } else {
-        throw new Error(translateAuthError(signUpErr?.message || signInErr.message));
+        throw new Error('Этот email уже зарегистрирован по почте и паролю. Войдите с паролем.');
       }
-    }
-  } else {
-    const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
-      email,
-      password: bridgePass
-    });
-    if (signUpData.session?.user) {
-      userId = signUpData.session.user.id;
-    } else if (signUpErr && signUpErr.message.toLowerCase().includes('already')) {
-      throw new Error('GOOGLE_ALREADY_EXISTS:Аккаунт с этим Google-адресом уже существует в облаке. Выполните вход.');
     } else {
-      throw new Error(translateAuthError(signUpErr?.message || 'Не удалось создать облачный Google-аккаунт'));
+      throw new Error(translateAuthError(signUpErr?.message || signInErr?.message || 'Не удалось войти через Google'));
     }
   }
 

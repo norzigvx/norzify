@@ -310,7 +310,7 @@ export class AuthService {
    * - mode === 'login': fails if Google account is not yet registered in Norzify
    * - mode === 'register': fails if Google account already exists in Norzify
    */
-  async signInWithGoogle(mode: 'login' | 'register' = 'login'): Promise<UserAccount> {
+  async signInWithGoogle(_mode: 'login' | 'register' = 'login'): Promise<UserAccount> {
     const clientId = this.googleConfig.clientId || process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
     const clientSecret = this.googleConfig.clientSecret || process.env.GOOGLE_CLIENT_SECRET || DEFAULT_GOOGLE_CLIENT_SECRET;
     if (!clientId || !clientSecret) {
@@ -404,23 +404,20 @@ export class AuthService {
     const email = String(profile.email || '').toLowerCase();
     if (!email) throw new Error('Google не вернул адрес электронной почты');
 
+    // Google already verified the user's identity via OAuth.
+    // Never reject based on local norzify-accounts.json alone, because the account may already exist
+    // in Supabase Cloud (on another PC or after reinstall) — always upsert locally and let cloudService sync!
     const existing = this.users.get(email);
-
-    if (mode === 'login') {
-      if (!existing) {
-        throw new Error('GOOGLE_NOT_REGISTERED:Этот Google-аккаунт ещё не зарегистрирован. Пройдите регистрацию.');
-      }
+    if (existing) {
       if (profile.picture && !existing.avatarUrl) {
         existing.avatarUrl = String(profile.picture);
+      }
+      if (profile.name && !existing.displayName) {
+        existing.displayName = String(profile.name);
       }
       this.currentUser = existing;
       this.save();
       return toPublicUser(existing);
-    }
-
-    // mode === 'register'
-    if (existing) {
-      throw new Error('GOOGLE_ALREADY_EXISTS:Аккаунт с этим Google-адресом уже существует. Выполните вход.');
     }
 
     const handleBase = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 16) || 'googleuser';

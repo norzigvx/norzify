@@ -332,25 +332,28 @@ export const FriendsView: React.FC = () => {
     return (
       <div className="h-full flex items-center justify-center p-8">
         <div className="max-w-md w-full rounded-3xl mono-surface p-8 text-center">
-          <div className="w-14 h-14 mx-auto rounded-2xl border border-white/10 bg-white/[0.05] flex items-center justify-center mb-4">
+          <div className="w-15 h-15 mx-auto rounded-2xl border border-white/[0.12] bg-white/[0.07] flex items-center justify-center mb-4">
             <Users className="w-7 h-7 text-white" />
           </div>
+          <div style={{ fontFamily: "'Druk Wide Bold', sans-serif" }} className="text-[10px] tracking-[0.16em] uppercase text-zinc-400 mb-1.5">
+            NORZIFY CLOUD
+          </div>
           <h2 className="text-xl font-bold text-white">Друзья и Комнаты</h2>
-          <p className="text-xs text-zinc-400 mt-2.5 leading-relaxed">
+          <p className="text-xs text-zinc-400 mt-2 leading-relaxed">
             {user
-              ? 'Перезайдите в облачный аккаунт через почту+пароль или Google, чтобы пользоваться друзьями и комнатами.'
+              ? 'Перезайдите в облачный аккаунт через почту или Google, чтобы пользоваться друзьями и комнатами.'
               : 'Войдите или зарегистрируйтесь, чтобы добавлять друзей, смотреть их статистику и слушать музыку синхронно.'}
           </p>
-          <div className="mt-6 flex gap-2.5 justify-center">
+          <div className="mt-6 grid grid-cols-2 gap-2.5">
             <button
               onClick={() => openAuthModal('login')}
-              className="px-5 py-2.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors"
+              className="h-11 rounded-2xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors cursor-pointer"
             >
               Войти
             </button>
             <button
               onClick={() => openAuthModal('register')}
-              className="px-5 py-2.5 rounded-xl border border-white/10 bg-white/[0.05] text-white text-xs font-semibold hover:bg-white/10 transition-colors"
+              className="h-11 rounded-2xl border border-white/[0.14] bg-white/[0.08] text-white text-xs font-semibold hover:bg-white/[0.15] transition-colors cursor-pointer"
             >
               Регистрация
             </button>
