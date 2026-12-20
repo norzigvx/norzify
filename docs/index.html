@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta
     http-equiv="Content-Security-Policy"
     content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://api.github.com https://itunes.apple.com; object-src 'none'; base-uri 'self'; upgrade-insecure-requests;"
@@ -83,15 +83,19 @@
     html {
       scroll-behavior: smooth;
       background: #000000;
+      overflow-x: clip;
+      max-width: 100%;
+      -webkit-text-size-adjust: 100%;
     }
 
     body {
       width: 100%;
+      max-width: 100%;
       min-height: 100vh;
       background: #000000;
       color: var(--text);
       font-family: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      overflow-x: hidden !important;
+      overflow-x: clip !important;
       -webkit-font-smoothing: antialiased;
     }
 
@@ -1516,6 +1520,225 @@
     }
     #back-to-top.visible { opacity: 1; pointer-events: auto; transform: translateY(0); }
     #back-to-top:hover { background: #ffffff; color: #000000; }
+
+    /* ==================== MOBILE & TOUCH POLISH (iPhone & Android, ZERO horizontal scroll) ==================== */
+    .white-bloom-layer,
+    .bg-words-layer,
+    .hero-screen,
+    .content,
+    .footer-cta {
+      max-width: 100%;
+      overflow-x: clip;
+    }
+
+    .hero-split > *,
+    .panel-grid-2 > *,
+    .metrics-grid > *,
+    .import-flow > *,
+    .shot-panel > * {
+      min-width: 0;
+    }
+
+    @media (hover: none), (pointer: coarse) {
+      #ring-cursor,
+      #cursor-aura {
+        display: none !important;
+      }
+    }
+
+    @media (max-width: 900px) {
+      .hero-screen {
+        min-height: auto;
+        padding: calc(84px + env(safe-area-inset-top, 0px)) 18px 56px;
+        gap: 26px;
+      }
+      .hero-left {
+        align-items: center;
+        text-align: center;
+      }
+      .hero-right {
+        width: 100%;
+        align-items: center;
+      }
+      .os-compat-row,
+      .hero-meta-row {
+        justify-content: center;
+      }
+      .window-stack-stage {
+        width: calc(100% - 28px);
+        max-width: 480px;
+        margin: 14px auto 0;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .top-nav-stage {
+        top: calc(10px + env(safe-area-inset-top, 0px));
+        padding: 0 10px;
+        width: 100%;
+        display: flex;
+        justify-content: center;
+      }
+      .top-nav-pill {
+        max-width: calc(100vw - 20px);
+        padding: 5px 6px;
+        gap: 2px;
+        transform: none !important;
+      }
+      .top-nav-pill.scrolled .nav-morph-logo {
+        max-width: 0;
+        opacity: 0;
+        padding: 0;
+      }
+      .nav-tab {
+        padding: 7px 10px;
+        font-size: 11px;
+        gap: 5px;
+      }
+      .nav-tab svg {
+        width: 13px;
+        height: 13px;
+      }
+      .nav-sep {
+        margin: 0 2px;
+      }
+
+      .hero-screen {
+        padding: calc(76px + env(safe-area-inset-top, 0px)) 14px 44px;
+        gap: 22px;
+      }
+      .hero-brand-name {
+        font-size: clamp(32px, 10.5vw, 48px) !important;
+      }
+      .hero-brand-tagline {
+        font-size: clamp(13px, 4vw, 17px) !important;
+        padding: 0 6px;
+      }
+      .hero-left-lead {
+        font-size: clamp(18px, 5.6vw, 24px) !important;
+      }
+      .btn-orbit-wrap {
+        width: 100%;
+        max-width: 300px;
+        display: flex;
+        justify-content: center;
+      }
+      .btn-ring,
+      .btn-ring-2,
+      .btn-halo {
+        max-width: 100%;
+      }
+      .download-hero-btn {
+        width: 100%;
+        min-width: 0 !important;
+        padding: 15px 22px !important;
+        font-size: 14px !important;
+        justify-content: center;
+      }
+
+      /* Constrain 3D window stack cleanly inside narrow iPhone/Android viewports */
+      .window-stack-stage {
+        width: calc(100% - 24px);
+        max-width: 390px;
+        margin: 10px auto 0;
+      }
+      .app-win-card {
+        border-radius: 14px;
+      }
+      .app-win-card[data-pos="0"] {
+        transform: translate3d(calc(var(--px) * 6px), calc(var(--py) * 5px), 24px) scale(1);
+      }
+      .app-win-card[data-pos="1"] {
+        transform: translate3d(calc(10px + var(--px) * -4px), calc(-10px + var(--py) * -4px), -24px) scale(0.95);
+      }
+      .app-win-card[data-pos="2"] {
+        transform: translate3d(calc(18px + var(--px) * -8px), calc(-18px + var(--py) * -8px), -64px) scale(0.90);
+      }
+      .stack-switcher {
+        max-width: 100%;
+        padding: 4px;
+        gap: 3px;
+      }
+      .stack-tab {
+        padding: 6px 10px;
+        font-size: 10.5px;
+      }
+
+      .bg-words-layer {
+        opacity: 0.45;
+      }
+
+      .content {
+        padding: 20px 14px 64px !important;
+        gap: 24px !important;
+      }
+      .panel,
+      .shot-panel,
+      .footer-cta {
+        padding: 20px 16px !important;
+        border-radius: 22px !important;
+      }
+      .section-title,
+      .showcase-heading {
+        font-size: clamp(20px, 6.4vw, 28px) !important;
+        line-height: 1.18 !important;
+      }
+      .metrics-grid {
+        gap: 10px !important;
+      }
+      .metric-box {
+        padding: 14px 12px !important;
+      }
+      .metric-val {
+        font-size: clamp(20px, 6vw, 26px) !important;
+      }
+      .discord-rpc-body {
+        gap: 12px !important;
+      }
+      .picker-row {
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .faq-q {
+        padding: 14px 16px !important;
+        font-size: 13px !important;
+      }
+      .faq-a {
+        padding: 0 16px !important;
+        font-size: 12.5px !important;
+      }
+      .footer-actions {
+        flex-direction: column;
+        width: 100%;
+      }
+      .footer-actions .download-hero-btn,
+      .footer-actions .github-cta-btn {
+        width: 100%;
+        max-width: 310px;
+        justify-content: center;
+      }
+      .footer-links {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 10px 16px;
+        padding-bottom: env(safe-area-inset-bottom, 0px);
+      }
+      #back-to-top {
+        right: 14px;
+        bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+        width: 40px;
+        height: 40px;
+      }
+      #toast {
+        bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+        max-width: calc(100vw - 28px);
+        text-align: center;
+      }
+      .dl-modal-card {
+        width: calc(100vw - 24px);
+        padding: 22px 18px !important;
+      }
+    }
   </style>
 </head>
 <body>
@@ -2149,6 +2372,20 @@
       if (ringCursor) ringCursor.style.opacity = '0';
     });
 
+    // Smooth touch interaction for kinetic silk waves on iPhone & Android
+    window.addEventListener('touchmove', (e) => {
+      const t = e.touches && e.touches[0];
+      if (!t) return;
+      pointer.x = t.clientX;
+      pointer.y = t.clientY;
+      pointer.nx = (t.clientX / window.innerWidth - 0.5) * 2;
+      pointer.ny = (t.clientY / window.innerHeight - 0.5) * 2;
+      pointer.active = true;
+    }, { passive: true });
+    window.addEventListener('touchend', () => {
+      pointer.active = false;
+    }, { passive: true });
+
     // ==================== 1. 3D STARFIELD + 3D WHITE WAVES + PARALLAX ====================
     (() => {
       const starsCanvas = document.getElementById('stars-canvas');
@@ -2428,7 +2665,31 @@
       let curPx = 0, curPy = 0, curRx = 0, curRy = 0;
 
       if (stage) {
-        stage.addEventListener('click', () => setSlide(activeIdx + 1));
+        let touchStartX = 0, touchStartY = 0, touchSwiped = false;
+        stage.addEventListener('touchstart', (e) => {
+          const t = e.touches && e.touches[0];
+          if (!t) return;
+          touchStartX = t.clientX;
+          touchStartY = t.clientY;
+          touchSwiped = false;
+          hovered = true;
+        }, { passive: true });
+        stage.addEventListener('touchend', (e) => {
+          hovered = false;
+          const t = e.changedTouches && e.changedTouches[0];
+          if (!t) return;
+          const dx = t.clientX - touchStartX;
+          const dy = t.clientY - touchStartY;
+          if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
+            touchSwiped = true;
+            setSlide(dx < 0 ? activeIdx + 1 : activeIdx - 1);
+          }
+        }, { passive: true });
+
+        stage.addEventListener('click', () => {
+          if (touchSwiped) { touchSwiped = false; return; }
+          setSlide(activeIdx + 1);
+        });
         stage.addEventListener('mouseenter', () => { hovered = true; });
         stage.addEventListener('mouseleave', () => { hovered = false; });
         stage.addEventListener('mousemove', (e) => {
