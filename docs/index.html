@@ -691,18 +691,21 @@
       aspect-ratio: 16 / 10;
       transform-style: preserve-3d;
       cursor: pointer;
-      transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
       will-change: transform;
+      --px: 0;
+      --py: 0;
+      --glx: 32%;
+      --gly: 26%;
     }
 
     .stack-bloom {
       position: absolute;
-      inset: -14%;
+      inset: -16%;
       border-radius: 9999px;
-      background: radial-gradient(circle, rgba(255, 255, 255, 0.16) 0%, transparent 68%);
-      filter: blur(42px);
+      background: radial-gradient(circle, rgba(255, 255, 255, 0.20) 0%, transparent 68%);
+      filter: blur(44px);
       pointer-events: none;
-      transform: translateZ(-80px);
+      transform: translate3d(calc(var(--px) * -28px), calc(var(--py) * -22px), -90px);
     }
 
     .app-win-card {
@@ -710,26 +713,58 @@
       inset: 0;
       border-radius: 18px;
       overflow: hidden;
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.18);
       background: #060609;
-      box-shadow: 0 34px 90px rgba(0, 0, 0, 0.88), 0 0 44px rgba(255, 255, 255, 0.06);
-      transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease, filter 0.55s ease;
+      box-shadow: 0 34px 90px rgba(0, 0, 0, 0.88), 0 0 46px rgba(255, 255, 255, 0.08);
+      transition: opacity 0.55s ease, filter 0.55s ease, box-shadow 0.4s ease;
       will-change: transform, opacity;
+    }
+
+    .app-win-card.is-switching {
+      transition: transform 0.68s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.55s ease, filter 0.55s ease;
     }
 
     .app-win-card::after {
       content: '';
       position: absolute;
       inset: 0;
-      background: linear-gradient(125deg, rgba(255,255,255,0.09) 0%, transparent 38%);
+      background:
+        radial-gradient(420px circle at var(--glx, 32%) var(--gly, 26%), rgba(255, 255, 255, 0.17) 0%, rgba(255, 255, 255, 0.04) 34%, transparent 64%),
+        linear-gradient(125deg, rgba(255,255,255,0.08) 0%, transparent 40%);
       pointer-events: none;
     }
 
-    .app-win-card img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .app-win-card[data-pos="0"] { z-index: 4; opacity: 1; transform: translate3d(0, 0, 28px) scale(1); }
-    .app-win-card[data-pos="1"] { z-index: 3; opacity: 0.62; filter: brightness(0.68); transform: translate3d(18px, -18px, -36px) scale(0.95); }
-    .app-win-card[data-pos="2"] { z-index: 2; opacity: 0.32; filter: brightness(0.45); transform: translate3d(34px, -34px, -96px) scale(0.90); }
-    .app-win-card[data-pos="hidden"] { z-index: 1; opacity: 0; pointer-events: none; transform: translate3d(-24px, 16px, -120px) scale(0.88); }
+    .app-win-card img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transform: scale(1.06) translate3d(calc(var(--px) * -8px), calc(var(--py) * -6px), 0);
+      will-change: transform;
+    }
+    .app-win-card[data-pos="0"] {
+      z-index: 4;
+      opacity: 1;
+      transform: translate3d(calc(var(--px) * 14px), calc(var(--py) * 10px), 36px) scale(1);
+    }
+    .app-win-card[data-pos="1"] {
+      z-index: 3;
+      opacity: 0.64;
+      filter: brightness(0.68);
+      transform: translate3d(calc(20px + var(--px) * -10px), calc(-20px + var(--py) * -8px), -34px) scale(0.95);
+    }
+    .app-win-card[data-pos="2"] {
+      z-index: 2;
+      opacity: 0.34;
+      filter: brightness(0.45);
+      transform: translate3d(calc(38px + var(--px) * -22px), calc(-38px + var(--py) * -16px), -98px) scale(0.90);
+    }
+    .app-win-card[data-pos="hidden"] {
+      z-index: 1;
+      opacity: 0;
+      pointer-events: none;
+      transform: translate3d(-24px, 16px, -120px) scale(0.88);
+    }
 
     .stack-switcher {
       display: inline-flex;
@@ -2376,27 +2411,61 @@
       const setSlide = (idx) => {
         activeIdx = ((idx % cards.length) + cards.length) % cards.length;
         cards.forEach((c, i) => {
+          c.classList.add('is-switching');
           const offset = (i - activeIdx + cards.length) % cards.length;
           c.setAttribute('data-pos', offset <= 2 ? String(offset) : 'hidden');
         });
+        window.setTimeout(() => {
+          cards.forEach((c) => c.classList.remove('is-switching'));
+        }, 700);
         tabs.forEach((t, i) => t.classList.toggle('active', i === activeIdx));
       };
 
       tabs.forEach((t) => t.addEventListener('click', () => setSlide(parseInt(t.getAttribute('data-slide') || '0', 10))));
+
+      let hovered = false;
+      let localNx = 0, localNy = 0;
+      let curPx = 0, curPy = 0, curRx = 0, curRy = 0;
+
       if (stage) {
         stage.addEventListener('click', () => setSlide(activeIdx + 1));
-        stage.addEventListener('mousemove', (e) => {
-          const r = stage.getBoundingClientRect();
-          const nx = (e.clientX - r.left) / r.width - 0.5;
-          const ny = (e.clientY - r.top) / r.height - 0.5;
-          stage.style.transform = `rotateX(${(-ny * 11).toFixed(2)}deg) rotateY(${(nx * 13).toFixed(2)}deg)`;
-        });
-        stage.addEventListener('mouseleave', () => { stage.style.transform = ''; });
-      }
-      let hovered = false;
-      if (stage) {
         stage.addEventListener('mouseenter', () => { hovered = true; });
         stage.addEventListener('mouseleave', () => { hovered = false; });
+        stage.addEventListener('mousemove', (e) => {
+          const r = stage.getBoundingClientRect();
+          localNx = ((e.clientX - r.left) / r.width - 0.5) * 2;
+          localNy = ((e.clientY - r.top) / r.height - 0.5) * 2;
+        }, { passive: true });
+
+        // Continuous 60fps 3D multi-layer parallax + weightless cosmic float
+        const animateStack = (now) => {
+          const targetPx = hovered ? localNx : pointer.sx * 0.85;
+          const targetPy = hovered ? localNy : pointer.sy * 0.85;
+          const ease = hovered ? 0.11 : 0.065;
+          curPx += (targetPx - curPx) * ease;
+          curPy += (targetPy - curPy) * ease;
+
+          const floatY = Math.sin(now * 0.00115) * 7.5;
+          const floatX = Math.cos(now * 0.00085) * 3.5;
+          const floatRoll = Math.sin(now * 0.00095) * 0.9;
+          const scrollLift = Math.min(window.scrollY * 0.07, 46);
+
+          const targetRx = -curPy * (hovered ? 12 : 7.5) + Math.min(window.scrollY * 0.012, 6);
+          const targetRy = curPx * (hovered ? 14 : 9.0);
+          curRx += (targetRx - curRx) * 0.1;
+          curRy += (targetRy - curRy) * 0.1;
+
+          stage.style.setProperty('--px', curPx.toFixed(4));
+          stage.style.setProperty('--py', curPy.toFixed(4));
+          stage.style.setProperty('--glx', `${(50 + curPx * 38).toFixed(1)}%`);
+          stage.style.setProperty('--gly', `${(46 + curPy * 34).toFixed(1)}%`);
+          stage.style.transform =
+            `translate3d(${(curPx * 12 + floatX).toFixed(2)}px, ${(curPy * 8 + floatY - scrollLift).toFixed(2)}px, 0) ` +
+            `rotateX(${curRx.toFixed(2)}deg) rotateY(${curRy.toFixed(2)}deg) rotateZ(${floatRoll.toFixed(2)}deg)`;
+
+          requestAnimationFrame(animateStack);
+        };
+        requestAnimationFrame(animateStack);
       }
       setInterval(() => { if (!hovered) setSlide(activeIdx + 1); }, 5500);
 
