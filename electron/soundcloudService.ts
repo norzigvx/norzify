@@ -640,7 +640,8 @@ export class SoundCloudService {
     const avatarUrl = user?.avatar_url
       ? String(user.avatar_url).replace('-large.', '-t500x500.')
       : tracks[0]?.coverUrl || null;
-    const bannerUrl = user?.visuals?.visuals?.[0]?.visual_url || avatarUrl;
+    // Only set bannerUrl when SoundCloud actually provides a real profile visual banner (not avatar fallback)
+    const bannerUrl = user?.visuals?.visuals?.[0]?.visual_url || null;
 
     return {
       name: user?.username ? String(user.username) : artistName,

@@ -18,6 +18,7 @@ import {
   dedupAlbums,
   dedupTracksByTitle,
   fetchYandexArtistAlbums,
+  fetchYandexArtistBanner,
   resolveYandexAlbumViaSoundCloud
 } from './yandexArtistService';
 import { getDefaultInstallDir, InstallOptions, runInstallation, runSilentUpdate } from './installerService';
@@ -902,14 +903,23 @@ function registerIpcHandlers(): void {
       }
     }
 
-    // Strict dedup of SoundCloud albums + Yandex Music fallback when SC lacks albums or single releases
+    // Strict dedup of SoundCloud albums + Yandex Music fallback when SC lacks albums/releases or banner
     let mergedAlbums = dedupAlbums(profile.albums || [], 0.85);
     const scAlbumCount = mergedAlbums.filter((a) => (a.kind || (a.trackCount <= 1 ? 'release' : 'album')) === 'album').length;
     const scReleaseCount = mergedAlbums.filter((a) => (a.kind || (a.trackCount <= 1 ? 'release' : 'album')) === 'release').length;
-    if ((scAlbumCount < 2 || scReleaseCount < 2) && cleanName.length >= 2) {
-      const ymAlbums = await fetchYandexArtistAlbums(cleanName, 36).catch(() => []);
+    const needYmAlbums = (scAlbumCount < 2 || scReleaseCount < 2) && cleanName.length >= 2;
+    const needYmBanner = !profile.bannerUrl && cleanName.length >= 2;
+
+    if (needYmAlbums || needYmBanner) {
+      const [ymAlbums, ymBanner] = await Promise.all([
+        needYmAlbums ? fetchYandexArtistAlbums(cleanName, 36).catch(() => [] as any[]) : Promise.resolve([] as any[]),
+        needYmBanner ? fetchYandexArtistBanner(cleanName).catch(() => null) : Promise.resolve(null)
+      ]);
       if (ymAlbums.length > 0) {
         mergedAlbums = dedupAlbums([...mergedAlbums, ...ymAlbums], 0.85);
+      }
+      if (ymBanner && !profile.bannerUrl) {
+        profile.bannerUrl = ymBanner;
       }
     }
     profile.albums = mergedAlbums;

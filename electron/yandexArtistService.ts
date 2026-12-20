@@ -144,6 +144,49 @@ async function findYandexArtistId(artistName: string): Promise<number | null> {
   return Number((exact || results[0]).id) || null;
 }
 
+const ymBannerCache = new Map<string, { url: string | null; expiresAt: number }>();
+
+export async function fetchYandexArtistBanner(artistName: string): Promise<string | null> {
+  const key = normCompact(artistName);
+  if (!key) return null;
+  const cached = ymBannerCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) return cached.url;
+
+  try {
+    const id = await findYandexArtistId(artistName);
+    if (!id) {
+      ymBannerCache.set(key, { url: null, expiresAt: Date.now() + 30 * 60 * 1000 });
+      return null;
+    }
+    const brief = await ymJson(`https://api.music.yandex.net/artists/${id}/brief-info`, 5500);
+    const artist = brief?.result?.artist;
+    const allCovers: any[] = Array.isArray(brief?.result?.allCovers) ? brief.result.allCovers : [];
+
+    // Prefer dedicated artist press photos / banners (from-artist-photos) in original aspect ratio
+    const artistPhotos = allCovers.filter(
+      (c) => c && c.uri && String(c.type || '').toLowerCase() === 'from-artist-photos'
+    );
+    const chosenUri: string | null =
+      artistPhotos[1]?.uri ||
+      artistPhotos[0]?.uri ||
+      (artist?.cover?.uri && String(artist.cover.type || '').toLowerCase() === 'from-artist-photos'
+        ? artist.cover.uri
+        : null) ||
+      artist?.ogImage ||
+      null;
+
+    const bannerUrl = chosenUri ? `https://${String(chosenUri).replace('%%', 'orig')}` : null;
+    if (ymBannerCache.size > 200) {
+      const oldest = ymBannerCache.keys().next().value;
+      if (oldest) ymBannerCache.delete(oldest);
+    }
+    ymBannerCache.set(key, { url: bannerUrl, expiresAt: Date.now() + 60 * 60 * 1000 });
+    return bannerUrl;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchYandexArtistAlbums(artistName: string, limit = 36): Promise<ArtistAlbum[]> {
   const id = await findYandexArtistId(artistName);
   if (!id) return [];
