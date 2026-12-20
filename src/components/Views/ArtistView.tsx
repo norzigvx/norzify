@@ -125,6 +125,7 @@ export const ArtistView: React.FC = () => {
   const [bannerLoadFailed, setBannerLoadFailed] = useState(false);
 
   const [artistAccent, setArtistAccent] = useState<string | null>(null);
+  const [bannerAccent, setBannerAccent] = useState<string | null>(null);
   const tracksSectionRef = useRef<HTMLElement | null>(null);
 
   const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
@@ -140,25 +141,42 @@ export const ArtistView: React.FC = () => {
     setBannerLoadFailed(false);
   }, [activeArtistProfile?.name, activeArtistProfile?.bannerUrl]);
 
-  // Extract artist palette ONLY for OLED / GLOW; other themes strictly use theme bloom color
+  // Extract artist cover + banner palettes ONLY for OLED / GLOW; other themes strictly use theme bloom color
   useEffect(() => {
     let cancelled = false;
     if (!coverDriven) {
-      setArtistAccent(getThemeBloomColor(settings.theme, settings.customTheme));
+      const themeColor = getThemeBloomColor(settings.theme, settings.customTheme);
+      setArtistAccent(themeColor);
+      setBannerAccent(themeColor);
       return;
     }
-    const imgUrl = activeArtistProfile?.avatarUrl || activeArtistProfile?.bannerUrl || null;
-    if (!imgUrl) {
+    const coverSrc = activeArtistProfile?.avatarUrl || null;
+    const bannerSrc = activeArtistProfile?.bannerUrl || coverSrc;
+
+    if (!coverSrc) {
       setArtistAccent(coverBloomColor || '#8B5CF6');
-      return;
+    } else {
+      extractCoverPalette(coverSrc)
+        .then((pal) => {
+          if (!cancelled) setArtistAccent(pal?.cssPrimary || coverBloomColor || '#8B5CF6');
+        })
+        .catch(() => {
+          if (!cancelled) setArtistAccent(coverBloomColor || '#8B5CF6');
+        });
     }
-    extractCoverPalette(imgUrl)
-      .then((pal) => {
-        if (!cancelled) setArtistAccent(pal?.cssPrimary || coverBloomColor || '#8B5CF6');
-      })
-      .catch(() => {
-        if (!cancelled) setArtistAccent(coverBloomColor || '#8B5CF6');
-      });
+
+    if (!bannerSrc) {
+      setBannerAccent(coverBloomColor || '#8B5CF6');
+    } else {
+      extractCoverPalette(bannerSrc)
+        .then((pal) => {
+          if (!cancelled) setBannerAccent(pal?.cssPrimary || pal?.cssSecondary || coverBloomColor || '#8B5CF6');
+        })
+        .catch(() => {
+          if (!cancelled) setBannerAccent(coverBloomColor || '#8B5CF6');
+        });
+    }
+
     return () => {
       cancelled = true;
     };
@@ -167,6 +185,10 @@ export const ArtistView: React.FC = () => {
   const bloomColor = coverDriven
     ? artistAccent || coverBloomColor || '#8B5CF6'
     : getThemeBloomColor(settings.theme, settings.customTheme) || '#8B5CF6';
+
+  const bannerBloomColor = coverDriven
+    ? bannerAccent || bloomColor
+    : bloomColor;
 
   const scrollToTracks = () => {
     window.requestAnimationFrame(() => {
@@ -421,184 +443,190 @@ export const ArtistView: React.FC = () => {
         </button>
       </div>
 
-      {/* ==================== SPLIT ARTIST HEADER: PORTRAIT CARD (LEFT) + BANNER PANEL (RIGHT) ==================== */}
+      {/* ==================== ARTIST HERO: FULL-WIDTH BLURRED BANNER BEHIND PORTRAIT CARD + DUAL BLOOM ==================== */}
       <motion.section
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-        className="flex flex-col md:flex-row items-stretch gap-5 shrink-0"
+        className="relative shrink-0"
       >
-        {/* LEFT: Standalone Portrait Artist Cover Card (with nickname + verified badge on the cover) */}
+        {/* Dual Bloom Layer BEHIND the banner panel: cover bloom (left) + banner bloom (right) */}
         <div
-          className={`relative w-full md:w-[238px] lg:w-[262px] h-[300px] sm:h-[322px] shrink-0 rounded-[28px] overflow-hidden border shadow-2xl ${
-            isLightTheme ? 'border-black/[0.10] bg-zinc-200' : 'border-white/[0.12] bg-zinc-950'
+          aria-hidden="true"
+          className="absolute -inset-2 rounded-[36px] pointer-events-none blur-2xl"
+          style={{
+            background: `radial-gradient(ellipse 46% 90% at 16% 50%, ${bloomRgba(bloomColor, isLightTheme ? 0.32 : 0.48)} 0%, transparent 72%), radial-gradient(ellipse 62% 95% at 74% 50%, ${bloomRgba(bannerBloomColor, isLightTheme ? 0.28 : 0.44)} 0%, transparent 74%)`
+          }}
+        />
+
+        {/* Full-Width Banner Panel sitting behind the portrait card */}
+        <div
+          style={{
+            boxShadow: isLightTheme
+              ? `0 20px 54px rgba(0,0,0,0.10), -18px 0 46px ${bloomRgba(bloomColor, 0.22)}, 18px 0 46px ${bloomRgba(bannerBloomColor, 0.20)}`
+              : `0 26px 68px rgba(0,0,0,0.65), -20px 0 54px ${bloomRgba(bloomColor, 0.30)}, 20px 0 54px ${bloomRgba(bannerBloomColor, 0.28)}`
+          }}
+          className={`relative rounded-[30px] overflow-hidden border p-4 sm:p-5 flex flex-col md:flex-row items-stretch gap-5 ${
+            isLightTheme ? 'border-black/[0.10] bg-zinc-200/80' : 'border-white/[0.11] bg-[#0b0b11]/90'
           }`}
         >
-          {profile.avatarUrl ? (
+          {/* Background Banner Photo (always blurred ~20px, proportional scaling without stretching) */}
+          {hasRealBanner ? (
             <img
-              src={profile.avatarUrl}
+              src={profile.bannerUrl!}
               alt={profile.name}
-              className="absolute inset-0 w-full h-full object-cover object-center select-none"
+              onError={() => setBannerLoadFailed(true)}
+              className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-[20px] pointer-events-none select-none"
             />
           ) : (
-            <div className="absolute inset-0 flex items-center justify-center bg-zinc-900">
-              <Music2 className="w-14 h-14 text-zinc-600" />
-            </div>
+            profile.avatarUrl && (
+              <img
+                src={profile.avatarUrl}
+                alt=""
+                className="absolute inset-0 w-full h-full object-cover object-center scale-110 blur-[20px] opacity-75 pointer-events-none select-none"
+              />
+            )
           )}
 
-          {/* Subtle bottom gradient for crisp readability of nickname on the cover */}
+          {/* Subtle legibility scrim over the blurred banner */}
           <div
             aria-hidden="true"
-            className="absolute inset-x-0 bottom-0 h-[56%] pointer-events-none"
+            className="absolute inset-0 pointer-events-none"
             style={{
-              background:
-                'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.42) 48%, rgba(0,0,0,0.88) 100%)'
+              background: isLightTheme
+                ? 'linear-gradient(180deg, rgba(0,0,0,0.14) 0%, rgba(0,0,0,0.22) 50%, rgba(0,0,0,0.58) 100%)'
+                : 'linear-gradient(180deg, rgba(6,6,12,0.24) 0%, rgba(6,6,12,0.34) 50%, rgba(6,6,12,0.74) 100%)'
             }}
           />
 
-          {/* Artist Name + Official Verified Badge + Followers on the cover */}
-          <div className="absolute inset-x-0 bottom-0 z-10 p-4 sm:p-5 space-y-1.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h1
-                style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
-                className="text-xl sm:text-[22px] font-bold tracking-tight leading-[1.12] text-white break-words max-w-full"
-              >
-                {profile.name}
-              </h1>
-              {profile.verified && <VerifiedBadge size={20} />}
-            </div>
-            <div className="text-[11px] font-medium text-white/75 flex items-center gap-1.5">
-              <Users className="w-3.5 h-3.5 text-white/70 shrink-0" />
-              <span className="truncate">{formatFollowers(profile.followers)}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* RIGHT: Standalone Artist Banner Panel (crisp banner photo without blur/bloom, or lightly blurred cover fallback) */}
-        <div
-          className={`relative flex-1 min-w-0 min-h-[250px] md:h-[300px] sm:h-[322px] rounded-[28px] overflow-hidden border flex flex-col justify-between shadow-2xl ${
-            isLightTheme ? 'border-black/[0.10] bg-zinc-100' : 'border-white/[0.10] bg-[#0b0b10]'
-          }`}
-        >
-          {hasRealBanner ? (
-            <>
-              {/* Real artist banner: proportional scale (object-cover), NO blur, NO bloom */}
+          {/* LEFT: Portrait Artist Profile Card floating in front of the banner panel */}
+          <div
+            style={{
+              boxShadow: `0 18px 44px rgba(0,0,0,0.55), 0 0 28px ${bloomRgba(bloomColor, 0.25)}`
+            }}
+            className="relative z-10 w-full md:w-[232px] lg:w-[254px] h-[296px] sm:h-[316px] shrink-0 rounded-[24px] overflow-hidden border border-white/[0.16] bg-zinc-950"
+          >
+            {profile.avatarUrl ? (
               <img
-                src={profile.bannerUrl!}
+                src={profile.avatarUrl}
                 alt={profile.name}
-                onError={() => setBannerLoadFailed(true)}
-                className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+                className="absolute inset-0 w-full h-full object-cover object-center select-none"
               />
-              {/* Light bottom-only scrim so controls stay legible while keeping the banner crisp */}
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 pointer-events-none"
-                style={{
-                  background:
-                    'linear-gradient(180deg, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.12) 48%, rgba(0,0,0,0.74) 100%)'
-                }}
-              />
-            </>
-          ) : (
-            <>
-              {/* Fallback when no separate artist banner is found: lightly blurred cover */}
-              {profile.avatarUrl && (
-                <img
-                  src={profile.avatarUrl}
-                  alt=""
-                  className="absolute inset-0 w-full h-full object-cover object-center scale-105 blur-[10px] opacity-60 pointer-events-none select-none"
-                />
-              )}
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 pointer-events-none"
-                style={{
-                  background: isLightTheme
-                    ? 'linear-gradient(180deg, rgba(255,255,255,0.22) 0%, rgba(16,16,22,0.72) 100%)'
-                    : 'linear-gradient(180deg, rgba(8,8,14,0.28) 0%, rgba(8,8,14,0.82) 100%)'
-                }}
-              />
-            </>
-          )}
-
-          {/* Top Row inside Banner: Compact Stat Chips */}
-          <div className="relative z-10 p-5 sm:p-6 flex flex-wrap items-center justify-end gap-2">
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-xs font-medium text-white/95">
-              <Music2 className="w-3.5 h-3.5 text-white/80" />
-              <span>{sortedArtistTracks.length} треков</span>
-            </span>
-            {hasAlbums && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-xs font-medium text-white/95">
-                <Disc3 className="w-3.5 h-3.5 text-white/80" />
-                <span>{albumsOnly.length} альб.</span>
-              </span>
+            ) : (
+              <div className="absolute inset-0 flex items-center justify-center bg-zinc-900">
+                <Music2 className="w-14 h-14 text-zinc-600" />
+              </div>
             )}
+
+            {/* Subtle bottom gradient for crisp readability of nickname on the cover */}
+            <div
+              aria-hidden="true"
+              className="absolute inset-x-0 bottom-0 h-[56%] pointer-events-none"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.44) 48%, rgba(0,0,0,0.90) 100%)'
+              }}
+            />
+
+            {/* Artist Name + Official Verified Badge + Followers on the cover */}
+            <div className="absolute inset-x-0 bottom-0 z-10 p-4 sm:p-5 space-y-1.5">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h1
+                  style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
+                  className="text-xl sm:text-[22px] font-bold tracking-tight leading-[1.12] text-white break-words max-w-full"
+                >
+                  {profile.name}
+                </h1>
+                {profile.verified && <VerifiedBadge size={20} />}
+              </div>
+              <div className="text-[11px] font-medium text-white/75 flex items-center gap-1.5">
+                <Users className="w-3.5 h-3.5 text-white/70 shrink-0" />
+                <span className="truncate">{formatFollowers(profile.followers)}</span>
+              </div>
+            </div>
           </div>
 
-          {/* Bottom Row inside Banner: Bio + Action Buttons */}
-          <div className="relative z-10 mt-auto p-5 sm:p-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-            <div className="min-w-0 max-w-xl">
-              {profile.bio && (
-                <p className="text-xs leading-relaxed line-clamp-2 text-white/85 drop-shadow-sm">
-                  {profile.bio}
-                </p>
+          {/* RIGHT: Content Area on top of the full-width blurred banner */}
+          <div className="relative z-10 flex-1 min-w-0 flex flex-col justify-between py-1 sm:py-1.5 pr-1">
+            {/* Top Row: Compact Stat Chips */}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-xs font-medium text-white/95">
+                <Music2 className="w-3.5 h-3.5 text-white/80" />
+                <span>{sortedArtistTracks.length} треков</span>
+              </span>
+              {hasAlbums && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-xs font-medium text-white/95">
+                  <Disc3 className="w-3.5 h-3.5 text-white/80" />
+                  <span>{albumsOnly.length} альб.</span>
+                </span>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-              {sortedArtistTracks.length > 0 && (
-                <>
-                  <motion.button
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.96 }}
-                    onClick={() => playTrack(sortedArtistTracks[0], sortedArtistTracks)}
-                    className="h-11 px-6 rounded-2xl font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors bg-white text-black hover:bg-zinc-200 shadow-lg"
-                  >
-                    <Play className="w-4 h-4 fill-current" />
-                    <span>Слушать</span>
-                  </motion.button>
+            {/* Bottom Row: Bio + Action Buttons */}
+            <div className="mt-auto pt-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+              <div className="min-w-0 max-w-xl">
+                {profile.bio && (
+                  <p className="text-xs leading-relaxed line-clamp-2 text-white/85 drop-shadow-sm">
+                    {profile.bio}
+                  </p>
+                )}
+              </div>
 
-                  <motion.button
-                    whileHover={{ scale: 1.03 }}
-                    whileTap={{ scale: 0.96 }}
-                    onClick={handleShuffleAll}
-                    className="h-11 px-4 rounded-2xl font-semibold text-xs flex items-center gap-2 border cursor-pointer transition-colors bg-black/45 hover:bg-black/65 backdrop-blur-md border-white/20 text-white"
-                    title="Перемешать треки исполнителя"
-                  >
-                    <Shuffle className="w-3.5 h-3.5" />
-                    <span>Вперемешку</span>
-                  </motion.button>
-                </>
-              )}
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                {sortedArtistTracks.length > 0 && (
+                  <>
+                    <motion.button
+                      whileHover={{ scale: 1.03 }}
+                      whileTap={{ scale: 0.96 }}
+                      onClick={() => playTrack(sortedArtistTracks[0], sortedArtistTracks)}
+                      className="h-11 px-6 rounded-2xl font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors bg-white text-black hover:bg-zinc-200 shadow-lg"
+                    >
+                      <Play className="w-4 h-4 fill-current" />
+                      <span>Слушать</span>
+                    </motion.button>
 
-              <motion.button
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.96 }}
-                onClick={() => {
-                  const next = isFollowed
-                    ? followed.filter((a) => a.name.toLowerCase() !== profile.name.toLowerCase())
-                    : [
-                        {
-                          name: profile.name,
-                          avatarUrl: profile.avatarUrl || null,
-                          followedAt: Date.now()
-                        },
-                        ...followed
-                      ];
-                  updateSettings({ followedArtists: next });
-                  setToast(
-                    isFollowed ? `Вы отписались от ${profile.name}` : `Вы подписались на ${profile.name}`
-                  );
-                }}
-                className={`h-11 px-5 rounded-2xl font-semibold text-xs flex items-center gap-2 transition-colors border backdrop-blur-md cursor-pointer ${
-                  isFollowed
-                    ? 'bg-white/20 border-white/35 text-white hover:bg-white/30'
-                    : 'bg-black/45 border-white/20 text-white hover:bg-black/65'
-                }`}
-              >
-                {isFollowed ? <Check className="w-4 h-4 text-emerald-400" /> : <Bell className="w-4 h-4" />}
-                <span>{isFollowed ? 'Вы подписаны' : 'Подписаться'}</span>
-              </motion.button>
+                    <motion.button
+                      whileHover={{ scale: 1.03 }}
+                      whileTap={{ scale: 0.96 }}
+                      onClick={handleShuffleAll}
+                      className="h-11 px-4 rounded-2xl font-semibold text-xs flex items-center gap-2 border cursor-pointer transition-colors bg-black/45 hover:bg-black/65 backdrop-blur-md border-white/20 text-white"
+                      title="Перемешать треки исполнителя"
+                    >
+                      <Shuffle className="w-3.5 h-3.5" />
+                      <span>Вперемешку</span>
+                    </motion.button>
+                  </>
+                )}
+
+                <motion.button
+                  whileHover={{ scale: 1.03 }}
+                  whileTap={{ scale: 0.96 }}
+                  onClick={() => {
+                    const next = isFollowed
+                      ? followed.filter((a) => a.name.toLowerCase() !== profile.name.toLowerCase())
+                      : [
+                          {
+                            name: profile.name,
+                            avatarUrl: profile.avatarUrl || null,
+                            followedAt: Date.now()
+                          },
+                          ...followed
+                        ];
+                    updateSettings({ followedArtists: next });
+                    setToast(
+                      isFollowed ? `Вы отписались от ${profile.name}` : `Вы подписались на ${profile.name}`
+                    );
+                  }}
+                  className={`h-11 px-5 rounded-2xl font-semibold text-xs flex items-center gap-2 transition-colors border backdrop-blur-md cursor-pointer ${
+                    isFollowed
+                      ? 'bg-white/20 border-white/35 text-white hover:bg-white/30'
+                      : 'bg-black/45 border-white/20 text-white hover:bg-black/65'
+                  }`}
+                >
+                  {isFollowed ? <Check className="w-4 h-4 text-emerald-400" /> : <Bell className="w-4 h-4" />}
+                  <span>{isFollowed ? 'Вы подписаны' : 'Подписаться'}</span>
+                </motion.button>
+              </div>
             </div>
           </div>
         </div>
