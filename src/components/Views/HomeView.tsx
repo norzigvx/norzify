@@ -580,6 +580,7 @@ export const HomeView: React.FC = () => {
 
   const activeBloom = currentTrack ? coverBloomColor : isLightTheme ? 'rgb(120, 130, 210)' : 'rgb(165, 175, 255)';
   const showCoverInOrb = Boolean(isWaveActive && currentTrack && currentTrack.coverUrl);
+  const [waveTextParallax, setWaveTextParallax] = useState({ x: 0, y: 0, rx: 0, ry: 0 });
 
   return (
     <div className="relative h-full overflow-hidden">
@@ -588,6 +589,19 @@ export const HomeView: React.FC = () => {
       {/* ==================== EXPANDED COSMIC «МОЯ ВОЛНА» PANEL ==================== */}
       <section className="relative rounded-[34px] overflow-visible">
         <div
+          onMouseMove={(e) => {
+            if (settings.gameMode) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+            const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+            setWaveTextParallax({
+              x: -(nx * 26),
+              y: -(ny * 18),
+              rx: ny * 12,
+              ry: -(nx * 14)
+            });
+          }}
+          onMouseLeave={() => setWaveTextParallax({ x: 0, y: 0, rx: 0, ry: 0 })}
           className={`relative min-h-[520px] sm:min-h-[560px] rounded-[34px] overflow-visible flex flex-col justify-between p-6 sm:p-8 border ${
             isLightTheme
               ? 'bg-white/65 border-black/[0.08]'
@@ -692,7 +706,7 @@ export const HomeView: React.FC = () => {
             )}
           </div>
 
-          {/* ===== BACKGROUND «МОЯ ВОЛНА» WATERMARK (fits strictly inside panel bounds, subtle opacity + inner bloom) ===== */}
+          {/* ===== BACKGROUND «МОЯ ВОЛНА» WATERMARK (3D parallax + strict bounds + inner bloom) ===== */}
           <div
             aria-hidden="true"
             className="absolute inset-x-4 sm:inset-x-8 top-1/2 -translate-y-1/2 z-[5] pointer-events-none select-none overflow-hidden flex items-center justify-center"
@@ -700,8 +714,11 @@ export const HomeView: React.FC = () => {
             <svg
               viewBox="0 0 1200 180"
               preserveAspectRatio="xMidYMid meet"
-              className="w-full max-w-[1160px] h-auto overflow-visible"
-              style={{ opacity: isLightTheme ? 0.065 : 0.055 }}
+              className="w-full max-w-[1160px] h-auto overflow-visible transition-transform duration-200 ease-out will-change-transform"
+              style={{
+                opacity: isLightTheme ? 0.065 : 0.055,
+                transform: `perspective(900px) translate3d(${waveTextParallax.x.toFixed(1)}px, ${waveTextParallax.y.toFixed(1)}px, 0) rotateX(${waveTextParallax.rx.toFixed(2)}deg) rotateY(${waveTextParallax.ry.toFixed(2)}deg)`
+              }}
             >
               <defs>
                 <radialGradient id="my-wave-inner-bloom" cx="50%" cy="50%" r="60%">

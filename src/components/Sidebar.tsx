@@ -761,7 +761,7 @@ export const Sidebar: React.FC = () => {
                           willChange: 'transform, opacity',
                           boxShadow: `0 24px 64px rgba(0,0,0,0.82), 0 0 38px rgba(${zenBloomRgb}, 0.24)`
                         }}
-                        className="absolute left-[calc(100%+14px)] top-1/2 w-[268px] max-h-[380px] rounded-[24px] bg-[#0a0a0f]/92 backdrop-blur-xl border border-white/[0.11] overflow-hidden z-50 flex flex-col origin-left"
+                        className="absolute left-[calc(100%+14px)] top-1/2 w-[268px] max-h-[380px] rounded-[24px] bg-[#0a0a0f]/68 backdrop-blur-2xl border border-white/[0.14] overflow-hidden z-50 flex flex-col origin-left"
                       >
                         <div
                           aria-hidden="true"
@@ -770,23 +770,37 @@ export const Sidebar: React.FC = () => {
                           }}
                           className="pointer-events-none absolute inset-0"
                         />
-                        <div className="relative z-10 flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.06]">
-                          <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-zinc-300">
+                        <div className="relative z-10 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/[0.08]">
+                          <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-zinc-200">
                             Плейлисты
                           </span>
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setZenPlFlyoutOpen(false);
-                              openPlaylistModal();
-                            }}
-                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-medium text-white transition-colors cursor-pointer"
-                            title="Создать плейлист"
-                          >
-                            <Plus className="w-3 h-3" />
-                            <span>Новый</span>
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setZenPlFlyoutOpen(false);
+                                setSpotifyImportModalOpen(true);
+                              }}
+                              className="p-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 hover:text-white transition-colors cursor-pointer"
+                              title="Импорт плейлиста (Spotify / Яндекс / YouTube)"
+                            >
+                              <Download className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setZenPlFlyoutOpen(false);
+                                openPlaylistModal();
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-medium text-white transition-colors cursor-pointer"
+                              title="Создать плейлист"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Новый</span>
+                            </button>
+                          </div>
                         </div>
                         <div className="relative z-10 p-2 overflow-y-auto space-y-1 max-h-[316px]">
                           {allZenPlaylists.length === 0 ? (
