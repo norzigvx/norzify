@@ -617,6 +617,7 @@ function registerIpcHandlers(): void {
     const clean = (s: string) =>
       s
         .toLowerCase()
+        .replace(/ё/g, 'е')
         .replace(/\(prod\.?[^)]*\)|\[prod\.?[^\]]*\]|\(feat\.?[^)]*\)|\(ft\.?[^)]*\)/gi, ' ')
         .replace(/[^\p{L}\p{N}\s]/gu, ' ')
         .replace(/\s+/g, ' ')
@@ -627,7 +628,7 @@ function registerIpcHandlers(): void {
     if (titleWords.length === 0) return false;
     const hay = clean(`${candTitle} ${candArtist}`);
     const matched = titleWords.filter((w) => hay.includes(w)).length;
-    if (titleWords.length <= 2 ? matched < titleWords.length : matched / titleWords.length < 0.7) {
+    if (titleWords.length <= 2 ? matched < titleWords.length : matched / titleWords.length < 0.65) {
       return false;
     }
     const artistWords = clean(reqArtist)
@@ -635,7 +636,8 @@ function registerIpcHandlers(): void {
       .filter((w) => w.length >= 2 && w !== 'artist' && w !== 'unknown');
     if (artistWords.length > 0) {
       const hasArtist = artistWords.some((w) => hay.includes(w));
-      if (!hasArtist && titleWords.length < 2) return false;
+      // Allow Latin/Cyrillic artist spelling differences (e.g. MIA BOYKA vs МИА БОЙКА) when title matches cleanly
+      if (!hasArtist && titleWords.length < 2 && matched < titleWords.length) return false;
     }
     return true;
   };
@@ -648,14 +650,20 @@ function registerIpcHandlers(): void {
         });
         return audioServer.registerStream(info);
       } catch (err: any) {
-        // SoundCloud Go+ 30s preview or unavailable -> fetch matching full studio track from YouTube
-        const ytMatches = await ytdlp.search(`${track.artist} ${track.title}`, 'youtube', 5).catch(() => []);
-        const validYt = ytMatches.find((m) =>
+        // SoundCloud Go+ 30s preview or geo-blocked official track -> fetch matching full studio track from YouTube
+        const ytMatches = await ytdlp.search(`${track.artist} ${track.title}`, 'youtube', 6).catch(() => []);
+        const strictCandidates = ytMatches.filter((m) =>
           isYtFallbackMatch(m.title, m.artist, track.title, track.artist)
         );
-        if (validYt?.sourceUrl) {
-          const ytInfo = await ytdlp.getStreamInfo(validYt.sourceUrl);
-          return audioServer.registerStream(ytInfo);
+        const orderedYt = strictCandidates.length > 0 ? strictCandidates : ytMatches.slice(0, 2);
+        for (const cand of orderedYt.slice(0, 3)) {
+          if (!cand?.sourceUrl) continue;
+          try {
+            const ytInfo = await ytdlp.getStreamInfo(cand.sourceUrl);
+            return audioServer.registerStream(ytInfo);
+          } catch {
+            // try next candidate
+          }
         }
         throw new Error(
           err?.message === 'SC_SNIPPED_ONLY'

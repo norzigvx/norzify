@@ -744,35 +744,58 @@ export class SoundCloudService {
     try {
       const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
       const origLower = title.toLowerCase();
-      const query = `${artist} ${cleanTitle}`.trim();
-      const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query)}&client_id=${cid}&limit=20`;
-      const res = await fetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
-        signal: AbortSignal.timeout(4500)
-      });
-      if (!res.ok) return null;
-      const data: any = await res.json();
-      const items: any[] = Array.isArray(data?.collection) ? data.collection : [];
-
       const modWords = ['slowed', 'reverb', 'nightcore', 'sped up', '8d', 'instrumental', 'karaoke', 'cover', 'remix'];
       const wantModified = modWords.some((w) => origLower.includes(w));
 
-      const candidates = items
-        .filter((item) => {
-          if (this.isItemSnipped(item)) return false;
-          const durMs = Number(item?.duration) || 0;
-          if (durMs < 60000) return false;
-          const tLower = String(item?.title || '').toLowerCase();
-          if (!wantModified && modWords.some((w) => tLower.includes(w))) return false;
-          const candArtist = String(item?.publisher_metadata?.artist || item?.user?.username || '');
-          if (!this.isReasonableMatch(String(item?.title || ''), candArtist, title, artist)) return false;
-          if (expectedDurSec > 60) {
-            const dSec = durMs / 1000;
-            if (Math.abs(dSec - expectedDurSec) > Math.max(35, expectedDurSec * 0.25)) return false;
-          }
-          return true;
-        })
-        .sort((a, b) => (Number(b.playback_count) || 0) - (Number(a.playback_count) || 0));
+      const fetchQuery = async (q: string): Promise<any[]> => {
+        if (!q) return [];
+        const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(q)}&client_id=${cid}&limit=20`;
+        const res = await fetch(url, {
+          headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+          signal: AbortSignal.timeout(4500)
+        });
+        if (!res.ok) return [];
+        const data: any = await res.json();
+        return Array.isArray(data?.collection) ? data.collection : [];
+      };
+
+      const filterItems = (items: any[], relaxedArtist = false) =>
+        items
+          .filter((item) => {
+            if (!item || item.policy === 'BLOCK' || this.isItemSnipped(item)) return false;
+            const trs: any[] = item?.media?.transcodings || [];
+            const hasPlayable = trs.some((t) => !t?.snipped && !String(t?.url || '').includes('/preview/'));
+            if (!hasPlayable) return false;
+            const durMs = Number(item?.duration) || 0;
+            if (durMs < 60000) return false;
+            const tLower = String(item?.title || '').toLowerCase();
+            if (!wantModified && modWords.some((w) => tLower.includes(w))) return false;
+            const candArtist = String(item?.publisher_metadata?.artist || item?.user?.username || '');
+            if (!this.isReasonableMatch(String(item?.title || ''), candArtist, title, relaxedArtist ? '' : artist)) {
+              return false;
+            }
+            if (expectedDurSec > 60) {
+              const dSec = durMs / 1000;
+              if (Math.abs(dSec - expectedDurSec) > Math.max(40, expectedDurSec * 0.28)) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => (Number(b.playback_count) || 0) - (Number(a.playback_count) || 0));
+
+      const primaryItems = await fetchQuery(`${artist} ${cleanTitle}`.trim());
+      let candidates = filterItems(primaryItems, false);
+
+      // Fallback for official tracks uploaded under Cyrillic/Latin alias (e.g. MIA BOYKA / МИА БОЙКА)
+      if (candidates.length === 0 && cleanTitle.length >= 2) {
+        candidates = filterItems(primaryItems, true);
+      }
+      if (candidates.length === 0 && cleanTitle.length >= 3) {
+        const titleOnlyItems = await fetchQuery(cleanTitle);
+        candidates = filterItems(titleOnlyItems, false);
+        if (candidates.length === 0) {
+          candidates = filterItems(titleOnlyItems, true);
+        }
+      }
 
       if (candidates.length === 0) return null;
       const best = candidates[0];
@@ -847,8 +870,13 @@ export class SoundCloudService {
       }
     }
 
-    // If this track is a 30-second Go+ preview, automatically substitute a full unofficial upload or YouTube!
-    if (isSnipped) {
+    // If this track is a 30-second Go+ preview OR geo-blocked (no playable non-preview transcodings),
+    // automatically substitute a full playable SoundCloud upload before falling back to YouTube!
+    const hasPlayableDirect =
+      Array.isArray(transcodings) &&
+      transcodings.some((t) => !t.snipped && !String(t.url || '').includes('/preview/'));
+
+    if (isSnipped || !hasPlayableDirect) {
       const altUrl = resolvedMeta?.title
         ? await this.findFullUnofficialAlternative(
             resolvedMeta.title,
@@ -857,7 +885,7 @@ export class SoundCloudService {
           )
         : null;
       const altTranscodings = altUrl ? this.getCachedTranscodings(altUrl) : undefined;
-      if (altUrl && altTranscodings) {
+      if (altUrl && altTranscodings && altTranscodings.length > 0) {
         targetUrl = altUrl;
         transcodings = altTranscodings;
         isSnipped = false;
