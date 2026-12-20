@@ -2,11 +2,25 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import zlib from 'zlib';
+import crypto from 'crypto';
 import { app } from 'electron';
 import { spawn } from 'child_process';
 
 const SUPABASE_URL = 'https://npncfsowrcdmriidzmhd.supabase.co';
 const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_yatXrBCKpwxHI-101VmPjw_dOmMzd7h';
+
+// Ed25519 public key for cryptographic verification of update packages (N-05)
+const UPDATE_SIGNING_PUBLIC_KEY = `-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEADFW2ke/mBjbZ/VWbvfW6YJtrpS3WNm6WSpHoChbxgbU=
+-----END PUBLIC KEY-----`;
+
+const ALLOWED_UPDATE_URL_PREFIXES = [
+  'https://npncfsowrcdmriidzmhd.supabase.co/storage/v1/object/public/updates/',
+  'https://github.com/norzigvx/norzify/releases/'
+];
+
+let lastCheckedSignature: string | null = null;
+let lastCheckedDownloadUrl: string | null = null;
 
 export interface UpdateInfo {
   available: boolean;
@@ -17,6 +31,7 @@ export interface UpdateInfo {
   notes?: string;
   downloadUrl?: string;
   fileSizeMb?: number;
+  signature?: string;
   error?: string;
 }
 
@@ -92,6 +107,11 @@ export async function checkForAppUpdates(): Promise<UpdateInfo> {
       latestBuild > currentBuild ||
       (latestBuild === 0 && compareVersions(latestVersion, currentVersion) > 0);
 
+    const dlUrl = String(latest.download_url);
+    const sig = latest.signature ? String(latest.signature).trim() : undefined;
+    lastCheckedDownloadUrl = dlUrl;
+    lastCheckedSignature = sig || null;
+
     return {
       available: isNewer,
       currentVersion,
@@ -99,8 +119,9 @@ export async function checkForAppUpdates(): Promise<UpdateInfo> {
       latestVersion,
       latestBuild,
       notes: String(latest.notes || ''),
-      downloadUrl: String(latest.download_url),
-      fileSizeMb: latest.file_size_mb ? Number(latest.file_size_mb) : undefined
+      downloadUrl: dlUrl,
+      fileSizeMb: latest.file_size_mb ? Number(latest.file_size_mb) : undefined,
+      signature: sig
     };
   } catch (err: any) {
     return {
@@ -115,10 +136,16 @@ export async function checkForAppUpdates(): Promise<UpdateInfo> {
 export async function downloadAndInstallUpdate(
   downloadUrl: string,
   onProgress: (p: UpdateProgress) => void,
-  onBeforeQuit: () => void
+  onBeforeQuit: () => void,
+  expectedSignature?: string
 ): Promise<void> {
-  if (!downloadUrl || !/^https?:\/\//i.test(downloadUrl)) {
-    throw new Error('Некорректная ссылка на обновление');
+  if (!downloadUrl || !ALLOWED_UPDATE_URL_PREFIXES.some((p) => downloadUrl.startsWith(p))) {
+    throw new Error('Заблокирована недоверенная ссылка на обновление');
+  }
+
+  const sigBase64 = (expectedSignature || (downloadUrl === lastCheckedDownloadUrl ? lastCheckedSignature : '') || '').trim();
+  if (!sigBase64) {
+    throw new Error('Обновление отклонено: отсутствует цифровая подпись Ed25519');
   }
 
   const tmpDir = path.join(os.tmpdir(), 'norzify-update');
@@ -164,6 +191,18 @@ export async function downloadAndInstallUpdate(
   const rawBuf = Buffer.concat(chunks);
   if (rawBuf.length < 100_000) {
     throw new Error('Скачанный файл обновления повреждён или слишком мал');
+  }
+
+  // Cryptographically verify Ed25519 signature of the downloaded update package before executing/extracting!
+  onProgress({ percent: 84, stage: 'Проверка цифровой подписи Ed25519...' });
+  let sigValid = false;
+  try {
+    sigValid = crypto.verify(null, rawBuf, UPDATE_SIGNING_PUBLIC_KEY, Buffer.from(sigBase64, 'base64'));
+  } catch {
+    sigValid = false;
+  }
+  if (!sigValid) {
+    throw new Error('Обновление отклонено: неверная цифровая подпись пакета (Ed25519)');
   }
 
   const cleanUrl = downloadUrl.split('?')[0].toLowerCase();

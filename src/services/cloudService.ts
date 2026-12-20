@@ -233,79 +233,41 @@ export async function hasCloudSession(): Promise<boolean> {
   }
 }
 
-function deriveGoogleBridgePassword(email: string): string {
-  // Deterministic high-entropy bridge secret for Google-verified emails
-  const norm = email.trim().toLowerCase();
-  let hash = 2166136261;
-  for (let i = 0; i < norm.length; i++) {
-    hash ^= norm.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `NrzGgl_${(hash >>> 0).toString(16)}_${norm.length * 7331}!#9`;
-}
-
 /**
- * Bridges a Google-OAuth-verified user into a real Supabase Auth session
- * so Google users get full Cloud Profiles, Friends, Cloud Stats, and Listen Together Rooms!
+ * Authenticates a Google-OAuth user into Supabase using a cryptographically verified Google OpenID id_token.
+ * Zero predictable/derived passwords are ever created or used.
  */
 export async function syncGoogleUserToCloud(
   emailRaw: string,
   displayName: string,
   avatarUrl: string | null,
-  _mode: 'login' | 'register'
+  idToken?: string
 ): Promise<UserAccount> {
   const email = emailRaw.trim().toLowerCase();
-  const bridgePass = deriveGoogleBridgePassword(email);
-
-  let userId: string | null = null;
-
-  // Always try signing in first: whether the user clicked "Войти через Google" or "Регистрация через Google",
-  // Google already authenticated them, so if the cloud account exists, sign them in immediately on the 1st try!
-  const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
-    email,
-    password: bridgePass
-  });
-
-  if (signInData.session?.user) {
-    userId = signInData.session.user.id;
-  } else {
-    // Account doesn't exist in cloud yet (or needs creation) -> create it cleanly on the 1st try
-    const { data: signUpData, error: signUpErr } = await supabase.auth.signUp({
-      email,
-      password: bridgePass,
-      options: {
-        data: { display_name: displayName, provider: 'google' }
-      }
-    });
-
-    if (signUpData.session?.user) {
-      userId = signUpData.session.user.id;
-    } else if (signUpData.user && !signUpData.session) {
-      // If Supabase Confirm Email is enabled, prompt OTP confirmation cleanly
-      throw new Error('OTP_REQUIRED:Мы отправили код подтверждения на вашу почту. Введите его ниже.');
-    } else if (signUpErr && signUpErr.message.toLowerCase().includes('already')) {
-      // Retry sign-in once in case of race condition; if password differs, this email was registered with email+password
-      const { data: retryData } = await supabase.auth.signInWithPassword({
-        email,
-        password: bridgePass
-      });
-      if (retryData.session?.user) {
-        userId = retryData.session.user.id;
-      } else {
-        throw new Error('Этот email уже зарегистрирован по почте и паролю. Войдите с паролем.');
-      }
-    } else {
-      throw new Error(translateAuthError(signUpErr?.message || signInErr?.message || 'Не удалось войти через Google'));
-    }
+  if (!idToken || !idToken.trim()) {
+    throw new Error('Отсутствует Google id_token — повторите вход через Google');
   }
 
-  if (!userId) throw new Error('Не удалось получить облачную сессию Supabase');
+  const { data, error } = await supabase.auth.signInWithIdToken({
+    provider: 'google',
+    token: idToken.trim()
+  });
 
-  const profile = await ensureProfileRow(userId, email, displayName);
+  if (error || !data.session?.user) {
+    const rawMsg = error?.message || '';
+    if (rawMsg.toLowerCase().includes('provider is not enabled')) {
+      throw new Error('Google-провайдер не включён в Supabase (Authentication → Providers → Google)');
+    }
+    throw new Error(translateAuthError(rawMsg || 'Не удалось выполнить вход через Google ID Token'));
+  }
+
+  const userId = data.session.user.id;
+  const verifiedEmail = (data.session.user.email || email).trim().toLowerCase();
+  const profile = await ensureProfileRow(userId, verifiedEmail, displayName);
   if (avatarUrl && !profile.avatar_url) {
     const { data: updated } = await supabase
       .from('profiles')
-      .update({ avatar_url: avatarUrl, provider: 'google' })
+      .update({ avatar_url: avatarUrl })
       .eq('id', userId)
       .select('*')
       .single();
@@ -502,13 +464,6 @@ export async function switchToSavedAccount(entry: SavedAccountEntry): Promise<Us
     } catch {
       // fall through
     }
-  }
-
-  // 3. Google accounts can re-authenticate silently via deterministic cloud bridge!
-  if (entry.provider === 'google' && entry.email) {
-    const bridged = await syncGoogleUserToCloud(entry.email, entry.displayName, entry.avatarUrl, 'login');
-    await saveCurrentAccountSession(bridged);
-    return bridged;
   }
 
   throw new Error('SESSION_EXPIRED');
@@ -1367,7 +1322,7 @@ export async function searchCloudUsers(queryRaw: string): Promise<CloudProfile[]
 
   if (trimmed === '*') {
     const { data: rows } = await supabase
-      .from('profiles')
+      .from('profiles_public')
       .select('*')
       .order('created_at', { ascending: false })
       .limit(100);
@@ -1375,7 +1330,7 @@ export async function searchCloudUsers(queryRaw: string): Promise<CloudProfile[]
   }
 
   const { data: rows } = await supabase
-    .from('profiles')
+    .from('profiles_public')
     .select('*')
     .or(`username.ilike.%${q}%,display_name.ilike.%${q}%,numeric_id.eq.${q}`)
     .limit(12);
@@ -1399,7 +1354,7 @@ export async function getCloudFriendships(): Promise<FriendshipItem[]> {
   const otherIds = Array.from(
     new Set(rows.map((r: any) => (r.requester_id === myId ? r.addressee_id : r.requester_id)))
   );
-  const { data: profiles } = await supabase.from('profiles').select('*').in('id', otherIds);
+  const { data: profiles } = await supabase.from('profiles_public').select('*').in('id', otherIds);
   const byId = new Map<string, CloudProfile>();
   for (const p of (profiles || []) as CloudProfile[]) byId.set(p.id, p);
 
@@ -1433,7 +1388,7 @@ export async function getCloudUserFriends(targetUserId: string): Promise<CloudPr
     const uniq = Array.from(new Set(friendIds));
     if (uniq.length === 0) return [];
 
-    const { data: profiles } = await supabase.from('profiles').select('*').in('id', uniq);
+    const { data: profiles } = await supabase.from('profiles_public').select('*').in('id', uniq);
     return (profiles || []) as CloudProfile[];
   } catch {
     return [];
@@ -1476,7 +1431,7 @@ export async function getCloudMutualFriends(targetUserId: string): Promise<Cloud
     const uniq = Array.from(new Set(mutualIds));
     if (uniq.length === 0) return [];
 
-    const { data: profiles } = await supabase.from('profiles').select('*').in('id', uniq);
+    const { data: profiles } = await supabase.from('profiles_public').select('*').in('id', uniq);
     return (profiles || []) as CloudProfile[];
   } catch {
     return [];
@@ -1919,7 +1874,7 @@ export async function getIncomingPlaylistShares(): Promise<PlaylistShareItem[]> 
     const plIds = Array.from(new Set(shares.map((s: any) => s.playlist_id)));
 
     const [{ data: profs }, { data: pls }] = await Promise.all([
-      supabase.from('profiles').select('*').in('id', ownerIds),
+      supabase.from('profiles_public').select('*').in('id', ownerIds),
       supabase.from('cloud_playlists').select('*').in('id', plIds)
     ]);
 
@@ -1963,7 +1918,7 @@ export async function getAcceptedSharedPlaylists(): Promise<PlaylistShareItem[]>
     const plIds = Array.from(new Set(shares.map((s: any) => s.playlist_id)));
 
     const [{ data: profs }, { data: pls }] = await Promise.all([
-      supabase.from('profiles').select('*').in('id', ownerIds),
+      supabase.from('profiles_public').select('*').in('id', ownerIds),
       supabase.from('cloud_playlists').select('*').in('id', plIds)
     ]);
 

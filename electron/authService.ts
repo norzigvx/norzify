@@ -247,62 +247,12 @@ export class AuthService {
     return toPublicUser(user);
   }
 
-  async sendEmailCode(emailRaw: string): Promise<{ sent: boolean; previewCode?: string; message: string }> {
-    const email = emailRaw.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      throw new Error('Введите корректный адрес электронной почты');
-    }
-
-    const code = String(crypto.randomInt(100000, 999999));
-    this.pendingCodes.set(email, {
-      email,
-      code,
-      expiresAt: Date.now() + 10 * 60 * 1000
-    });
-
-    return {
-      sent: true,
-      previewCode: code,
-      message: `Код подтверждения отправлен на ${email}`
-    };
+  async sendEmailCode(_emailRaw: string): Promise<{ sent: boolean; message: string }> {
+    throw new Error('Используйте облачное подтверждение почты (Supabase OTP)');
   }
 
-  verifyEmailCode(emailRaw: string, codeRaw: string, displayName?: string): UserAccount {
-    const email = emailRaw.trim().toLowerCase();
-    const code = codeRaw.trim();
-    const pending = this.pendingCodes.get(email);
-    if (!pending || pending.expiresAt < Date.now()) {
-      throw new Error('Срок действия кода истёк. Запросите новый код.');
-    }
-    if (pending.code !== code) {
-      throw new Error('Неверный 6-значный код');
-    }
-    this.pendingCodes.delete(email);
-
-    let user = this.users.get(email);
-    if (!user) {
-      const handleBase = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 16) || 'listener';
-      user = {
-        id: `usr_${crypto.randomBytes(6).toString('hex')}`,
-        numericId: generateNumericId(),
-        email,
-        displayName: (displayName || handleBase).trim(),
-        username: handleBase.toLowerCase(),
-        bio: '',
-        statusText: '',
-        avatarUrl: null,
-        bannerUrl: null,
-        backgroundUrl: null,
-        accentColor: '#FFFFFF',
-        provider: 'email',
-        badge: '',
-        createdAt: Date.now()
-      };
-      this.users.set(email, user);
-    }
-    this.currentUser = user;
-    this.save();
-    return toPublicUser(user);
+  verifyEmailCode(_emailRaw: string, _codeRaw: string, _displayName?: string): UserAccount {
+    throw new Error('Локальный код подтверждения отключён из соображений безопасности');
   }
 
   /**
@@ -310,7 +260,7 @@ export class AuthService {
    * - mode === 'login': fails if Google account is not yet registered in Norzify
    * - mode === 'register': fails if Google account already exists in Norzify
    */
-  async signInWithGoogle(_mode: 'login' | 'register' = 'login'): Promise<UserAccount> {
+  async signInWithGoogle(_mode: 'login' | 'register' = 'login'): Promise<UserAccount & { idToken?: string }> {
     const clientId = this.googleConfig.clientId || process.env.GOOGLE_CLIENT_ID || DEFAULT_GOOGLE_CLIENT_ID;
     const clientSecret = this.googleConfig.clientSecret || process.env.GOOGLE_CLIENT_SECRET || DEFAULT_GOOGLE_CLIENT_SECRET;
     if (!clientId || !clientSecret) {
@@ -401,6 +351,11 @@ export class AuthService {
     if (!userRes.ok) throw new Error('Не удалось загрузить профиль Google');
     const profile: any = await userRes.json();
 
+    const idToken = String(tokenJson.id_token || '').trim();
+    if (!idToken) {
+      throw new Error('Google не вернул id_token для безопасного входа');
+    }
+
     const email = String(profile.email || '').toLowerCase();
     if (!email) throw new Error('Google не вернул адрес электронной почты');
 
@@ -417,7 +372,7 @@ export class AuthService {
       }
       this.currentUser = existing;
       this.save();
-      return toPublicUser(existing);
+      return { ...toPublicUser(existing), idToken };
     }
 
     const handleBase = email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').slice(0, 16) || 'googleuser';
@@ -440,7 +395,7 @@ export class AuthService {
     this.users.set(email, created);
     this.currentUser = created;
     this.save();
-    return toPublicUser(created);
+    return { ...toPublicUser(created), idToken };
   }
 
   updateProfile(

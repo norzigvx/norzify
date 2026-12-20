@@ -302,7 +302,7 @@ export const AuthModal: React.FC = () => {
           localGoogle.email,
           localGoogle.displayName,
           localGoogle.avatarUrl,
-          gMode
+          (localGoogle as any).idToken
         );
         setUser(finalAccount);
         closeAuthModal();

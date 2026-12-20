@@ -19,26 +19,101 @@ const MIME_MAP: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.png': 'image/png',
-  '.webp': 'image/webp'
+  '.webp': 'image/webp',
+  '.gif': 'image/gif'
 };
 
+const ALLOWED_MEDIA_HOST_SUFFIXES = [
+  'sndcdn.com',
+  'soundcloud.com',
+  'soundcloud.cloud',
+  'googlevideo.com',
+  'ytimg.com',
+  'ggpht.com',
+  'yandex.net',
+  'yandex.ru',
+  'supabase.co',
+  'googleusercontent.com',
+  'scdn.co',
+  'mzstatic.com',
+  'deezer.com',
+  'dzcdn.net',
+  'akamaized.net',
+  'cloudfront.net',
+  'fastly.net'
+];
+
+function isAllowedRemoteMediaUrl(rawUrl: string): boolean {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase().replace(/\.$/, '');
+    if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) return false;
+    // Block raw IPv4 / IPv6 literals (loopback, RFC1918, cloud metadata 169.254.169.254, etc.)
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(':')) return false;
+    return ALLOWED_MEDIA_HOST_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`));
+  } catch {
+    return false;
+  }
+}
+
+function getAllowedCorsOrigin(req: http.IncomingMessage): string | null {
+  const origin = req.headers.origin;
+  if (!origin) return null;
+  if (origin === 'null') return 'null';
+  if (/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return origin;
+  return null;
+}
+
 /**
- * High-speed Local HTTP Streaming & HLS CORS Proxy:
- * - Persistent Keep-Alive HTTPS agent (reuses TCP/TLS sockets for ~50ms segment & Range seeks!)
- * - /file?path=...         -> Local Hi-Res files with full HTTP 206 byte-range seeking
- * - /stream/<token>        -> Direct progressive HTTP audio (YouTube m4a/webm, SoundCloud MP3)
- * - /hls/<token>.m3u8      -> Rewrites HLS .m3u8 playlist URLs through /raw for native hls.js MSE playback
- * - /raw?url=...           -> Ultra-fast Keep-Alive CORS passthrough for HLS media segments
+ * High-speed Local HTTP Streaming & HLS CORS Proxy (hardened):
+ * - Per-session secret token (?st=...) required on every endpoint
+ * - /file?path=...         -> Local audio/image files strictly checked via realpath against allowlist
+ * - /stream/<token>        -> Direct progressive HTTP audio
+ * - /hls/<token>.m3u8      -> Rewrites HLS .m3u8 playlist URLs through /raw with session token
+ * - /raw?url=...           -> HTTPS-only media CDN allowlist proxy (blocks SSRF & private IPs)
  */
 export class LocalAudioServer {
   private server: http.Server | null = null;
   private port = 0;
+  private readonly sessionToken = crypto.randomBytes(24).toString('hex');
+  private allowedLocalFiles = new Set<string>();
+  private allowedRoots: string[] = [];
   private streamTokens = new Map<string, ResolvedStream>();
   private m3u8Cache = new Map<string, { body: string; expiresAt: number }>();
   private segmentCache = new Map<string, { buf: Buffer; contentType: string; expiresAt: number }>();
   private httpsAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 32, maxFreeSockets: 10 });
   private httpAgent = new http.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 32, maxFreeSockets: 10 });
   private onStreamInvalidated?: (sourceUrl: string) => void;
+
+  allowRootDir(dirPath: string): void {
+    try {
+      if (!dirPath || !fs.existsSync(dirPath)) return;
+      const real = fs.realpathSync(dirPath);
+      const norm = real.endsWith(path.sep) ? real : real + path.sep;
+      const key = process.platform === 'win32' ? norm.toLowerCase() : norm;
+      if (!this.allowedRoots.includes(key)) {
+        this.allowedRoots.push(key);
+      }
+    } catch {
+      // ignore invalid dir
+    }
+  }
+
+  private isAllowedLocalFile(filePath: string): string | null {
+    try {
+      const ext = path.extname(filePath).toLowerCase();
+      if (!MIME_MAP[ext]) return null;
+      if (!fs.existsSync(filePath)) return null;
+      const real = fs.realpathSync(filePath);
+      const cmp = process.platform === 'win32' ? real.toLowerCase() : real;
+      if (this.allowedLocalFiles.has(cmp)) return real;
+      if (this.allowedRoots.some((root) => cmp.startsWith(root))) return real;
+      return null;
+    } catch {
+      return null;
+    }
+  }
 
   setOnStreamInvalidated(cb: (sourceUrl: string) => void): void {
     this.onStreamInvalidated = cb;
@@ -47,9 +122,13 @@ export class LocalAudioServer {
   async start(): Promise<number> {
     return new Promise((resolve, reject) => {
       this.server = http.createServer((req, res) => {
-        res.setHeader('Access-Control-Allow-Origin', '*');
+        const corsOrigin = getAllowedCorsOrigin(req);
+        if (corsOrigin) {
+          res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+          res.setHeader('Vary', 'Origin');
+        }
         res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-        res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type');
+        res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type, X-Norzi-Token');
         res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Accept-Ranges, Content-Length, Content-Type');
 
         if (req.method === 'OPTIONS') {
@@ -58,17 +137,35 @@ export class LocalAudioServer {
           return;
         }
 
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          res.writeHead(405);
+          res.end('Method not allowed');
+          return;
+        }
+
         try {
           const parsed = new URL(req.url || '/', `http://127.0.0.1:${this.port}`);
+          const providedToken = parsed.searchParams.get('st') || String(req.headers['x-norzi-token'] || '');
+          if (providedToken !== this.sessionToken) {
+            res.writeHead(403);
+            res.end('Forbidden');
+            return;
+          }
 
           if (parsed.pathname === '/file') {
             const filePath = parsed.searchParams.get('path');
-            if (!filePath || !fs.existsSync(filePath)) {
-              res.writeHead(404);
-              res.end('File not found');
+            if (!filePath) {
+              res.writeHead(400);
+              res.end('Missing path');
               return;
             }
-            this.serveLocalFile(filePath, req, res);
+            const safeRealPath = this.isAllowedLocalFile(filePath);
+            if (!safeRealPath) {
+              res.writeHead(403);
+              res.end('Forbidden');
+              return;
+            }
+            this.serveLocalFile(safeRealPath, req, res);
             return;
           }
 
@@ -79,14 +176,20 @@ export class LocalAudioServer {
               res.end('Missing url');
               return;
             }
+            if (!isAllowedRemoteMediaUrl(targetUrl)) {
+              res.writeHead(403);
+              res.end('Forbidden host');
+              return;
+            }
             const cachedSeg = this.segmentCache.get(targetUrl);
             if (cachedSeg && cachedSeg.expiresAt > Date.now() && !req.headers.range) {
-              res.writeHead(200, {
-                'Access-Control-Allow-Origin': '*',
+              const hdrs: Record<string, string> = {
                 'Content-Type': cachedSeg.contentType,
                 'Content-Length': String(cachedSeg.buf.length),
                 'Cache-Control': 'public, max-age=300'
-              });
+              };
+              if (corsOrigin) hdrs['Access-Control-Allow-Origin'] = corsOrigin;
+              res.writeHead(200, hdrs);
               res.end(cachedSeg.buf);
               return;
             }
@@ -102,7 +205,7 @@ export class LocalAudioServer {
               res.end('HLS token expired');
               return;
             }
-            this.serveRewrittenM3u8(info, res);
+            this.serveRewrittenM3u8(info, req, res);
             return;
           }
 
@@ -142,7 +245,17 @@ export class LocalAudioServer {
   }
 
   getLocalFileUrl(filePath: string): string {
-    return `http://127.0.0.1:${this.port}/file?path=${encodeURIComponent(filePath)}`;
+    try {
+      const ext = path.extname(filePath).toLowerCase();
+      if (MIME_MAP[ext] && fs.existsSync(filePath)) {
+        const real = fs.realpathSync(filePath);
+        const key = process.platform === 'win32' ? real.toLowerCase() : real;
+        this.allowedLocalFiles.add(key);
+      }
+    } catch {
+      // ignore
+    }
+    return `http://127.0.0.1:${this.port}/file?path=${encodeURIComponent(filePath)}&st=${this.sessionToken}`;
   }
 
   registerStream(info: ResolvedStream): string {
@@ -155,9 +268,9 @@ export class LocalAudioServer {
     if (info.isHls) {
       // Pre-warm m3u8 + first audio segment immediately in background
       this.warmHlsStream(info).catch(() => {});
-      return `http://127.0.0.1:${this.port}/hls/${token}.m3u8`;
+      return `http://127.0.0.1:${this.port}/hls/${token}.m3u8?st=${this.sessionToken}`;
     }
-    return `http://127.0.0.1:${this.port}/stream/${token}`;
+    return `http://127.0.0.1:${this.port}/stream/${token}?st=${this.sessionToken}`;
   }
 
   /**
@@ -190,12 +303,12 @@ export class LocalAudioServer {
         return line.replace(/URI="([^"]+)"/g, (_, uri) => {
           const abs = new URL(uri, base).toString();
           if (firstSegments.length < 2) firstSegments.push(abs);
-          return `URI="http://127.0.0.1:${this.port}/raw?url=${encodeURIComponent(abs)}"`;
+          return `URI="http://127.0.0.1:${this.port}/raw?url=${encodeURIComponent(abs)}&st=${this.sessionToken}"`;
         });
       }
       const abs = new URL(trimmed, base).toString();
       if (firstSegments.length < 2) firstSegments.push(abs);
-      return `http://127.0.0.1:${this.port}/raw?url=${encodeURIComponent(abs)}`;
+      return `http://127.0.0.1:${this.port}/raw?url=${encodeURIComponent(abs)}&st=${this.sessionToken}`;
     });
 
     const rewritten = lines.join('\n');
@@ -232,14 +345,20 @@ export class LocalAudioServer {
     return rewritten;
   }
 
-  private async serveRewrittenM3u8(info: ResolvedStream, res: http.ServerResponse): Promise<void> {
+  private async serveRewrittenM3u8(
+    info: ResolvedStream,
+    req: http.IncomingMessage,
+    res: http.ServerResponse
+  ): Promise<void> {
     try {
       const rewritten = await this.warmHlsStream(info);
-      res.writeHead(200, {
-        'Access-Control-Allow-Origin': '*',
+      const corsOrigin = getAllowedCorsOrigin(req);
+      const hdrs: Record<string, string> = {
         'Content-Type': 'application/vnd.apple.mpegurl',
         'Cache-Control': 'no-cache'
-      });
+      };
+      if (corsOrigin) hdrs['Access-Control-Allow-Origin'] = corsOrigin;
+      res.writeHead(200, hdrs);
       res.end(rewritten);
     } catch (err: any) {
       this.m3u8Cache.delete(info.url);
@@ -305,6 +424,12 @@ export class LocalAudioServer {
       return;
     }
 
+    if (!isAllowedRemoteMediaUrl(targetUrl)) {
+      res.writeHead(403);
+      res.end('Forbidden host');
+      return;
+    }
+
     const parsed = new URL(targetUrl);
     const isHttps = parsed.protocol === 'https:';
     const transport = isHttps ? https : http;
@@ -352,11 +477,12 @@ export class LocalAudioServer {
         }
 
         const fallbackMime = extHint ? MIME_MAP['.' + extHint.toLowerCase()] || 'audio/mp4' : 'application/octet-stream';
+        const corsOrigin = getAllowedCorsOrigin(req);
         const outHeaders: Record<string, string | string[]> = {
-          'Access-Control-Allow-Origin': '*',
           'Accept-Ranges': 'bytes',
           'Content-Type': upRes.headers['content-type'] || fallbackMime
         };
+        if (corsOrigin) outHeaders['Access-Control-Allow-Origin'] = corsOrigin;
         if (upRes.headers['content-length']) outHeaders['Content-Length'] = upRes.headers['content-length'];
         if (upRes.headers['content-range']) outHeaders['Content-Range'] = upRes.headers['content-range'];
 

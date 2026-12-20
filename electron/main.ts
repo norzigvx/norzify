@@ -69,6 +69,28 @@ if (!isInstallerMode) {
   }
 }
 
+function hardenWebContents(win: BrowserWindow): void {
+  const devOrigin = process.env.VITE_DEV_SERVER_URL ? new URL(process.env.VITE_DEV_SERVER_URL).origin : null;
+  win.webContents.on('will-navigate', (e, navUrl) => {
+    try {
+      if (navUrl.startsWith('file://')) return;
+      if (devOrigin && new URL(navUrl).origin === devOrigin) return;
+    } catch {
+      // block malformed URLs
+    }
+    e.preventDefault();
+    if (/^https?:\/\//i.test(navUrl)) {
+      shell.openExternal(navUrl);
+    }
+  });
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) {
+      shell.openExternal(url);
+    }
+    return { action: 'deny' };
+  });
+}
+
 function createInstallerWindow(): void {
   const iconPath = getAppIconPath();
   mainWindow = new BrowserWindow({
@@ -85,9 +107,11 @@ function createInstallerWindow(): void {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: false
+      webSecurity: true,
+      sandbox: true
     }
   });
+  hardenWebContents(mainWindow);
 
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(`${process.env.VITE_DEV_SERVER_URL}?mode=installer`);
@@ -183,9 +207,11 @@ function createWindow(): void {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      webSecurity: false
+      webSecurity: true,
+      sandbox: true
     }
   });
+  hardenWebContents(mainWindow);
 
   if (isDev && process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
@@ -983,9 +1009,11 @@ function registerIpcHandlers(): void {
         preload: path.join(__dirname, 'preload.js'),
         contextIsolation: true,
         nodeIntegration: false,
-        sandbox: false
+        webSecurity: true,
+        sandbox: true
       }
     });
+    hardenWebContents(miniWidgetWindow);
     const devUrl = process.env.VITE_DEV_SERVER_URL;
     if (devUrl) {
       miniWidgetWindow.loadURL(`${devUrl}#mini-widget`);
@@ -1265,6 +1293,12 @@ app.whenReady().then(async () => {
   const userDataDir = app.getPath('userData');
   db = new NorziDatabase(userDataDir);
   audioServer = new LocalAudioServer();
+  audioServer.allowRootDir(userDataDir);
+  try {
+    audioServer.allowRootDir(app.getPath('music'));
+  } catch {
+    // ignore if music dir unavailable
+  }
 
   // Initialize DB and local audio server in parallel for fastest possible startup
   await Promise.all([db.init(), audioServer.start()]);
