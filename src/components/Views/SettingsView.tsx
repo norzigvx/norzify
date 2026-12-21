@@ -235,24 +235,60 @@ const ToggleRow: React.FC<{
   subtitle: string;
   checked: boolean;
   onChange: () => void;
-}> = ({ title, subtitle, checked, onChange }) => (
-  <div className="flex items-center justify-between py-3.5 border-b border-white/[0.06] last:border-b-0">
-    <div className="pr-4">
-      <div className="text-sm font-medium text-white">{title}</div>
-      <div className="text-xs text-zinc-400 mt-0.5">{subtitle}</div>
-    </div>
-    <button
-      onClick={onChange}
-      className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${checked ? 'bg-white' : 'bg-white/15'}`}
-    >
+}> = ({ title, subtitle, checked, onChange }) => {
+  const isMinimal = usePlayerStore((s) => s.settings.theme === 'minimal');
+  if (isMinimal) {
+    return (
       <div
-        className={`w-5 h-5 rounded-full transition-transform ${
-          checked ? 'translate-x-5 bg-black' : 'translate-x-0 bg-zinc-400'
+        data-minimal-row={checked ? 'on' : 'off'}
+        onClick={onChange}
+        className={`flex items-center justify-between gap-4 px-4 py-3.5 rounded-[12px] border transition-colors cursor-pointer ${
+          checked
+            ? 'bg-[#141417] border-white/[0.24]'
+            : 'bg-[#0B0B0D] border-white/[0.07] hover:border-white/[0.13]'
         }`}
-      />
-    </button>
-  </div>
-);
+      >
+        <div className="min-w-0 pr-2">
+          <div className="text-[13px] font-semibold text-white leading-snug">{title}</div>
+          <div className="text-[12px] text-[#7E7E86] mt-0.5 leading-snug">{subtitle}</div>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onChange();
+          }}
+          className={`shrink-0 px-3 py-1.5 rounded-[8px] border text-[11px] font-medium uppercase tracking-[0.06em] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+            checked
+              ? 'bg-white/[0.06] border-white/[0.28] text-white'
+              : 'bg-white/[0.02] border-white/[0.08] text-[#6E6E76] hover:text-zinc-300'
+          }`}
+        >
+          {checked && <Check className="w-3 h-3 shrink-0" />}
+          <span>{checked ? 'Включено' : 'Выключено'}</span>
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex items-center justify-between py-3.5 border-b border-white/[0.06] last:border-b-0">
+      <div className="pr-4">
+        <div className="text-sm font-medium text-white">{title}</div>
+        <div className="text-xs text-zinc-400 mt-0.5">{subtitle}</div>
+      </div>
+      <button
+        onClick={onChange}
+        className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${checked ? 'bg-white' : 'bg-white/15'}`}
+      >
+        <div
+          className={`w-5 h-5 rounded-full transition-transform ${
+            checked ? 'translate-x-5 bg-black' : 'translate-x-0 bg-zinc-400'
+          }`}
+        />
+      </button>
+    </div>
+  );
+};
 
 function Segmented<T extends string>({
   options,
@@ -280,7 +316,10 @@ function Segmented<T extends string>({
   );
 }
 
-export const SettingsView: React.FC = () => {
+export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => void }> = ({
+  minimalModal = false,
+  onClose
+}) => {
   const {
     settings,
     stats,
@@ -750,89 +789,42 @@ export const SettingsView: React.FC = () => {
     return () => window.removeEventListener('mousemove', onMove);
   }, [activeAccountBg, settings.gameMode]);
 
-  return (
-    <div className="relative h-full w-full overflow-hidden">
-      {/* Full-bleed 3D Cosmic Space Backdrop & Cover-Color Bloom (flows behind sidebar) */}
-      <CosmicParticlesBackdrop starCount={105} dustCount={32} />
-      <div
-        aria-hidden="true"
-        style={{
-          background: `radial-gradient(ellipse 68% 45% at 52% 8%, ${
-            coverBloomColor ? coverBloomColor.replace('rgb(', 'rgba(').replace(')', ', 0.22)') : 'rgba(148,163,255,0.20)'
-          } 0%, transparent 72%)`,
-          transition: 'background 0.8s ease'
-        }}
-        className="pointer-events-none absolute inset-0 z-0"
-      />
+  useEffect(() => {
+    if (!minimalModal || !onClose) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [minimalModal, onClose]);
 
-      <div className="settings-3d-deck relative z-10 h-full w-full flex flex-col py-4 sm:py-5 min-h-0 sidebar-safe-pad-x">
-      {/* User's Custom Profile Background when inside Account Settings (with aspect-preserving parallax) */}
-      <AnimatePresence>
-        {activeAccountBg && (
-          <motion.div
-            key={activeAccountBg}
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.35 }}
-            className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-          >
-            <img
-              src={activeAccountBg}
-              alt=""
-              style={{
-                filter: `blur(${settings.profileBgBlur ?? 6}px)`,
-                transform: `translate3d(${(-accountBgParallax.x).toFixed(1)}px, ${(-accountBgParallax.y).toFixed(1)}px, 0) scale(${(1.06 + (settings.profileBgBlur ?? 6) * 0.004).toFixed(3)})`
-              }}
-              className="w-full h-full object-cover opacity-55 transition-transform duration-300 ease-out"
-            />
-            <div
-              style={{ backgroundColor: `rgba(0, 0, 0, ${Math.max(0.45, settings.profileBgDim ?? 0.55)})` }}
-              className="absolute inset-0"
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+  const minimalNavItems: Array<{
+    key: string;
+    tab: SettingsTab;
+    subTab?: AppearanceSubTab;
+    label: string;
+    desc: string;
+    icon: React.ReactNode;
+  }> = [
+    { key: 'navigation', tab: 'appearance', subTab: 'navigation', label: 'Навигация', desc: 'Боковая панель, вкладки и расположение поиска.', icon: <Layout className="w-4 h-4" /> },
+    { key: 'interface', tab: 'appearance', subTab: 'interface', label: 'Интерфейс', desc: 'Шрифты, масштаб, плотность списков и обложки.', icon: <SlidersHorizontal className="w-4 h-4" /> },
+    { key: 'effects', tab: 'appearance', subTab: 'effects', label: 'Фон и эффекты', desc: 'Параметры фона, анимаций и отображения.', icon: <Sparkles className="w-4 h-4" /> },
+    { key: 'themes', tab: 'appearance', subTab: 'themes', label: 'Темы', desc: 'Выбор темы оформления и пользовательские пресеты.', icon: <Palette className="w-4 h-4" /> },
+    { key: 'wave', tab: 'appearance', subTab: 'wave', label: 'Волна', desc: 'Оформление и поведение Моей волны.', icon: <Radio className="w-4 h-4" /> },
+    { key: 'miniplayer', tab: 'appearance', subTab: 'miniplayer', label: 'Мини-плеер', desc: 'Нижняя панель управления воспроизведением.', icon: <Disc3 className="w-4 h-4" /> },
+    { key: 'fullscreen', tab: 'appearance', subTab: 'fullscreen', label: 'Fullscreen', desc: 'Полноэкранный режим, текст песен и ползунок.', icon: <Maximize2 className="w-4 h-4" /> },
+    { key: 'account', tab: 'account', label: 'Аккаунт', desc: 'Профиль, оформление карточки и облачная синхронизация.', icon: <User className="w-4 h-4" /> },
+    { key: 'hotkeys', tab: 'hotkeys', label: 'Управление', desc: 'Горячие клавиши плеера и навигации.', icon: <Keyboard className="w-4 h-4" /> },
+    { key: 'audio', tab: 'audio', label: 'Аудио и система', desc: 'Воспроизведение, кроссфейд, кэш и поведение приложения.', icon: <Volume2 className="w-4 h-4" /> },
+    { key: 'about', tab: 'about', label: 'О программе', desc: 'Версия Norzify, обновления и информация о сборке.', icon: <Info className="w-4 h-4" /> }
+  ];
 
-      {/* Compact 3D Space Header: Title + Tabs in one row + Live 3D Preview Card */}
-      <div className="relative z-10 shrink-0 mb-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">Настройки</h1>
+  const activeMinimalNav =
+    minimalNavItems.find((item) =>
+      tab === 'appearance' ? item.tab === 'appearance' && item.subTab === subTab : item.tab === tab
+    ) || minimalNavItems[0];
 
-          {/* Primary Settings Tabs */}
-          <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl mono-surface">
-            {mainTabs.map((t) => {
-              const active = tab === t.id;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => setTab(t.id)}
-                  data-active-tab={active ? 'true' : undefined}
-                  className={`relative px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
-                    active ? 'text-black' : 'text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {active && (
-                    <motion.div
-                      layoutId="settings-main-tab"
-                      transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                      className="absolute inset-0 bg-white rounded-xl"
-                    />
-                  )}
-                  <span className="relative z-10">{t.icon}</span>
-                  <span className="relative z-10">{t.label}</span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Live 3D Contextual Preview Card for every Settings Tab */}
-        <SettingsLivePreview tab={tab} subTab={subTab} />
-      </div>
-
-      {/* Scrollable Tab Body */}
-      <div className="relative z-10 flex-1 overflow-y-auto pr-1 pb-6">
+  const settingsTabsBody = (
         <AnimatePresence mode="wait">
           {/* ==================== TAB 1: ВИД ==================== */}
           {tab === 'appearance' && (
@@ -844,22 +836,24 @@ export const SettingsView: React.FC = () => {
               transition={{ duration: 0.18 }}
               className="space-y-5"
             >
-              {/* Sub-tabs: Главный / Темы / Мини-плеер / Fullscreen */}
-              <div className="flex flex-wrap items-center gap-2">
-                {appearanceSubTabs.map((st) => (
-                  <button
-                    key={st.id}
-                    onClick={() => setSubTab(st.id)}
-                    className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all ${
-                      subTab === st.id
-                        ? 'bg-white text-black border-white'
-                        : 'bg-white/[0.04] text-zinc-400 hover:text-white border-white/[0.10]'
-                    }`}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
+              {/* Sub-tabs: Главный / Темы / Мини-плеер / Fullscreen (hidden in Minimal modal since they live in left sidebar) */}
+              {!minimalModal && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {appearanceSubTabs.map((st) => (
+                    <button
+                      key={st.id}
+                      onClick={() => setSubTab(st.id)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-medium border transition-all ${
+                        subTab === st.id
+                          ? 'bg-white text-black border-white'
+                          : 'bg-white/[0.04] text-zinc-400 hover:text-white border-white/[0.10]'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               {/* ==================== SUBTAB: НАВИГАЦИЯ ==================== */}
               {subTab === 'navigation' && (() => {
@@ -4448,9 +4442,10 @@ export const SettingsView: React.FC = () => {
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
-      </div>
+  );
 
+  const settingsModals = (
+    <>
       {/* ==================== CUSTOM THEME CREATOR MODAL ==================== */}
       <AnimatePresence>
         {customThemeModalOpen && (
@@ -4705,6 +4700,184 @@ export const SettingsView: React.FC = () => {
           setConfirmResetDesignOpen(false);
         }}
       />
+    </>
+  );
+
+  if (minimalModal) {
+    return (
+      <motion.div
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        exit={{ opacity: 0 }}
+        transition={{ duration: 0.16 }}
+        onClick={() => onClose?.()}
+        className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 sm:p-6"
+      >
+        <motion.div
+          data-minimal-settings-modal="true"
+          initial={{ opacity: 0, scale: 0.97, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.97, y: 8 }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          onClick={(e) => e.stopPropagation()}
+          className="w-full max-w-[1040px] h-[min(760px,88vh)] rounded-[18px] bg-[#08080A] border border-white/[0.08] flex flex-col overflow-hidden"
+        >
+          {/* Top Modal Header Bar */}
+          <div className="h-[56px] shrink-0 px-6 flex items-center justify-between border-b border-white/[0.06] bg-[#08080A]">
+            <h1 className="text-[15px] font-semibold text-white tracking-[-0.01em]">Настройки</h1>
+            <button
+              type="button"
+              onClick={() => onClose?.()}
+              className="w-8 h-8 rounded-lg flex items-center justify-center text-[#7E7E86] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+              title="Закрыть настройки"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* 2-Column Body: Left Vertical Nav + Right Scrollable Cards */}
+          <div className="flex-1 flex min-h-0 overflow-hidden">
+            <nav className="w-[224px] shrink-0 border-r border-white/[0.06] bg-[#060608] p-3 overflow-y-auto flex flex-col gap-0.5">
+              {minimalNavItems.map((item) => {
+                const active = activeMinimalNav.key === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.tab);
+                      if (item.subTab) setSubTab(item.subTab);
+                    }}
+                    className={`w-full px-3 py-2.5 rounded-[10px] text-[13px] flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-white/[0.06] text-white font-medium'
+                        : 'text-[#7E7E86] hover:text-[#DCDCE0] hover:bg-white/[0.03]'
+                    }`}
+                  >
+                    <span className={active ? 'text-white shrink-0' : 'text-[#6E6E76] shrink-0'}>
+                      {item.icon}
+                    </span>
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="flex-1 overflow-y-auto p-6 bg-[#08080A] min-w-0">
+              {/* Section Header Card (1:1 from screenshot) */}
+              <div className="rounded-[14px] bg-[#0B0B0D] border border-white/[0.07] px-6 py-5 mb-4 flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <h2 className="text-[20px] font-bold text-white tracking-[-0.02em] leading-tight">
+                    {activeMinimalNav.label}
+                  </h2>
+                  <p className="text-[13px] text-[#7E7E86] mt-1.5 leading-relaxed">
+                    {activeMinimalNav.desc}
+                  </p>
+                </div>
+                <div className="text-[#7E7E86] shrink-0 mt-0.5">{activeMinimalNav.icon}</div>
+              </div>
+
+              {settingsTabsBody}
+            </div>
+          </div>
+        </motion.div>
+        {settingsModals}
+      </motion.div>
+    );
+  }
+
+  return (
+    <div className="relative h-full w-full overflow-hidden">
+      {/* Full-bleed 3D Cosmic Space Backdrop & Cover-Color Bloom (flows behind sidebar) */}
+      {settings.theme !== 'minimal' && (
+        <>
+          <CosmicParticlesBackdrop starCount={105} dustCount={32} />
+          <div
+            aria-hidden="true"
+            style={{
+              background: `radial-gradient(ellipse 68% 45% at 52% 8%, ${
+                coverBloomColor ? coverBloomColor.replace('rgb(', 'rgba(').replace(')', ', 0.22)') : 'rgba(148,163,255,0.20)'
+              } 0%, transparent 72%)`,
+              transition: 'background 0.8s ease'
+            }}
+            className="pointer-events-none absolute inset-0 z-0"
+          />
+        </>
+      )}
+
+      <div className="settings-3d-deck relative z-10 h-full w-full flex flex-col py-4 sm:py-5 min-h-0 sidebar-safe-pad-x">
+        {/* User's Custom Profile Background when inside Account Settings (with aspect-preserving parallax) */}
+        <AnimatePresence>
+          {activeAccountBg && (
+            <motion.div
+              key={activeAccountBg}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.35 }}
+              className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+            >
+              <img
+                src={activeAccountBg}
+                alt=""
+                style={{
+                  filter: `blur(${settings.profileBgBlur ?? 6}px)`,
+                  transform: `translate3d(${(-accountBgParallax.x).toFixed(1)}px, ${(-accountBgParallax.y).toFixed(1)}px, 0) scale(${(1.06 + (settings.profileBgBlur ?? 6) * 0.004).toFixed(3)})`
+                }}
+                className="w-full h-full object-cover opacity-55 transition-transform duration-300 ease-out"
+              />
+              <div
+                style={{ backgroundColor: `rgba(0, 0, 0, ${Math.max(0.45, settings.profileBgDim ?? 0.55)})` }}
+                className="absolute inset-0"
+              />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Compact 3D Space Header: Title + Tabs in one row + Live 3D Preview Card */}
+        <div className="relative z-10 shrink-0 mb-3.5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">Настройки</h1>
+
+            {/* Primary Settings Tabs */}
+            <div className="flex flex-wrap items-center gap-1 p-1 rounded-2xl mono-surface">
+              {mainTabs.map((t) => {
+                const active = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    onClick={() => setTab(t.id)}
+                    data-active-tab={active ? 'true' : undefined}
+                    className={`relative px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+                      active ? 'text-black' : 'text-zinc-400 hover:text-white'
+                    }`}
+                  >
+                    {active && (
+                      <motion.div
+                        layoutId="settings-main-tab"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        className="absolute inset-0 bg-white rounded-xl"
+                      />
+                    )}
+                    <span className="relative z-10">{t.icon}</span>
+                    <span className="relative z-10">{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Live 3D Contextual Preview Card for every Settings Tab */}
+          <SettingsLivePreview tab={tab} subTab={subTab} />
+        </div>
+
+        {/* Scrollable Tab Body */}
+        <div className="relative z-10 flex-1 overflow-y-auto pr-1 pb-6">
+          {settingsTabsBody}
+        </div>
+      </div>
+
+      {settingsModals}
     </div>
   );
 };

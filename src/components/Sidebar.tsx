@@ -581,28 +581,33 @@ export const Sidebar: React.FC = () => {
     ].slice(0, 5);
     const isSearchActive = activeView === 'search';
 
+    const isMinimalTheme = settings.theme === 'minimal';
+
     return (
       <aside
         data-sidebar-style="zen-rail"
         style={{
-          boxShadow:
-            zenBloom > 0.01
+          boxShadow: isMinimalTheme
+            ? 'none'
+            : zenBloom > 0.01
               ? `0 20px 50px rgba(0,0,0,0.72), 0 0 ${Math.round(18 + zenBloom * 44)}px rgba(${zenBloomRgb}, ${(zenBloom * 0.42).toFixed(2)})`
               : '0 20px 50px rgba(0,0,0,0.72)'
         }}
-        className={`relative w-[64px] m-2.5 h-[calc(100%-20px)] rounded-[28px] backdrop-blur-2xl border border-white/[0.09] flex flex-col items-center justify-between py-4 shrink-0 select-none overflow-visible ${zenPlFlyoutOpen ? 'z-40' : 'z-20'}`}
+        className={`relative w-[64px] m-2.5 h-[calc(100%-20px)] rounded-[28px] flex flex-col items-center justify-between py-4 shrink-0 select-none overflow-visible ${
+          isMinimalTheme ? 'bg-[#08080A]' : 'backdrop-blur-2xl border border-white/[0.09]'
+        } ${zenPlFlyoutOpen ? 'z-40' : 'z-20'}`}
       >
         {/* Adjustable Glass Opacity Background Layer */}
         <div
           aria-hidden="true"
           style={{
-            background: 'var(--sidebar-bg)',
-            opacity: zenOpacity
+            background: isMinimalTheme ? '#08080A' : 'var(--sidebar-bg)',
+            opacity: isMinimalTheme ? 1 : zenOpacity
           }}
           className="pointer-events-none absolute inset-0 rounded-[28px] z-0 transition-opacity duration-300"
         />
         {/* Adjustable Inner Cover-Color Bloom Layer */}
-        {zenBloom > 0.01 && (
+        {!isMinimalTheme && zenBloom > 0.01 && (
           <div
             aria-hidden="true"
             style={{
@@ -861,8 +866,65 @@ export const Sidebar: React.FC = () => {
           )}
         </nav>
 
-        {/* Bottom: Hex Settings + User Avatar with Green Online Dot */}
+        {/* Bottom: Update Available Button + Hex Settings + User Avatar with Green Online Dot */}
         <div className="relative z-10 flex flex-col items-center gap-3.5">
+          <AnimatePresence>
+            {updateInfo?.available && updateInfo.downloadUrl && (
+              <motion.div
+                key="zen-update-btn"
+                data-update-badge="true"
+                initial={{ opacity: 0, scale: 0.7, y: 6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.7, y: 6 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 26 }}
+                className="relative flex items-center justify-center"
+              >
+                {/* Soft white bloom behind the rounded white square */}
+                <span
+                  aria-hidden="true"
+                  data-update-badge="true"
+                  style={{
+                    background: 'radial-gradient(circle, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0.22) 52%, transparent 74%)',
+                    filter: 'blur(9px)'
+                  }}
+                  className="pointer-events-none absolute -inset-2.5 rounded-2xl opacity-90 animate-pulse"
+                />
+                <motion.button
+                  type="button"
+                  data-update-badge="true"
+                  data-no-3d="true"
+                  whileHover={{ scale: 1.08 }}
+                  whileTap={{ scale: 0.92 }}
+                  disabled={updatingApp}
+                  onClick={handleInstallAppUpdate}
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    color: '#070709',
+                    boxShadow: '0 0 18px rgba(255, 255, 255, 0.72), 0 0 36px rgba(255, 255, 255, 0.34)'
+                  }}
+                  className="relative z-10 w-9 h-9 rounded-[11px] bg-white text-[#070709] flex items-center justify-center transition-transform cursor-pointer disabled:cursor-wait"
+                  title={
+                    updatingApp
+                      ? `Загрузка обновления${updateProg?.percent ? ` (${Math.round(updateProg.percent)}%)` : '...'}`
+                      : `Доступно обновление v${updateInfo.latestVersion || ''} — нажмите для установки и перезапуска`
+                  }
+                >
+                  {updatingApp ? (
+                    updateProg?.percent && updateProg.percent > 0 ? (
+                      <span className="text-[10px] font-bold tabular-nums leading-none">
+                        {Math.round(updateProg.percent)}%
+                      </span>
+                    ) : (
+                      <RefreshCw className="w-[18px] h-[18px] animate-spin" strokeWidth={2.3} />
+                    )
+                  ) : (
+                    <Download className="w-[18px] h-[18px]" strokeWidth={2.3} />
+                  )}
+                </motion.button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           <button
             type="button"
             onClick={() => setActiveView('settings')}

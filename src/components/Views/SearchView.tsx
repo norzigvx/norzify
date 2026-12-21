@@ -565,28 +565,31 @@ export const SearchView: React.FC = () => {
   }
 
   const hasQuery = searchQuery.trim().length > 0;
+  const isMinimalTheme = settings.theme === 'minimal';
   const activeBloomBase = currentTrack && coverBloomColor ? coverBloomColor : '#FFFFFF';
-  const hasTrackBloom = Boolean(currentTrack && coverBloomColor);
+  const hasTrackBloom = !isMinimalTheme && Boolean(currentTrack && coverBloomColor);
   const springLayout = { type: 'spring' as const, stiffness: 250, damping: 28, mass: 0.9 };
 
   return (
     <div className="relative h-full w-full flex flex-col py-5 min-h-0 overflow-hidden sidebar-safe-pad-x">
       <CosmicParticlesBackdrop />
       {/* Wide Gemini-style Radial Bloom behind the search bar (track cover color or soft white) */}
-      <motion.div
-        animate={{
-          opacity: hasQuery ? (hasTrackBloom ? 0.28 : 0.14) : 1,
-          y: hasQuery ? '-34%' : '0%'
-        }}
-        transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-        style={{
-          background: `radial-gradient(ellipse 72% 58% at 50% 50%, ${bloomRgba(
-            activeBloomBase,
-            hasTrackBloom ? 0.38 : 0.22
-          )} 0%, ${bloomRgba(activeBloomBase, hasTrackBloom ? 0.16 : 0.08)} 42%, transparent 74%)`
-        }}
-        className="pointer-events-none absolute inset-0 z-0 transition-[background] duration-700"
-      />
+      {!isMinimalTheme && (
+        <motion.div
+          animate={{
+            opacity: hasQuery ? (hasTrackBloom ? 0.28 : 0.14) : 1,
+            y: hasQuery ? '-34%' : '0%'
+          }}
+          transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+          style={{
+            background: `radial-gradient(ellipse 72% 58% at 50% 50%, ${bloomRgba(
+              activeBloomBase,
+              hasTrackBloom ? 0.38 : 0.22
+            )} 0%, ${bloomRgba(activeBloomBase, hasTrackBloom ? 0.16 : 0.08)} 42%, transparent 74%)`
+          }}
+          className="pointer-events-none absolute inset-0 z-0 transition-[background] duration-700"
+        />
+      )}
 
       {/* Top elastic spacer: pure CSS flex transition (zero Framer layout lag!) */}
       <div
@@ -618,39 +621,45 @@ export const SearchView: React.FC = () => {
         <div className="flex items-center gap-2.5">
           <div className="relative flex-1 group">
             {/* Soft outer bloom directly behind the search pill */}
-            <motion.div
-              animate={{ opacity: hasQuery ? (hasTrackBloom ? 0.35 : 0.12) : hasTrackBloom ? 0.9 : 0.65 }}
-              transition={{ duration: 0.35 }}
-              style={{
-                background: `radial-gradient(ellipse at 50% 50%, ${bloomRgba(
-                  activeBloomBase,
-                  hasTrackBloom ? 0.55 : 0.32
-                )} 0%, ${bloomRgba(activeBloomBase, hasTrackBloom ? 0.18 : 0.08)} 48%, transparent 74%)`
-              }}
-              className="pointer-events-none absolute -inset-4 rounded-full blur-2xl transition-[background] duration-700"
-            />
+            {!isMinimalTheme && (
+              <motion.div
+                animate={{ opacity: hasQuery ? (hasTrackBloom ? 0.35 : 0.12) : hasTrackBloom ? 0.9 : 0.65 }}
+                transition={{ duration: 0.35 }}
+                style={{
+                  background: `radial-gradient(ellipse at 50% 50%, ${bloomRgba(
+                    activeBloomBase,
+                    hasTrackBloom ? 0.55 : 0.32
+                  )} 0%, ${bloomRgba(activeBloomBase, hasTrackBloom ? 0.18 : 0.08)} 48%, transparent 74%)`
+                }}
+                className="pointer-events-none absolute -inset-4 rounded-full blur-2xl transition-[background] duration-700"
+              />
+            )}
             <TiltCard3D
               maxTilt={7}
               lift={2}
               style={{
-                borderColor: hasTrackBloom ? bloomRgba(activeBloomBase, hasQuery ? 0.26 : 0.36) : undefined
+                borderColor: !isMinimalTheme && hasTrackBloom ? bloomRgba(activeBloomBase, hasQuery ? 0.26 : 0.36) : undefined
               }}
-              className={`rounded-full overflow-hidden mono-surface border transition-all duration-300 ${
-                hasQuery
-                  ? 'border-white/[0.12] focus-within:border-white/35'
-                  : 'border-white/[0.15] focus-within:border-white/35 shadow-[0_18px_50px_rgba(0,0,0,0.45)]'
+              className={`rounded-full overflow-hidden mono-surface transition-all duration-300 ${
+                isMinimalTheme
+                  ? 'bg-[#0E0E11]'
+                  : hasQuery
+                    ? 'border border-white/[0.12] focus-within:border-white/35'
+                    : 'border border-white/[0.15] focus-within:border-white/35 shadow-[0_18px_50px_rgba(0,0,0,0.45)]'
               }`}
             >
               {/* Subtle inner bloom inside the search bar */}
-              <div
-                style={{
-                  background: `radial-gradient(ellipse 80% 130% at 50% 0%, ${bloomRgba(
-                    activeBloomBase,
-                    hasTrackBloom ? 0.24 : 0.12
-                  )} 0%, transparent 72%)`
-                }}
-                className="pointer-events-none absolute inset-0 transition-[background] duration-700"
-              />
+              {!isMinimalTheme && (
+                <div
+                  style={{
+                    background: `radial-gradient(ellipse 80% 130% at 50% 0%, ${bloomRgba(
+                      activeBloomBase,
+                      hasTrackBloom ? 0.24 : 0.12
+                    )} 0%, transparent 72%)`
+                  }}
+                  className="pointer-events-none absolute inset-0 transition-[background] duration-700"
+                />
+              )}
               <Search
                 className={`text-zinc-400 absolute top-1/2 -translate-y-1/2 z-10 transition-all duration-300 ${
                   hasQuery ? 'w-4 h-4 left-4' : 'w-5 h-5 left-5'
@@ -882,16 +891,20 @@ export const SearchView: React.FC = () => {
           >
             {/* ==================== 1. ТРЕКИ (потоковая загрузка сверху вниз) ==================== */}
             <section
-              style={{
-                background: `rgba(10, 10, 16, ${(settings.searchPanelOpacity ?? 0.62).toFixed(2)})`,
-                boxShadow:
-                  (settings.searchPanelBloom ?? 0.45) > 0.01
-                    ? `0 18px 48px rgba(0,0,0,0.42), 0 0 ${Math.round(18 + (settings.searchPanelBloom ?? 0.45) * 44)}px ${bloomRgba(activeBloomBase, (settings.searchPanelBloom ?? 0.45) * 0.28)}`
-                    : undefined
-              }}
-              className="relative rounded-2xl mono-surface backdrop-blur-2xl p-3 overflow-hidden"
+              style={
+                isMinimalTheme
+                  ? { background: '#0B0B0D', boxShadow: 'none' }
+                  : {
+                      background: `rgba(10, 10, 16, ${(settings.searchPanelOpacity ?? 0.62).toFixed(2)})`,
+                      boxShadow:
+                        (settings.searchPanelBloom ?? 0.45) > 0.01
+                          ? `0 18px 48px rgba(0,0,0,0.42), 0 0 ${Math.round(18 + (settings.searchPanelBloom ?? 0.45) * 44)}px ${bloomRgba(activeBloomBase, (settings.searchPanelBloom ?? 0.45) * 0.28)}`
+                          : undefined
+                    }
+              }
+              className={`relative rounded-2xl mono-surface p-3 overflow-hidden ${isMinimalTheme ? '' : 'backdrop-blur-2xl'}`}
             >
-              {(settings.searchPanelBloom ?? 0.45) > 0.01 && (
+              {!isMinimalTheme && (settings.searchPanelBloom ?? 0.45) > 0.01 && (
                 <div
                   aria-hidden="true"
                   style={{
@@ -924,14 +937,18 @@ export const SearchView: React.FC = () => {
         {/* ==================== 2. ИСПОЛНИТЕЛИ (большой аватар + имя и треки снизу) ==================== */}
         {searchQuery.trim().length > 0 && searchArtists.length > 0 && (
           <section
-            style={{
-              background: `rgba(10, 10, 16, ${(settings.searchPanelOpacity ?? 0.62).toFixed(2)})`,
-              boxShadow:
-                (settings.searchPanelBloom ?? 0.45) > 0.01
-                  ? `0 18px 48px rgba(0,0,0,0.42), 0 0 ${Math.round(14 + (settings.searchPanelBloom ?? 0.45) * 34)}px ${bloomRgba(activeBloomBase, (settings.searchPanelBloom ?? 0.45) * 0.22)}`
-                  : undefined
-            }}
-            className="rounded-2xl mono-surface backdrop-blur-2xl p-4"
+            style={
+              isMinimalTheme
+                ? { background: '#0B0B0D', boxShadow: 'none' }
+                : {
+                    background: `rgba(10, 10, 16, ${(settings.searchPanelOpacity ?? 0.62).toFixed(2)})`,
+                    boxShadow:
+                      (settings.searchPanelBloom ?? 0.45) > 0.01
+                        ? `0 18px 48px rgba(0,0,0,0.42), 0 0 ${Math.round(14 + (settings.searchPanelBloom ?? 0.45) * 34)}px ${bloomRgba(activeBloomBase, (settings.searchPanelBloom ?? 0.45) * 0.22)}`
+                        : undefined
+                  }
+            }
+            className={`rounded-2xl mono-surface p-4 ${isMinimalTheme ? '' : 'backdrop-blur-2xl'}`}
           >
             <div className="flex items-center justify-between mb-3 px-1">
               <div className="flex items-center gap-2 text-[11px] font-mono uppercase tracking-widest text-zinc-300">

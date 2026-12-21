@@ -309,6 +309,7 @@ export const HomeView: React.FC = () => {
   }, [currentTrack?.coverUrl, coverBloomColor]);
 
   const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
+  const isMinimalTheme = settings.theme === 'minimal';
   const ringCanvasRef = useRef<HTMLCanvasElement>(null);
   const sphereShellRef = useRef<HTMLDivElement>(null);
   const outerBloomRef = useRef<HTMLDivElement>(null);
@@ -318,6 +319,7 @@ export const HomeView: React.FC = () => {
   const isPlayingRef = useRef(isPlaying);
   const isWaveActiveRef = useRef(isWaveActive);
   const isLightThemeRef = useRef(isLightTheme);
+  const isMinimalThemeRef = useRef(isMinimalTheme);
   const bloomColorRef = useRef(coverBloomColor);
   const beatIntensityRef = useRef(beatIntensity);
   const kineticStyleRef = useRef(kineticStyle);
@@ -325,6 +327,7 @@ export const HomeView: React.FC = () => {
   isPlayingRef.current = isPlaying;
   isWaveActiveRef.current = isWaveActive;
   isLightThemeRef.current = isLightTheme;
+  isMinimalThemeRef.current = isMinimalTheme;
   bloomColorRef.current = coverBloomColor;
   beatIntensityRef.current = beatIntensity;
   kineticStyleRef.current = kineticStyle;
@@ -352,7 +355,7 @@ export const HomeView: React.FC = () => {
       const anyPlay = isPlayingRef.current;
       const activePlay = isPlayingRef.current && isWaveActiveRef.current;
       const intensity = beatIntensityRef.current;
-      const style = kineticStyleRef.current;
+      const style = isMinimalThemeRef.current ? 'minimal' : kineticStyleRef.current;
 
       // Smoothly ramp active state on/off (never snaps abruptly when starting/pausing/stopping)
       const targetPlay = anyPlay ? 1 : 0;
@@ -590,7 +593,7 @@ export const HomeView: React.FC = () => {
       <section className="relative rounded-[34px] overflow-visible">
         <div
           onMouseMove={(e) => {
-            if (settings.gameMode) return;
+            if (settings.gameMode || isMinimalTheme) return;
             const rect = e.currentTarget.getBoundingClientRect();
             const nx = (e.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
             const ny = (e.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
@@ -602,27 +605,31 @@ export const HomeView: React.FC = () => {
             });
           }}
           onMouseLeave={() => setWaveTextParallax({ x: 0, y: 0, rx: 0, ry: 0 })}
-          className={`relative min-h-[520px] sm:min-h-[560px] rounded-[34px] overflow-visible flex flex-col justify-between p-6 sm:p-8 border ${
-            isLightTheme
-              ? 'bg-white/65 border-black/[0.08]'
-              : 'bg-[#07070b]/85 border-white/[0.08]'
+          className={`relative min-h-[520px] sm:min-h-[560px] rounded-[34px] overflow-visible flex flex-col justify-between p-6 sm:p-8 ${
+            isMinimalTheme
+              ? 'bg-[#0A0A0C]'
+              : isLightTheme
+                ? 'border bg-white/65 border-black/[0.08]'
+                : 'border bg-[#07070b]/85 border-white/[0.08]'
           }`}
         >
           {/* ===== Clipped Cosmic Backdrop Layer (Bloom + Stars + Drifting Artists + Gaussian Edge Blur) ===== */}
           <div className="absolute inset-0 rounded-[34px] overflow-hidden pointer-events-none">
             {/* Beat-reactive Smoothly Morphing Cover-Color Cosmic Bloom */}
-            <div
-              ref={outerBloomRef}
-              className="absolute left-1/2 top-[46%] w-[600px] h-[600px] sm:w-[740px] sm:h-[740px] rounded-full blur-[130px] pointer-events-none will-change-transform"
-              style={{
-                transform: 'translate(-50%, -50%) scale(1)',
-                background: `radial-gradient(circle, ${bloomRgba(activeBloom, Math.min(0.85, (isLightTheme ? 0.36 : 0.48) * waveBloomMult))} 0%, ${bloomRgba(activeBloom, Math.min(0.45, (isLightTheme ? 0.16 : 0.22) * waveBloomMult))} 44%, transparent 74%)`,
-                transition: 'background 1.5s ease-in-out'
-              }}
-            />
+            {!isMinimalTheme && (
+              <div
+                ref={outerBloomRef}
+                className="absolute left-1/2 top-[46%] w-[600px] h-[600px] sm:w-[740px] sm:h-[740px] rounded-full blur-[130px] pointer-events-none will-change-transform"
+                style={{
+                  transform: 'translate(-50%, -50%) scale(1)',
+                  background: `radial-gradient(circle, ${bloomRgba(activeBloom, Math.min(0.85, (isLightTheme ? 0.36 : 0.48) * waveBloomMult))} 0%, ${bloomRgba(activeBloom, Math.min(0.45, (isLightTheme ? 0.16 : 0.22) * waveBloomMult))} 44%, transparent 74%)`,
+                  transition: 'background 1.5s ease-in-out'
+                }}
+              />
+            )}
 
             {/* Minimalist Twinkling Starfield */}
-            {showStars && (
+            {showStars && !isMinimalTheme && (
               <div className="absolute inset-0 pointer-events-none overflow-hidden">
                 {COSMIC_STARS.map((star) => (
                   <motion.span
@@ -691,7 +698,7 @@ export const HomeView: React.FC = () => {
             )}
 
             {/* Large-Radius Gaussian Edge Blur Overlay (Center crystal clear, edges deeply Gaussian-blurred) */}
-            {edgeBlurPx > 0 && (
+            {edgeBlurPx > 0 && !isMinimalTheme && (
               <div
                 className="absolute inset-0 pointer-events-none z-[4]"
                 style={{
@@ -746,8 +753,8 @@ export const HomeView: React.FC = () => {
                 x="600"
                 y="132"
                 textAnchor="middle"
-                fill="url(#my-wave-inner-bloom)"
-                filter="url(#my-wave-text-glow)"
+                fill={isMinimalTheme ? '#FFFFFF' : 'url(#my-wave-inner-bloom)'}
+                filter={isMinimalTheme ? undefined : 'url(#my-wave-text-glow)'}
                 style={{
                   fontFamily: "'Druk Wide Bold', sans-serif",
                   fontSize: '108px',
@@ -775,6 +782,7 @@ export const HomeView: React.FC = () => {
           <div
             className="relative z-20 flex flex-col items-center justify-center my-5 sm:my-7"
             onMouseMove={(e) => {
+              if (isMinimalTheme) return;
               const rect = e.currentTarget.getBoundingClientRect();
               const px = (e.clientX - rect.left) / rect.width;
               const py = (e.clientY - rect.top) / rect.height;
@@ -790,13 +798,14 @@ export const HomeView: React.FC = () => {
           >
             <div
               style={{
-                transform: sphereHoverTilt.hovered
-                  ? `perspective(1050px) rotateX(${sphereHoverTilt.rx.toFixed(2)}deg) rotateY(${sphereHoverTilt.ry.toFixed(2)}deg)`
-                  : 'perspective(1050px) rotateX(0deg) rotateY(0deg)',
+                transform:
+                  !isMinimalTheme && sphereHoverTilt.hovered
+                    ? `perspective(1050px) rotateX(${sphereHoverTilt.rx.toFixed(2)}deg) rotateY(${sphereHoverTilt.ry.toFixed(2)}deg)`
+                    : 'none',
                 transition: sphereHoverTilt.hovered
                   ? 'transform 0.12s ease-out'
                   : 'transform 0.7s cubic-bezier(0.22, 1, 0.36, 1)',
-                transformStyle: 'preserve-3d'
+                transformStyle: isMinimalTheme ? undefined : 'preserve-3d'
               }}
               className="will-change-transform"
             >
@@ -804,36 +813,48 @@ export const HomeView: React.FC = () => {
               ref={sphereShellRef}
               className="relative w-[330px] h-[330px] sm:w-[392px] sm:h-[392px] rounded-full flex items-center justify-center will-change-transform"
               style={{
-                boxShadow: `0 0 95px ${bloomRgba(activeBloom, Math.min(0.65, (isLightTheme ? 0.30 : 0.44) * waveBloomMult))}, inset 0 0 65px ${bloomRgba(activeBloom, Math.min(0.38, (isLightTheme ? 0.16 : 0.25) * waveBloomMult))}`,
+                boxShadow: isMinimalTheme
+                  ? 'none'
+                  : `0 0 95px ${bloomRgba(activeBloom, Math.min(0.65, (isLightTheme ? 0.30 : 0.44) * waveBloomMult))}, inset 0 0 65px ${bloomRgba(activeBloom, Math.min(0.38, (isLightTheme ? 0.16 : 0.25) * waveBloomMult))}`,
                 transition: 'box-shadow 1.5s ease-in-out'
               }}
             >
               {/* 1px Cursor-Illuminated Rim around the Sphere */}
-              <div
-                aria-hidden="true"
-                style={{
-                  opacity: sphereHoverTilt.hovered ? 1 : 0,
-                  padding: '1.5px',
-                  background: `radial-gradient(circle 240px at ${sphereHoverTilt.gx}% ${sphereHoverTilt.gy}%, rgba(255,255,255,0.85), transparent 72%)`,
-                  WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                  WebkitMaskComposite: 'xor',
-                  mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                  maskComposite: 'exclude',
-                  transition: 'opacity 0.35s ease'
-                }}
-                className="pointer-events-none absolute inset-0 rounded-full z-30"
-              />
+              {!isMinimalTheme && (
+                <div
+                  aria-hidden="true"
+                  style={{
+                    opacity: sphereHoverTilt.hovered ? 1 : 0,
+                    padding: '1.5px',
+                    background: `radial-gradient(circle 240px at ${sphereHoverTilt.gx}% ${sphereHoverTilt.gy}%, rgba(255,255,255,0.85), transparent 72%)`,
+                    WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                    WebkitMaskComposite: 'xor',
+                    mask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                    maskComposite: 'exclude',
+                    transition: 'opacity 0.35s ease'
+                  }}
+                  className="pointer-events-none absolute inset-0 rounded-full z-30"
+                />
+              )}
               {/* Clipped Interior of the Sphere */}
               <div
-                className={`absolute inset-0 rounded-full overflow-hidden border ${
-                  isLightTheme ? 'border-black/[0.10] bg-white/60' : 'border-white/[0.14] bg-black/50'
+                className={`absolute inset-0 rounded-full overflow-hidden ${
+                  isMinimalTheme
+                    ? 'bg-[#0E0E11]'
+                    : isLightTheme
+                      ? 'border border-black/[0.10] bg-white/60'
+                      : 'border border-white/[0.14] bg-black/50'
                 }`}
-                style={{
-                  background: isLightTheme
-                    ? `radial-gradient(circle at 35% 30%, ${bloomRgba(activeBloom, 0.22 * waveBloomMult)}, rgba(255,255,255,0.78) 70%)`
-                    : `radial-gradient(circle at 35% 30%, ${bloomRgba(activeBloom, 0.32 * waveBloomMult)}, rgba(8,8,12,0.82) 72%)`,
-                  transition: 'background 1.5s ease-in-out'
-                }}
+                style={
+                  isMinimalTheme
+                    ? { background: '#0E0E11' }
+                    : {
+                        background: isLightTheme
+                          ? `radial-gradient(circle at 35% 30%, ${bloomRgba(activeBloom, 0.22 * waveBloomMult)}, rgba(255,255,255,0.78) 70%)`
+                          : `radial-gradient(circle at 35% 30%, ${bloomRgba(activeBloom, 0.32 * waveBloomMult)}, rgba(8,8,12,0.82) 72%)`,
+                        transition: 'background 1.5s ease-in-out'
+                      }
+                }
               >
                 {/* Kinetic Beat-Reactive Canvas */}
                 <canvas
@@ -902,7 +923,9 @@ export const HomeView: React.FC = () => {
                   whileTap={{ scale: 0.93 }}
                   onClick={() => (isWaveActive ? togglePlay() : startWave(waveMood))}
                   style={{
-                    boxShadow: `0 0 ${isWaveActive && isPlaying ? 52 : 34}px ${bloomRgba(activeBloom, isWaveActive && isPlaying ? 0.62 : 0.34)}, 0 12px 32px rgba(0,0,0,0.45)`,
+                    boxShadow: isMinimalTheme
+                      ? 'none'
+                      : `0 0 ${isWaveActive && isPlaying ? 52 : 34}px ${bloomRgba(activeBloom, isWaveActive && isPlaying ? 0.62 : 0.34)}, 0 12px 32px rgba(0,0,0,0.45)`,
                     transition: 'width 0.55s cubic-bezier(0.22, 1, 0.36, 1), height 0.55s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 1.2s ease, border-color 0.6s ease, background-color 0.6s ease'
                   }}
                   className={`relative rounded-full flex items-center justify-center cursor-pointer overflow-hidden will-change-transform border-2 ${
@@ -1015,18 +1038,29 @@ export const HomeView: React.FC = () => {
                     whileHover={{ scale: 1.06 }}
                     whileTap={{ scale: 0.93 }}
                     onClick={() => setWaveCfgOpen((v) => !v)}
-                    style={{
-                      background:
-                        waveCfgOpen || waveLanguage !== 'auto' || waveMood !== 'for-you'
-                          ? isLightTheme
-                            ? `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.42)} 0%, #09090b 85%)`
-                            : `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.5)} 0%, #ffffff 120%)`
-                          : isLightTheme
-                            ? `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.28)} 0%, rgba(255,255,255,0.92) 78%)`
-                            : `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.36)} 0%, rgba(16,16,22,0.92) 78%)`,
-                      borderColor: bloomRgba(activeBloom, 0.42),
-                      boxShadow: `0 6px 22px ${bloomRgba(activeBloom, 0.26)}, inset 0 0 18px ${bloomRgba(activeBloom, 0.24)}`
-                    }}
+                    style={
+                      isMinimalTheme
+                        ? {
+                            background:
+                              waveCfgOpen || waveLanguage !== 'auto' || waveMood !== 'for-you'
+                                ? '#C2C2C8'
+                                : '#18181C',
+                            borderColor: 'transparent',
+                            boxShadow: 'none'
+                          }
+                        : {
+                            background:
+                              waveCfgOpen || waveLanguage !== 'auto' || waveMood !== 'for-you'
+                                ? isLightTheme
+                                  ? `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.42)} 0%, #09090b 85%)`
+                                  : `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.5)} 0%, #ffffff 120%)`
+                                : isLightTheme
+                                  ? `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.28)} 0%, rgba(255,255,255,0.92) 78%)`
+                                  : `radial-gradient(circle at 25% 20%, ${bloomRgba(activeBloom, 0.36)} 0%, rgba(16,16,22,0.92) 78%)`,
+                            borderColor: bloomRgba(activeBloom, 0.42),
+                            boxShadow: `0 6px 22px ${bloomRgba(activeBloom, 0.26)}, inset 0 0 18px ${bloomRgba(activeBloom, 0.24)}`
+                          }
+                    }
                     className={`h-9 px-3.5 rounded-full border flex items-center gap-2 text-[11px] font-semibold transition-all relative ${
                       waveCfgOpen || waveLanguage !== 'auto' || waveMood !== 'for-you'
                         ? isLightTheme

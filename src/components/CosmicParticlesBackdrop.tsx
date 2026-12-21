@@ -27,11 +27,12 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
 }) => {
   const gameMode = usePlayerStore((s) => s.settings.gameMode);
   const cosmicDust = usePlayerStore((s) => s.settings.cosmicDust ?? true);
+  const isMinimalTheme = usePlayerStore((s) => s.settings.theme === 'minimal');
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mouseRef = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
 
   useEffect(() => {
-    if (gameMode || !cosmicDust) return;
+    if (gameMode || !cosmicDust || isMinimalTheme) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -168,9 +169,9 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
       ro.disconnect();
       window.removeEventListener('mousemove', onMove);
     };
-  }, [gameMode, cosmicDust, starCount, dustCount]);
+  }, [gameMode, cosmicDust, isMinimalTheme, starCount, dustCount]);
 
-  if (gameMode || !cosmicDust) return null;
+  if (gameMode || !cosmicDust || isMinimalTheme) return null;
 
   return (
     <canvas

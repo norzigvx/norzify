@@ -102,8 +102,16 @@ export const App: React.FC = () => {
     togglePlay,
     nextTrack,
     prevTrack,
-    importDroppedFiles
+    importDroppedFiles,
+    setActiveView
   } = usePlayerStore();
+
+  const lastNonSettingsViewRef = useRef<typeof activeView>('home');
+  if (activeView !== 'settings') {
+    lastNonSettingsViewRef.current = activeView;
+  }
+  const isMinimalSettingsModalOpen = settings.theme === 'minimal' && activeView === 'settings';
+  const renderedMainView = isMinimalSettingsModalOpen ? lastNonSettingsViewRef.current : activeView;
 
   // Sync Mini-Widget state is handled by the single store-subscribed effect below
 
@@ -593,13 +601,13 @@ export const App: React.FC = () => {
   };
 
   const viewKey =
-    activeView === 'playlist'
+    renderedMainView === 'playlist'
       ? `playlist_${activePlaylistId}`
-      : activeView === 'artist'
+      : renderedMainView === 'artist'
         ? `artist_${activeArtistProfile?.name || 'loading'}`
-        : activeView === 'friend-profile'
+        : renderedMainView === 'friend-profile'
           ? `friend_${activeFriendId || 'none'}`
-          : activeView;
+          : renderedMainView;
 
   return (
     <div
@@ -683,20 +691,20 @@ export const App: React.FC = () => {
             className="relative z-10 flex-1 min-h-0 h-full"
           >
             <ViewErrorBoundary viewKey={viewKey}>
-              {activeView === 'home' && <HomeView />}
-              {activeView === 'discover' && <DiscoverView />}
-              {activeView === 'search' && <SearchView />}
-              {activeView === 'taste-map' && <TasteMapView />}
-              {activeView === 'library' && <LibraryView />}
-              {activeView === 'offline' && <OfflineVaultView />}
-              {activeView === 'playlist' && <PlaylistView />}
-              {activeView === 'playlists-hub' && <PlaylistsHubView />}
-              {activeView === 'stats' && <StatsView />}
-              {activeView === 'settings' && <SettingsView />}
-              {activeView === 'artist' && <ArtistView />}
-              {activeView === 'profile' && <ProfileView />}
-              {activeView === 'friends' && <FriendsView />}
-              {activeView === 'friend-profile' && <FriendProfileView />}
+              {renderedMainView === 'home' && <HomeView />}
+              {renderedMainView === 'discover' && <DiscoverView />}
+              {renderedMainView === 'search' && <SearchView />}
+              {renderedMainView === 'taste-map' && <TasteMapView />}
+              {renderedMainView === 'library' && <LibraryView />}
+              {renderedMainView === 'offline' && <OfflineVaultView />}
+              {renderedMainView === 'playlist' && <PlaylistView />}
+              {renderedMainView === 'playlists-hub' && <PlaylistsHubView />}
+              {renderedMainView === 'stats' && <StatsView />}
+              {renderedMainView === 'settings' && <SettingsView />}
+              {renderedMainView === 'artist' && <ArtistView />}
+              {renderedMainView === 'profile' && <ProfileView />}
+              {renderedMainView === 'friends' && <FriendsView />}
+              {renderedMainView === 'friend-profile' && <FriendProfileView />}
             </ViewErrorBoundary>
           </motion.div>
         </motion.main>
@@ -719,6 +727,14 @@ export const App: React.FC = () => {
       </AnimatePresence>
 
       {/* Overlays, Drawers & Modals */}
+      <AnimatePresence>
+        {isMinimalSettingsModalOpen && (
+          <SettingsView
+            minimalModal
+            onClose={() => setActiveView(lastNonSettingsViewRef.current || 'home')}
+          />
+        )}
+      </AnimatePresence>
       <QueueDrawer />
       <LyricsDrawer />
       <EqualizerModal />
