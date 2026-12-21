@@ -1890,8 +1890,12 @@ html[data-minimal='true'] body {
 html[data-theme='minimal-white'] body {
   color: #141418 !important;
 }
-html[data-theme='minimal-white'] :is(.text-white, .hover\:text-white:hover):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *) {
+html[data-theme='minimal-white'] :is(.text-white, .hover\:text-white:hover):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not(.keep-white):not(.keep-white *) {
   color: #141418 !important;
+}
+html[data-theme='minimal-white'] .keep-white,
+html[data-theme='minimal-white'] .keep-white * {
+  color: #ffffff !important;
 }
 html[data-theme='minimal-white'] :is(.text-zinc-100, .text-zinc-200):not([data-theme='oled']):not([data-theme='oled'] *) {
   color: #1f2026 !important;
@@ -1924,7 +1928,7 @@ html[data-minimal='true'] :is([aria-hidden='true'][style*='radial-gradient'], [a
 }
 
 /* Borderless flat matte panels across main app chrome (sidebar, search, wave, cards, player bar) */
-html[data-minimal='true'] :is(.mono-surface, aside, nav, header, footer, section, [class*='border-white/'], [class*='border-zinc-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-minimal-settings-modal='true']):not([data-minimal-settings-modal='true'] *) {
+html[data-minimal='true'] :is(.mono-surface, aside, nav, header, footer, section, [class*='border-white/'], [class*='border-zinc-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-minimal-settings-modal='true']):not([data-minimal-settings-modal='true'] *):not([data-keep-gradient='true']) {
   border-color: transparent !important;
   background-image: none !important;
 }

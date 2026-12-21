@@ -340,6 +340,7 @@ const ArtistCosmicCardModal: React.FC<ArtistCosmicCardModalProps> = ({
               {/* Bottom Black-to-Transparent Gradient for Crisp Identity */}
               <div
                 aria-hidden="true"
+                data-keep-gradient="true"
                 className="absolute inset-x-0 bottom-0 h-[54%] pointer-events-none"
                 style={{
                   background:
@@ -349,7 +350,7 @@ const ArtistCosmicCardModal: React.FC<ArtistCosmicCardModalProps> = ({
 
               {/* Elevated 3D Identity Layer */}
               <div
-                className="absolute inset-x-0 bottom-0 z-10 p-6 sm:p-7 space-y-2"
+                className="keep-white absolute inset-x-0 bottom-0 z-10 p-6 sm:p-7 space-y-2"
                 style={{ transform: 'translateZ(36px)' }}
               >
                 <div className="flex items-end gap-2 min-w-0">
@@ -813,6 +814,7 @@ export const ArtistView: React.FC = () => {
           {/* Strengthened Black-to-Transparent Gradient over the Banner */}
           <div
             aria-hidden="true"
+            data-keep-gradient="true"
             className="absolute inset-0 pointer-events-none"
             style={{
               background:
@@ -895,6 +897,7 @@ export const ArtistView: React.FC = () => {
             {/* Subtle bottom gradient for crisp readability of nickname on the cover */}
             <div
               aria-hidden="true"
+              data-keep-gradient="true"
               className="absolute inset-x-0 bottom-0 h-[58%] pointer-events-none"
               style={{
                 background:
@@ -903,7 +906,7 @@ export const ArtistView: React.FC = () => {
             />
 
             {/* Artist Name (max 2 lines) + Official Verified Badge (never wraps to new line) + Followers */}
-            <div className="absolute inset-x-0 bottom-0 z-10 p-4 sm:p-5 space-y-1.5">
+            <div className="keep-white absolute inset-x-0 bottom-0 z-10 p-4 sm:p-5 space-y-1.5">
               <div className="flex items-end gap-1.5 min-w-0">
                 <h1
                   style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}

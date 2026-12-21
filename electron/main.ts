@@ -71,9 +71,16 @@ if (!isInstallerMode) {
 
 function hardenWebContents(win: BrowserWindow): void {
   const devOrigin = process.env.VITE_DEV_SERVER_URL ? new URL(process.env.VITE_DEV_SERVER_URL).origin : null;
+  const allowedAppIndex = path.resolve(path.join(__dirname, '../dist/index.html')).toLowerCase();
+  win.webContents.on('will-attach-webview', (e) => {
+    e.preventDefault();
+  });
   win.webContents.on('will-navigate', (e, navUrl) => {
     try {
-      if (navUrl.startsWith('file://')) return;
+      if (navUrl.startsWith('file://')) {
+        const filePath = decodeURIComponent(new URL(navUrl).pathname).replace(/^\/([A-Za-z]:)/, '$1');
+        if (path.resolve(filePath).toLowerCase() === allowedAppIndex) return;
+      }
       if (devOrigin && new URL(navUrl).origin === devOrigin) return;
     } catch {
       // block malformed URLs
@@ -156,14 +163,21 @@ function registerInstallerHandlers(): void {
   });
 
   ipcMain.handle('installer:launchInstalled', (_, targetDir: string) => {
-    const exe = path.join(targetDir, 'Norzify.exe');
-    if (fs.existsSync(exe)) {
-      const child = spawn(exe, [], {
-        cwd: targetDir,
-        detached: true,
-        stdio: 'ignore'
-      });
-      child.unref();
+    if (typeof targetDir === 'string' && targetDir.trim() && !targetDir.startsWith('\\\\')) {
+      const resolvedDir = path.resolve(targetDir);
+      const exe = path.join(resolvedDir, 'Norzify.exe');
+      try {
+        if (fs.existsSync(exe) && fs.statSync(exe).isFile()) {
+          const child = spawn(exe, [], {
+            cwd: resolvedDir,
+            detached: true,
+            stdio: 'ignore'
+          });
+          child.unref();
+        }
+      } catch {
+        // ignore invalid target path
+      }
     }
     isQuitting = true;
     app.quit();
@@ -803,8 +817,16 @@ function registerIpcHandlers(): void {
     mainWindow?.webContents.send('library:updated');
   });
   ipcMain.handle('track:showInFolder', (_, localPath: string) => {
-    if (localPath && fs.existsSync(localPath)) {
-      shell.showItemInFolder(localPath);
+    if (typeof localPath !== 'string' || !localPath.trim()) return;
+    try {
+      const real = fs.realpathSync(localPath);
+      const ext = path.extname(real).toLowerCase();
+      const allowedAudio = new Set(['.mp3', '.flac', '.wav', '.ogg', '.m4a', '.aac', '.opus', '.wma', '.webm', '.alac', '.aiff']);
+      if (allowedAudio.has(ext) && fs.statSync(real).isFile()) {
+        shell.showItemInFolder(real);
+      }
+    } catch {
+      // ignore invalid path
     }
   });
   ipcMain.handle('stats:get', (_, accountId?: string) => db.getListeningStats(accountId || getActiveAccountId()));

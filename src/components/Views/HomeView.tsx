@@ -20,6 +20,7 @@ import { formatDuration, formatPlays, getDisplayPlays } from '../../utils/format
 import { TiltCard3D } from '../TiltCard3D';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { ArtistCredits } from '../ArtistCredits';
+import { MyWave3DVisualizer } from '../MyWave3DVisualizer';
 import { getMinimalPalette, isLightThemeId, isMinimalTheme as checkMinimalTheme } from '../../utils/themeColors';
 
 const RuFlagIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-3.5 rounded-[3px]' }) => (
@@ -314,6 +315,7 @@ export const HomeView: React.FC = () => {
   const minimalPal = getMinimalPalette(settings.theme);
   const ringCanvasRef = useRef<HTMLCanvasElement>(null);
   const sphereShellRef = useRef<HTMLDivElement>(null);
+  const wavePanelRef = useRef<HTMLDivElement>(null);
   const outerBloomRef = useRef<HTMLDivElement>(null);
   const centerOrbRef = useRef<HTMLButtonElement>(null);
   const vibeBarsRef = useRef<HTMLDivElement>(null);
@@ -594,6 +596,7 @@ export const HomeView: React.FC = () => {
       {/* ==================== EXPANDED COSMIC «МОЯ ВОЛНА» PANEL ==================== */}
       <section className="relative rounded-[34px] overflow-visible">
         <div
+          ref={wavePanelRef}
           onMouseMove={(e) => {
             if (settings.gameMode || isMinimalTheme) return;
             const rect = e.currentTarget.getBoundingClientRect();
@@ -630,6 +633,9 @@ export const HomeView: React.FC = () => {
                 }}
               />
             )}
+
+            {/* Full-Panel 3D Interactive Cursor-Reactive & Audio-Reactive Wave Visualizer (behind the sphere) */}
+            <MyWave3DVisualizer containerRef={wavePanelRef} />
 
             {/* Minimalist Twinkling Starfield */}
             {showStars && !isMinimalTheme && (
@@ -1504,8 +1510,11 @@ export const HomeView: React.FC = () => {
                     <Music2 className="w-12 h-12 text-zinc-600" />
                   </div>
                 )}
-                <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none" />
-                <div className="absolute inset-x-0 bottom-0 px-3.5 pb-3 pt-6 pointer-events-none">
+                <div
+                  data-keep-gradient="true"
+                  className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/90 via-black/40 to-transparent pointer-events-none"
+                />
+                <div className="keep-white absolute inset-x-0 bottom-0 px-3.5 pb-3 pt-6 pointer-events-none">
                   <span className="block text-sm font-bold text-white truncate drop-shadow-[0_2px_8px_rgba(0,0,0,0.9)]">
                     {fa.name}
                   </span>
