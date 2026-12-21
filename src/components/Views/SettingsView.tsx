@@ -2564,7 +2564,7 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                 /* Profile Customization — Static Profile Preview Left (does NOT scroll with viewport) + Editors Right */
                 <form onSubmit={handleSaveProfile} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
                   {/* Left Column: Static Profile Preview + 3 Real KPI Cards (exact ProfileView layout) */}
-                  <div className="xl:col-span-5 space-y-4">
+                  <div data-theme="oled" className="xl:col-span-5 space-y-4">
                     {(() => {
                       const isTransparent = (settings.profileStatsBloomMode || 'profile') === 'transparent';
                       const glassOp = settings.profileGlassOpacity ?? 0.16;
@@ -4386,6 +4386,9 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                           try {
                             const res = await window.norzi.updaterCheck();
                             setUpdateCheckRes(res);
+                            if (res?.available && res?.downloadUrl) {
+                              window.dispatchEvent(new CustomEvent('norzify:update-available', { detail: res }));
+                            }
                             if (res.available) {
                               setToast(`Найдено обновление v${res.latestVersion} (#${res.latestBuild})!`);
                             } else if (res.error) {
@@ -4704,31 +4707,93 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
   );
 
   if (minimalModal) {
+    const isMinimalTheme = settings.theme === 'minimal';
+    const isLightModal = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
+    const modalBloom =
+      coverBloomColor && coverBloomColor.startsWith('rgb(')
+        ? coverBloomColor.replace('rgb(', 'rgba(').replace(')', ', 0.24)')
+        : 'rgba(148, 163, 255, 0.22)';
+    const modalBorderBloom =
+      coverBloomColor && coverBloomColor.startsWith('rgb(')
+        ? coverBloomColor.replace('rgb(', 'rgba(').replace(')', ', 0.26)')
+        : 'rgba(255, 255, 255, 0.14)';
+
     return (
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        transition={{ duration: 0.16 }}
+        transition={{ duration: 0.18 }}
         onClick={() => onClose?.()}
-        className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 sm:p-6"
+        className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 ${
+          isMinimalTheme
+            ? 'bg-black/75'
+            : isLightModal
+              ? 'bg-black/35 backdrop-blur-md'
+              : 'bg-black/70 backdrop-blur-md'
+        }`}
       >
         <motion.div
           data-minimal-settings-modal="true"
-          initial={{ opacity: 0, scale: 0.97, y: 10 }}
+          data-settings-modal="true"
+          initial={{ opacity: 0, scale: 0.965, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.97, y: 8 }}
-          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          exit={{ opacity: 0, scale: 0.965, y: 10 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-[1040px] h-[min(760px,88vh)] rounded-[18px] bg-[#08080A] border border-white/[0.08] flex flex-col overflow-hidden"
+          style={
+            isMinimalTheme
+              ? undefined
+              : isLightModal
+                ? {
+                    boxShadow: `0 28px 90px rgba(0, 0, 0, 0.18), 0 0 60px ${modalBloom}`
+                  }
+                : {
+                    boxShadow: `0 32px 100px rgba(0, 0, 0, 0.85), 0 0 70px ${modalBloom}`,
+                    borderColor: modalBorderBloom
+                  }
+          }
+          className={`relative w-[min(1440px,95vw)] h-[min(880px,92vh)] rounded-[20px] border flex flex-col overflow-hidden ${
+            isMinimalTheme
+              ? 'bg-[#08080A] border-white/[0.08]'
+              : isLightModal
+                ? 'bg-[#f6f7fa]/92 backdrop-blur-2xl border-black/[0.10] text-zinc-900'
+                : 'bg-[#08080d]/92 backdrop-blur-2xl border-white/[0.12]'
+          }`}
         >
+          {/* Ambient Theme/Cover Bloom inside Modal (non-minimal themes only) */}
+          {!isMinimalTheme && (
+            <div
+              aria-hidden="true"
+              style={{
+                background: `radial-gradient(ellipse 65% 42% at 58% 0%, ${modalBloom} 0%, transparent 72%)`,
+                transition: 'background 0.8s ease'
+              }}
+              className="pointer-events-none absolute inset-0 z-0"
+            />
+          )}
+
           {/* Top Modal Header Bar */}
-          <div className="h-[56px] shrink-0 px-6 flex items-center justify-between border-b border-white/[0.06] bg-[#08080A]">
-            <h1 className="text-[15px] font-semibold text-white tracking-[-0.01em]">Настройки</h1>
+          <div
+            className={`relative z-10 h-[56px] shrink-0 px-6 flex items-center justify-between border-b ${
+              isMinimalTheme
+                ? 'border-white/[0.06] bg-[#08080A]'
+                : isLightModal
+                  ? 'border-black/[0.08] bg-white/70'
+                  : 'border-white/[0.08] bg-white/[0.02]'
+            }`}
+          >
+            <h1 className={`text-[15px] font-semibold tracking-[-0.01em] ${isLightModal ? 'text-zinc-900' : 'text-white'}`}>
+              Настройки
+            </h1>
             <button
               type="button"
               onClick={() => onClose?.()}
-              className="w-8 h-8 rounded-lg flex items-center justify-center text-[#7E7E86] hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+                isLightModal
+                  ? 'text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.06]'
+                  : 'text-[#7E7E86] hover:text-white hover:bg-white/[0.07]'
+              }`}
               title="Закрыть настройки"
             >
               <X className="w-4 h-4" />
@@ -4736,8 +4801,16 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
           </div>
 
           {/* 2-Column Body: Left Vertical Nav + Right Scrollable Cards */}
-          <div className="flex-1 flex min-h-0 overflow-hidden">
-            <nav className="w-[224px] shrink-0 border-r border-white/[0.06] bg-[#060608] p-3 overflow-y-auto flex flex-col gap-0.5">
+          <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
+            <nav
+              className={`w-[224px] shrink-0 border-r p-3 overflow-y-auto flex flex-col gap-0.5 ${
+                isMinimalTheme
+                  ? 'border-white/[0.06] bg-[#060608]'
+                  : isLightModal
+                    ? 'border-black/[0.08] bg-white/55'
+                    : 'border-white/[0.08] bg-black/35'
+              }`}
+            >
               {minimalNavItems.map((item) => {
                 const active = activeMinimalNav.key === item.key;
                 return (
@@ -4750,11 +4823,27 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                     }}
                     className={`w-full px-3 py-2.5 rounded-[10px] text-[13px] flex items-center gap-3 text-left transition-colors cursor-pointer ${
                       active
-                        ? 'bg-white/[0.06] text-white font-medium'
-                        : 'text-[#7E7E86] hover:text-[#DCDCE0] hover:bg-white/[0.03]'
+                        ? isLightModal
+                          ? 'bg-black/[0.08] text-zinc-900 font-semibold'
+                          : isMinimalTheme
+                            ? 'bg-white/[0.06] text-white font-medium'
+                            : 'bg-white/[0.11] text-white font-semibold'
+                        : isLightModal
+                          ? 'text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.04]'
+                          : 'text-[#7E7E86] hover:text-[#DCDCE0] hover:bg-white/[0.04]'
                     }`}
                   >
-                    <span className={active ? 'text-white shrink-0' : 'text-[#6E6E76] shrink-0'}>
+                    <span
+                      className={
+                        active
+                          ? isLightModal
+                            ? 'text-zinc-900 shrink-0'
+                            : 'text-white shrink-0'
+                          : isLightModal
+                            ? 'text-zinc-500 shrink-0'
+                            : 'text-[#6E6E76] shrink-0'
+                      }
+                    >
                       {item.icon}
                     </span>
                     <span className="truncate">{item.label}</span>
@@ -4763,21 +4852,73 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
               })}
             </nav>
 
-            <div className="flex-1 overflow-y-auto p-6 bg-[#08080A] min-w-0">
-              {/* Section Header Card (1:1 from screenshot) */}
-              <div className="rounded-[14px] bg-[#0B0B0D] border border-white/[0.07] px-6 py-5 mb-4 flex items-start justify-between gap-4">
-                <div className="min-w-0">
-                  <h2 className="text-[20px] font-bold text-white tracking-[-0.02em] leading-tight">
-                    {activeMinimalNav.label}
-                  </h2>
-                  <p className="text-[13px] text-[#7E7E86] mt-1.5 leading-relaxed">
-                    {activeMinimalNav.desc}
-                  </p>
-                </div>
-                <div className="text-[#7E7E86] shrink-0 mt-0.5">{activeMinimalNav.icon}</div>
-              </div>
+            <div
+              className={`relative flex-1 overflow-y-auto p-6 min-w-0 ${
+                isMinimalTheme ? 'bg-[#08080A]' : isLightModal ? 'bg-transparent' : 'settings-3d-deck bg-transparent'
+              }`}
+            >
+              {/* User's Custom Profile Background inside Account tab */}
+              <AnimatePresence>
+                {activeAccountBg && (
+                  <motion.div
+                    key={activeAccountBg}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.35 }}
+                    className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+                  >
+                    <img
+                      src={activeAccountBg}
+                      alt=""
+                      style={{
+                        filter: `blur(${settings.profileBgBlur ?? 6}px)`,
+                        transform: `translate3d(${(-accountBgParallax.x).toFixed(1)}px, ${(-accountBgParallax.y).toFixed(1)}px, 0) scale(${(1.06 + (settings.profileBgBlur ?? 6) * 0.004).toFixed(3)})`
+                      }}
+                      className="w-full h-full object-cover opacity-45 transition-transform duration-300 ease-out"
+                    />
+                    <div
+                      style={{ backgroundColor: `rgba(0, 0, 0, ${Math.max(0.5, settings.profileBgDim ?? 0.55)})` }}
+                      className="absolute inset-0"
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
-              {settingsTabsBody}
+              <div className="relative z-10">
+                {/* Section Header Card */}
+                <div
+                  className={`rounded-[14px] border px-6 py-5 mb-4 flex items-start justify-between gap-4 ${
+                    isMinimalTheme
+                      ? 'bg-[#0B0B0D] border-white/[0.07]'
+                      : isLightModal
+                        ? 'bg-white/80 border-black/[0.08]'
+                        : 'mono-surface border-white/[0.10]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <h2
+                      className={`text-[20px] font-bold tracking-[-0.02em] leading-tight ${
+                        isLightModal ? 'text-zinc-900' : 'text-white'
+                      }`}
+                    >
+                      {activeMinimalNav.label}
+                    </h2>
+                    <p
+                      className={`text-[13px] mt-1.5 leading-relaxed ${
+                        isLightModal ? 'text-zinc-600' : 'text-[#7E7E86]'
+                      }`}
+                    >
+                      {activeMinimalNav.desc}
+                    </p>
+                  </div>
+                  <div className={`${isLightModal ? 'text-zinc-500' : 'text-[#7E7E86]'} shrink-0 mt-0.5`}>
+                    {activeMinimalNav.icon}
+                  </div>
+                </div>
+
+                {settingsTabsBody}
+              </div>
             </div>
           </div>
         </motion.div>

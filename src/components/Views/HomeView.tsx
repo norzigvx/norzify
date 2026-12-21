@@ -607,7 +607,7 @@ export const HomeView: React.FC = () => {
           onMouseLeave={() => setWaveTextParallax({ x: 0, y: 0, rx: 0, ry: 0 })}
           className={`relative min-h-[520px] sm:min-h-[560px] rounded-[34px] overflow-visible flex flex-col justify-between p-6 sm:p-8 ${
             isMinimalTheme
-              ? 'bg-[#0A0A0C]'
+              ? 'bg-[#0C0C0F]'
               : isLightTheme
                 ? 'border bg-white/65 border-black/[0.08]'
                 : 'border bg-[#07070b]/85 border-white/[0.08]'

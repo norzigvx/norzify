@@ -132,17 +132,44 @@ export const Sidebar: React.FC = () => {
 
   useEffect(() => {
     if (!window.norzi?.updaterCheck) return;
-    const t = setTimeout(() => {
+    let lastCheckedAt = 0;
+    const runCheck = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastCheckedAt < 15000) return;
+      lastCheckedAt = now;
       window.norzi
         ?.updaterCheck()
         .then((res) => {
-          if (res?.available && res.downloadUrl) setUpdateInfo(res);
+          if (res?.available && res.downloadUrl) {
+            setUpdateInfo(res);
+          } else if (res && res.available === false) {
+            setUpdateInfo(null);
+          }
         })
         .catch(() => {});
-    }, 2500);
+    };
+
+    const initTimer = window.setTimeout(() => runCheck(true), 2000);
+    const pollInterval = window.setInterval(() => runCheck(true), 60000);
+    const onFocus = () => runCheck(false);
+    const onOnline = () => runCheck(true);
+    const onManualUpdate = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (detail?.available && detail?.downloadUrl) {
+        setUpdateInfo(detail);
+      }
+    };
+
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('norzify:update-available', onManualUpdate);
     const unsub = window.norzi.onUpdaterProgress?.((ev) => setUpdateProg(ev));
     return () => {
-      clearTimeout(t);
+      window.clearTimeout(initTimer);
+      window.clearInterval(pollInterval);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('norzify:update-available', onManualUpdate);
       unsub?.();
     };
   }, []);
@@ -594,14 +621,14 @@ export const Sidebar: React.FC = () => {
               : '0 20px 50px rgba(0,0,0,0.72)'
         }}
         className={`relative w-[64px] m-2.5 h-[calc(100%-20px)] rounded-[28px] flex flex-col items-center justify-between py-4 shrink-0 select-none overflow-visible ${
-          isMinimalTheme ? 'bg-[#08080A]' : 'backdrop-blur-2xl border border-white/[0.09]'
+          isMinimalTheme ? 'bg-[#0C0C0F]' : 'backdrop-blur-2xl border border-white/[0.09]'
         } ${zenPlFlyoutOpen ? 'z-40' : 'z-20'}`}
       >
         {/* Adjustable Glass Opacity Background Layer */}
         <div
           aria-hidden="true"
           style={{
-            background: isMinimalTheme ? '#08080A' : 'var(--sidebar-bg)',
+            background: isMinimalTheme ? '#0C0C0F' : 'var(--sidebar-bg)',
             opacity: isMinimalTheme ? 1 : zenOpacity
           }}
           className="pointer-events-none absolute inset-0 rounded-[28px] z-0 transition-opacity duration-300"

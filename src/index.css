@@ -1772,13 +1772,13 @@ main,
 /* ==================== MINIMAL STUDIO THEME (Flat Matte, Zero Bloom, Zero Gradients, Borderless Panels, Profiles Isolated) ==================== */
 html[data-theme='minimal'] {
   --bg-base: #050506;
-  --sidebar-bg: #08080a;
+  --sidebar-bg: #0c0c0f;
   --titlebar-bg: #050506;
   --surface: #0b0b0d;
   --surface-bg: #0b0b0d;
   --surface-hover: #131316;
   --surface-border: transparent;
-  --bar-bg: #08080a;
+  --bar-bg: #0c0c0f;
   --border: transparent;
   --bloom-a: rgba(0, 0, 0, 0);
   --bloom-b: rgba(0, 0, 0, 0);
@@ -1839,14 +1839,8 @@ html[data-theme='minimal'] .bg-white:not([data-theme='oled'] *):not([data-update
   background-color: #dcdce0 !important;
 }
 
-/* ==================== MINIMAL SETTINGS MODAL WINDOW (1:1 Reference Styling) ==================== */
-[data-minimal-settings-modal='true'] .grid.xl\:grid-cols-2,
-[data-minimal-settings-modal='true'] .grid.xl\:grid-cols-12 {
-  grid-template-columns: minmax(0, 1fr) !important;
-  gap: 1rem !important;
-}
-
-[data-minimal-settings-modal='true'] section.mono-surface {
+/* ==================== MINIMAL SETTINGS MODAL WINDOW (1:1 Reference Styling, Minimal theme only) ==================== */
+html[data-theme='minimal'] [data-minimal-settings-modal='true'] section.mono-surface:not([data-theme='oled']):not([data-theme='oled'] *) {
   background: #0b0b0d !important;
   background-image: none !important;
   border: 1px solid rgba(255, 255, 255, 0.07) !important;
@@ -1855,10 +1849,10 @@ html[data-theme='minimal'] .bg-white:not([data-theme='oled'] *):not([data-update
   box-shadow: none !important;
 }
 
-[data-minimal-settings-modal='true'] section.mono-surface > .border-t {
+html[data-theme='minimal'] [data-minimal-settings-modal='true'] section.mono-surface > .border-t {
   border-top-color: rgba(255, 255, 255, 0.06) !important;
 }
 
-[data-minimal-settings-modal='true'] input[type='range'] {
+html[data-theme='minimal'] [data-minimal-settings-modal='true'] input[type='range'] {
   accent-color: #dcdce0;
 }

@@ -79,6 +79,7 @@ export async function checkForAppUpdates(): Promise<UpdateInfo> {
     const res = await fetch(
       `${SUPABASE_URL}/rest/v1/app_releases?select=*&order=build_number.desc&limit=1`,
       {
+        cache: 'no-store',
         headers: {
           apikey: SUPABASE_PUBLISHABLE_KEY,
           Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`

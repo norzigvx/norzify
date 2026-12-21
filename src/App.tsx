@@ -110,8 +110,8 @@ export const App: React.FC = () => {
   if (activeView !== 'settings') {
     lastNonSettingsViewRef.current = activeView;
   }
-  const isMinimalSettingsModalOpen = settings.theme === 'minimal' && activeView === 'settings';
-  const renderedMainView = isMinimalSettingsModalOpen ? lastNonSettingsViewRef.current : activeView;
+  const isSettingsModalOpen = activeView === 'settings';
+  const renderedMainView = isSettingsModalOpen ? lastNonSettingsViewRef.current : activeView;
 
   // Sync Mini-Widget state is handled by the single store-subscribed effect below
 
@@ -728,7 +728,7 @@ export const App: React.FC = () => {
 
       {/* Overlays, Drawers & Modals */}
       <AnimatePresence>
-        {isMinimalSettingsModalOpen && (
+        {isSettingsModalOpen && (
           <SettingsView
             minimalModal
             onClose={() => setActiveView(lastNonSettingsViewRef.current || 'home')}
