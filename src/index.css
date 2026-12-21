@@ -1769,15 +1769,18 @@ main,
   row-gap: 0.85rem;
 }
 
-/* ==================== MINIMAL STUDIO THEME (Flat Matte, Zero Bloom, Zero 3D) ==================== */
-[data-theme='minimal'] {
+/* ==================== MINIMAL STUDIO THEME (Flat Matte, Zero Bloom, Zero Gradients, Zero 3D, Profiles Isolated) ==================== */
+html[data-theme='minimal'] {
   --bg-base: #050506;
-  --surface: #0b0b0d;
+  --surface: #0a0a0c;
   --surface-hover: #131316;
   --border: rgba(255, 255, 255, 0.08);
   --bloom-a: rgba(0, 0, 0, 0);
   --bloom-b: rgba(0, 0, 0, 0);
   --accent-glow: rgba(0, 0, 0, 0);
+  --glow-bloom-a: rgba(0, 0, 0, 0);
+  --glow-bloom-b: rgba(0, 0, 0, 0);
+  --glow-accent: rgba(0, 0, 0, 0);
 }
 
 html[data-theme='minimal'] body {
@@ -1785,41 +1788,52 @@ html[data-theme='minimal'] body {
   color: #f4f4f5;
 }
 
-/* Crisp flat matte panels with subtle 1px hairline border and zero bloom/neon glow */
-html[data-theme='minimal'] .mono-surface,
-html[data-theme='minimal'] .settings-3d-deck section.mono-surface {
-  background: #0b0b0d !important;
+/* Strip ALL box-shadow glows & backdrop-blur outside isolated user profiles ([data-theme='oled']) */
+html[data-theme='minimal'] :is(*):not([data-theme='oled']):not([data-theme='oled'] *):not(canvas) {
+  box-shadow: none !important;
+}
+
+/* Hide ALL decorative bloom / glow / blurred radial overlays outside user profiles */
+html[data-theme='minimal'] :is([aria-hidden='true'][style*='radial-gradient'], [aria-hidden='true'][class*='blur-'], .blur-2xl, .blur-3xl, [class*='blur-[']):not([data-theme='oled']):not([data-theme='oled'] *):not(img):not(video) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Crisp flat matte panels (#0A0A0C) with thin 1px hairline border — ZERO gradients, ZERO bloom */
+html[data-theme='minimal'] :is(.mono-surface, .settings-3d-deck section.mono-surface):not([data-theme='oled']):not([data-theme='oled'] *) {
+  background: #0a0a0c !important;
+  background-image: none !important;
   border-color: rgba(255, 255, 255, 0.08) !important;
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
-/* Disable all 3D cursor border glows in Minimal theme */
-html[data-theme='minimal'] .mono-surface::after,
-html[data-theme='minimal'] [data-t3d-active='true']::after {
+/* Strip CSS gradients on cards, buttons, sidebars, headers, player bar outside user profiles */
+html[data-theme='minimal'] :is(section, aside, nav, header, footer, button, [class*='bg-gradient-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-keep-gradient='true']) {
+  background-image: none !important;
+}
+
+/* Disable all 3D cursor border glows & hover lift glows outside user profiles */
+html[data-theme='minimal'] :is(.mono-surface::after, [data-t3d-active='true']::after):not([data-theme='oled']):not([data-theme='oled'] *) {
   display: none !important;
   opacity: 0 !important;
 }
 
-/* Preserve cloud user profile styling inside ProfileView / FriendProfileView (which isolate data-theme="oled") */
-html[data-theme='minimal'] [data-theme='oled'] .mono-surface {
-  backdrop-filter: blur(18px) !important;
-  -webkit-backdrop-filter: blur(18px) !important;
-}
-
-/* Muted studio matte buttons & chips matching Minimal reference */
-html[data-theme='minimal'] .bg-white {
-  background-color: #c8c8ce !important;
+/* Muted matte studio primary buttons matching reference (#C2C2C8 -> #DCDCE0) outside user profiles */
+html[data-theme='minimal'] .bg-white:not([data-theme='oled'] *) {
+  background-color: #c2c2c8 !important;
   color: #09090b !important;
 }
-html[data-theme='minimal'] .bg-white:hover {
-  background-color: #e4e4e7 !important;
+html[data-theme='minimal'] .bg-white:not([data-theme='oled'] *):hover {
+  background-color: #dcdce0 !important;
 }
 
-/* Remove decorative bloom glows on non-profile UI elements */
-html[data-theme='minimal'] .shadow-2xl,
-html[data-theme='minimal'] .shadow-xl,
-html[data-theme='minimal'] .shadow-lg {
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45) !important;
+/* Subtle matte borders on dark interactive chips/containers outside user profiles */
+html[data-theme='minimal'] :is([class*='border-white/']):not([data-theme='oled']):not([data-theme='oled'] *) {
+  border-color: rgba(255, 255, 255, 0.08) !important;
+}
+html[data-theme='minimal'] :is(button[class*='border-white/']):not([data-theme='oled']):not([data-theme='oled'] *):hover {
+  border-color: rgba(255, 255, 255, 0.18) !important;
 }
