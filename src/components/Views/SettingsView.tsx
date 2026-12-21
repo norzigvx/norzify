@@ -104,6 +104,13 @@ type AppearanceSubTab = 'navigation' | 'interface' | 'effects' | 'themes' | 'wav
 const THEMES: Array<{ id: ThemeId; name: string; desc: string; bg: string; bloom: string }> = [
   { id: 'oled', name: 'OLED', desc: 'Чистый чёрный', bg: '#000000', bloom: 'rgba(255,255,255,0.45)' },
   {
+    id: 'minimal',
+    name: 'Minimal',
+    desc: 'Матовый без блума и 3D',
+    bg: '#060608',
+    bloom: 'rgba(161,161,170,0.20)'
+  },
+  {
     id: 'glow',
     name: 'Glow',
     desc: 'Живой цвет обложки (3с)',

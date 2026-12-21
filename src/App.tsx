@@ -212,7 +212,8 @@ export const App: React.FC = () => {
     html.setAttribute('data-blur', settings.glassBlur || 'medium');
     html.setAttribute('data-anim', settings.animSpeed || 'normal');
     html.setAttribute('data-density', settings.trackDensity || 'comfortable');
-    html.setAttribute('data-3d-tilt', (settings.enable3dTilt ?? true) ? 'true' : 'false');
+    const isMinimal = settings.theme === 'minimal';
+    html.setAttribute('data-3d-tilt', !isMinimal && (settings.enable3dTilt ?? true) ? 'true' : 'false');
     html.setAttribute('data-game-mode', settings.gameMode ? 'true' : 'false');
     html.removeAttribute('data-liquid-glass');
     html.style.removeProperty('--accent-glow');
@@ -249,7 +250,7 @@ export const App: React.FC = () => {
   // Global zero-lag 3D Tilt + 1px cursor-lit border engine for all panels, buttons & track rows
   // Tracks parent panel and child button/row independently so hovering a button inside a panel NEVER resets the panel's 3D tilt!
   useEffect(() => {
-    const enabled = settings.enable3dTilt ?? true;
+    const enabled = settings.theme !== 'minimal' && (settings.enable3dTilt ?? true);
     if (!enabled) return;
 
     let activePanelEl: HTMLElement | null = null;
@@ -740,22 +741,31 @@ export const App: React.FC = () => {
             exit={{ opacity: 0, y: 14, scale: 0.96 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             style={{
-              backdropFilter: 'blur(26px)',
-              boxShadow: `0 18px 50px rgba(0,0,0,0.72), 0 0 34px ${
-                coverBloomColor ? `${coverBloomColor}` : 'rgba(255,255,255,0.14)'
-              }`
+              backdropFilter: settings.theme === 'minimal' ? 'none' : 'blur(26px)',
+              boxShadow:
+                settings.theme === 'minimal'
+                  ? '0 10px 28px rgba(0,0,0,0.65)'
+                  : `0 18px 50px rgba(0,0,0,0.72), 0 0 34px ${
+                      coverBloomColor ? `${coverBloomColor}` : 'rgba(255,255,255,0.14)'
+                    }`
             }}
-            className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-2xl bg-black/55 border border-white/[0.16] text-white text-xs font-semibold overflow-hidden"
+            className={`fixed bottom-28 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-2xl text-white text-xs font-semibold overflow-hidden border ${
+              settings.theme === 'minimal'
+                ? 'bg-[#121215] border-white/[0.10]'
+                : 'bg-black/55 border-white/[0.16]'
+            }`}
           >
-            <span
-              aria-hidden="true"
-              style={{
-                background: `radial-gradient(circle at 50% 50%, ${
-                  coverBloomColor || 'rgba(255,255,255,0.28)'
-                } 0%, transparent 72%)`
-              }}
-              className="pointer-events-none absolute inset-0 opacity-35"
-            />
+            {settings.theme !== 'minimal' && (
+              <span
+                aria-hidden="true"
+                style={{
+                  background: `radial-gradient(circle at 50% 50%, ${
+                    coverBloomColor || 'rgba(255,255,255,0.28)'
+                  } 0%, transparent 72%)`
+                }}
+                className="pointer-events-none absolute inset-0 opacity-35"
+              />
+            )}
             <span className="relative z-10">{toastMessage}</span>
           </motion.div>
         )}

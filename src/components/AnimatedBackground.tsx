@@ -128,8 +128,10 @@ export const AnimatedBackground: React.FC = () => {
   const settings = usePlayerStore((s) => s.settings);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
 
+  const isMinimalTheme = settings.theme === 'minimal';
+
   useEffect(() => {
-    if (settings.gameMode) {
+    if (settings.gameMode || isMinimalTheme) {
       setOffset({ x: 0, y: 0 });
       return;
     }
@@ -140,7 +142,17 @@ export const AnimatedBackground: React.FC = () => {
     };
     window.addEventListener('mousemove', onMove, { passive: true });
     return () => window.removeEventListener('mousemove', onMove);
-  }, [settings.gameMode]);
+  }, [settings.gameMode, isMinimalTheme]);
+
+  if (isMinimalTheme) {
+    return (
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 -z-10 pointer-events-none"
+        style={{ backgroundColor: '#050506' }}
+      />
+    );
+  }
 
   const isGlowActive = settings.theme === 'glow' && Boolean(currentTrack);
   const isNoBloomTheme =

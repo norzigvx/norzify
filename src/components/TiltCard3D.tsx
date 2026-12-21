@@ -33,7 +33,8 @@ export const TiltCard3D: React.FC<TiltCard3DProps> = ({
 }) => {
   const enable3dTilt = usePlayerStore((s) => s.settings.enable3dTilt ?? true);
   const gameMode = usePlayerStore((s) => s.settings.gameMode ?? false);
-  const active = !gameMode && (alwaysEnabled || enable3dTilt);
+  const isMinimalTheme = usePlayerStore((s) => s.settings.theme === 'minimal');
+  const active = !gameMode && !isMinimalTheme && (alwaysEnabled || enable3dTilt);
   const ref = useRef<HTMLDivElement>(null);
   const baseRectRef = useRef<DOMRect | null>(null);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, gx: 50, gy: 50, hovered: false });

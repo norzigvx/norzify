@@ -4,7 +4,12 @@ export function isCoverDrivenTheme(theme: ThemeId | string | undefined): boolean
   return theme === 'oled' || theme === 'glow';
 }
 
+export function isMinimalTheme(theme: ThemeId | string | undefined): boolean {
+  return theme === 'minimal';
+}
+
 const THEME_BLOOM_MAP: Record<string, string> = {
+  minimal: '#A1A1AA',
   violet: '#8B5CF6',
   sky: '#38BDF8',
   crimson: '#F43F5E',

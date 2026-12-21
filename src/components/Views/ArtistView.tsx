@@ -437,10 +437,14 @@ export const ArtistView: React.FC = () => {
   const tracksSectionRef = useRef<HTMLElement | null>(null);
 
   const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
+  const isMinimalTheme = settings.theme === 'minimal';
   const coverDriven = isCoverDrivenTheme(settings.theme);
   const showArtistBloom =
-    (settings.artistBannerBloom ?? true) && (settings.bloomIntensity ?? 2.0) > 0 && !settings.gameMode;
-  const allowCardTilt = (settings.enable3dTilt ?? true) && !settings.gameMode;
+    !isMinimalTheme &&
+    (settings.artistBannerBloom ?? true) &&
+    (settings.bloomIntensity ?? 2.0) > 0 &&
+    !settings.gameMode;
+  const allowCardTilt = !isMinimalTheme && (settings.enable3dTilt ?? true) && !settings.gameMode;
 
   // Reset pagination/selection when switching artist
   useEffect(() => {
