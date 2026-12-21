@@ -901,7 +901,10 @@
 
     function safeImageUrl(url) {
       if (!url || typeof url !== 'string') return '';
-      return /^https?:\/\//i.test(url) ? url : '';
+      const trimmed = url.trim();
+      if (/^https:\/\//i.test(trimmed)) return trimmed;
+      if (/^http:\/\//i.test(trimmed)) return trimmed.replace(/^http:\/\//i, 'https://');
+      return '';
     }
 
     let currentUsername = getRequestedUsername();
@@ -1015,7 +1018,12 @@
       }
 
       const frameEl = document.getElementById('p-frame');
-      if (cosmetics.avatarFrame && cosmetics.avatarFrame !== 'none' && !cosmetics.avatarFrame.startsWith('custom:')) {
+      if (
+        cosmetics.avatarFrame &&
+        cosmetics.avatarFrame !== 'none' &&
+        !cosmetics.avatarFrame.startsWith('custom:') &&
+        /^[a-z0-9-]+$/i.test(cosmetics.avatarFrame)
+      ) {
         const frameSrc = `./frames/av_${cosmetics.avatarFrame}.png`;
         if (!frameEl.src.endsWith(frameSrc.slice(1))) frameEl.src = frameSrc;
         frameEl.style.display = 'block';

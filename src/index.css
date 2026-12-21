@@ -1890,7 +1890,7 @@ html[data-minimal='true'] body {
 html[data-theme='minimal-white'] body {
   color: #141418 !important;
 }
-html[data-theme='minimal-white'] :is(.text-white, .hover\:text-white:hover):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not(.keep-white):not(.keep-white *) {
+html[data-theme='minimal-white'] :is(.text-white, .hover\:text-white:hover):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not(.keep-white):not(.keep-white *):not([style*='background-clip']):not(.bg-clip-text) {
   color: #141418 !important;
 }
 html[data-theme='minimal-white'] .keep-white,
@@ -1939,8 +1939,8 @@ html[data-minimal='true'] :is(.mono-surface):not([data-theme='oled']):not([data-
   border: none !important;
 }
 
-/* Strip CSS gradients on cards, buttons, sidebars, headers, player bar outside user profiles */
-html[data-minimal='true'] :is(section, aside, nav, header, footer, button, div[style*='radial-gradient'], div[style*='linear-gradient'], [class*='bg-gradient-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-keep-gradient='true']):not([data-update-badge='true']):not([data-update-badge='true'] *) {
+/* Strip CSS gradients on cards, buttons, sidebars, headers, player bar outside user profiles & nick gradients */
+html[data-minimal='true'] :is(section, aside, nav, header, footer, button, div[style*='radial-gradient'], div[style*='linear-gradient'], [class*='bg-gradient-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-keep-gradient='true']):not([data-update-badge='true']):not([data-update-badge='true'] *):not([style*='background-clip']):not(.bg-clip-text) {
   background-image: none !important;
 }
 

@@ -555,10 +555,19 @@ export async function uploadCloudImage(localUrl: string, kind: 'avatar' | 'banne
     const res = await fetch(normalizedUrl);
     if (!res.ok) return null;
     const blob = await res.blob();
+    if (blob.size <= 0 || blob.size > 15 * 1024 * 1024) {
+      throw new Error('Размер изображения должен быть до 15 МБ');
+    }
     const lowerUrl = localUrl.toLowerCase();
-    const isGif = blob.type.includes('gif') || lowerUrl.endsWith('.gif');
-    const ext = isGif ? 'gif' : blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
-    const contentType = isGif ? 'image/gif' : blob.type || 'image/jpeg';
+    const rawType = (blob.type || '').toLowerCase().split(';')[0].trim();
+    if (rawType && !['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif', 'application/octet-stream'].includes(rawType)) {
+      throw new Error('Поддерживаются только изображения JPG, PNG, WebP и GIF');
+    }
+    const isGif = rawType === 'image/gif' || lowerUrl.endsWith('.gif');
+    const isPng = rawType === 'image/png' || lowerUrl.endsWith('.png');
+    const isWebp = rawType === 'image/webp' || lowerUrl.endsWith('.webp');
+    const ext = isGif ? 'gif' : isPng ? 'png' : isWebp ? 'webp' : 'jpg';
+    const contentType = isGif ? 'image/gif' : isPng ? 'image/png' : isWebp ? 'image/webp' : 'image/jpeg';
     const filePath = `${uid}/${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
 
     const { error } = await supabase.storage.from('avatars').upload(filePath, blob, {

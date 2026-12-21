@@ -269,9 +269,12 @@ export class AuthService {
 
     const port = 48291;
     const redirectUri = `http://127.0.0.1:${port}/oauth/callback`;
-    const state = crypto.randomBytes(12).toString('hex');
+    const state = crypto.randomBytes(32).toString('hex');
+    const codeVerifier = crypto.randomBytes(32).toString('base64url');
+    const codeChallenge = crypto.createHash('sha256').update(codeVerifier).digest('base64url');
 
     const authCode = await new Promise<string>((resolve, reject) => {
+      let settled = false;
       const server = http.createServer((req, res) => {
         try {
           const parsed = new URL(req.url || '/', `http://127.0.0.1:${port}`);
@@ -280,11 +283,21 @@ export class AuthService {
             res.end();
             return;
           }
+          if (settled) {
+            res.writeHead(409);
+            res.end();
+            return;
+          }
           const err = parsed.searchParams.get('error');
-          const returnedState = parsed.searchParams.get('state');
+          const returnedState = parsed.searchParams.get('state') || '';
           const code = parsed.searchParams.get('code');
 
-          if (err || !code || returnedState !== state) {
+          const stateValid =
+            returnedState.length === state.length &&
+            crypto.timingSafeEqual(Buffer.from(returnedState), Buffer.from(state));
+
+          if (err || !code || !stateValid) {
+            settled = true;
             res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
             res.end(
               '<body style="background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:60px"><h2>Ошибка авторизации Google</h2><p>Можно закрыть эту вкладку.</p></body>'
@@ -294,6 +307,7 @@ export class AuthService {
             return;
           }
 
+          settled = true;
           res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(
             '<body style="background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:60px"><h2>Ответ Google получен!</h2><p>Вернитесь в окно Norzify — эту вкладку можно закрыть.</p></body>'
@@ -301,18 +315,29 @@ export class AuthService {
           server.close();
           resolve(code);
         } catch (e) {
-          server.close();
-          reject(e);
+          if (!settled) {
+            settled = true;
+            server.close();
+            reject(e);
+          }
         }
       });
 
       const timer = setTimeout(() => {
-        server.close();
-        reject(new Error('Время ожидания ответа от Google истекло'));
+        if (!settled) {
+          settled = true;
+          server.close();
+          reject(new Error('Время ожидания ответа от Google истекло'));
+        }
       }, 120000);
 
       server.on('close', () => clearTimeout(timer));
-      server.on('error', (e) => reject(e));
+      server.on('error', (e) => {
+        if (!settled) {
+          settled = true;
+          reject(e);
+        }
+      });
       server.listen(port, '127.0.0.1', () => {
         const authUrl =
           'https://accounts.google.com/o/oauth2/v2/auth?' +
@@ -322,6 +347,8 @@ export class AuthService {
             response_type: 'code',
             scope: 'openid email profile',
             state,
+            code_challenge: codeChallenge,
+            code_challenge_method: 'S256',
             prompt: 'select_account'
           }).toString();
         shell.openExternal(authUrl);
@@ -336,6 +363,7 @@ export class AuthService {
         client_id: clientId,
         client_secret: clientSecret,
         redirect_uri: redirectUri,
+        code_verifier: codeVerifier,
         grant_type: 'authorization_code'
       }).toString()
     });

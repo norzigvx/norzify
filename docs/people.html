@@ -590,7 +590,11 @@
     }
 
     function safeUrl(u) {
-      return typeof u === 'string' && /^https?:\/\//i.test(u) ? u : '';
+      if (typeof u !== 'string') return '';
+      const trimmed = u.trim();
+      if (/^https:\/\//i.test(trimmed)) return trimmed;
+      if (/^http:\/\//i.test(trimmed)) return trimmed.replace(/^http:\/\//i, 'https://');
+      return '';
     }
 
     function parseFrameAndGrad(badge) {
@@ -690,7 +694,12 @@
           avBox.appendChild(avInner);
 
           const fg = parseFrameAndGrad(p.badge);
-          if (fg.frame && fg.frame !== 'none' && !fg.frame.startsWith('custom:')) {
+          if (
+            fg.frame &&
+            fg.frame !== 'none' &&
+            !fg.frame.startsWith('custom:') &&
+            /^[a-z0-9-]+$/i.test(fg.frame)
+          ) {
             const fr = document.createElement('img');
             fr.className = 'card-av-frame';
             fr.src = `./frames/av_${fg.frame}.png`;

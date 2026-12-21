@@ -146,7 +146,10 @@ export class LocalAudioServer {
         try {
           const parsed = new URL(req.url || '/', `http://127.0.0.1:${this.port}`);
           const providedToken = parsed.searchParams.get('st') || String(req.headers['x-norzi-token'] || '');
-          if (providedToken !== this.sessionToken) {
+          const tokenValid =
+            providedToken.length === this.sessionToken.length &&
+            crypto.timingSafeEqual(Buffer.from(providedToken), Buffer.from(this.sessionToken));
+          if (!tokenValid) {
             res.writeHead(403);
             res.end('Forbidden');
             return;

@@ -140,7 +140,16 @@ export async function downloadAndInstallUpdate(
   onBeforeQuit: () => void,
   expectedSignature?: string
 ): Promise<void> {
-  if (!downloadUrl || !ALLOWED_UPDATE_URL_PREFIXES.some((p) => downloadUrl.startsWith(p))) {
+  let parsedUpdateUrl: URL;
+  try {
+    parsedUpdateUrl = new URL(downloadUrl);
+  } catch {
+    throw new Error('Заблокирована некорректная ссылка на обновление');
+  }
+  const normalizedHref = parsedUpdateUrl.href;
+  const hasTraversal =
+    parsedUpdateUrl.pathname.includes('..') || /%2e/i.test(downloadUrl) || parsedUpdateUrl.protocol !== 'https:';
+  if (hasTraversal || !ALLOWED_UPDATE_URL_PREFIXES.some((p) => normalizedHref.startsWith(p))) {
     throw new Error('Заблокирована недоверенная ссылка на обновление');
   }
 
@@ -149,12 +158,11 @@ export async function downloadAndInstallUpdate(
     throw new Error('Обновление отклонено: отсутствует цифровая подпись Ed25519');
   }
 
-  const tmpDir = path.join(os.tmpdir(), 'norzify-update');
-  fs.mkdirSync(tmpDir, { recursive: true });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'norzify-upd-'));
 
   onProgress({ percent: 2, stage: 'Подключение к серверу обновлений...' });
-  const sep = downloadUrl.includes('?') ? '&' : '?';
-  const res = await fetch(`${downloadUrl}${sep}cb=${Date.now()}`, {
+  const sep = normalizedHref.includes('?') ? '&' : '?';
+  const res = await fetch(`${normalizedHref}${sep}cb=${Date.now()}`, {
     headers: { 'Cache-Control': 'no-cache' },
     signal: AbortSignal.timeout(180_000)
   });
@@ -162,7 +170,11 @@ export async function downloadAndInstallUpdate(
     throw new Error(`Ошибка скачивания обновления: HTTP ${res.status}`);
   }
 
+  const MAX_UPDATE_BYTES = 250 * 1024 * 1024;
   const totalBytes = Number(res.headers.get('content-length')) || 0;
+  if (totalBytes > MAX_UPDATE_BYTES) {
+    throw new Error('Размер файла обновления превышает допустимый лимит');
+  }
   const chunks: Buffer[] = [];
   let received = 0;
 
@@ -174,6 +186,9 @@ export async function downloadAndInstallUpdate(
       const buf = Buffer.from(value);
       chunks.push(buf);
       received += buf.length;
+      if (received > MAX_UPDATE_BYTES) {
+        throw new Error('Размер файла обновления превышает допустимый лимит');
+      }
       if (totalBytes > 0) {
         const pct = Math.min(82, Math.max(4, Math.round((received / totalBytes) * 80)));
         onProgress({
