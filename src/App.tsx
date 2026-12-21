@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from './store/usePlayerStore';
-import { getThemeBloomColor, isCoverDrivenTheme } from './utils/themeColors';
+import { getThemeBloomColor, isCoverDrivenTheme, isMinimalTheme } from './utils/themeColors';
 import { AnimatedBackground } from './components/AnimatedBackground';
 import { SplashScreen } from './components/SplashScreen';
 import { TitleBar } from './components/TitleBar';
@@ -220,7 +220,8 @@ export const App: React.FC = () => {
     html.setAttribute('data-blur', settings.glassBlur || 'medium');
     html.setAttribute('data-anim', settings.animSpeed || 'normal');
     html.setAttribute('data-density', settings.trackDensity || 'comfortable');
-    const isMinimal = settings.theme === 'minimal';
+    const isMinimal = isMinimalTheme(settings.theme);
+    html.setAttribute('data-minimal', isMinimal ? 'true' : 'false');
     html.setAttribute('data-3d-tilt', !isMinimal && (settings.enable3dTilt ?? true) ? 'true' : 'false');
     html.setAttribute('data-game-mode', settings.gameMode ? 'true' : 'false');
     html.removeAttribute('data-liquid-glass');
@@ -258,7 +259,7 @@ export const App: React.FC = () => {
   // Global zero-lag 3D Tilt + 1px cursor-lit border engine for all panels, buttons & track rows
   // Tracks parent panel and child button/row independently so hovering a button inside a panel NEVER resets the panel's 3D tilt!
   useEffect(() => {
-    const enabled = settings.theme !== 'minimal' && (settings.enable3dTilt ?? true);
+    const enabled = !isMinimalTheme(settings.theme) && (settings.enable3dTilt ?? true);
     if (!enabled) return;
 
     let activePanelEl: HTMLElement | null = null;
@@ -757,21 +758,21 @@ export const App: React.FC = () => {
             exit={{ opacity: 0, y: 14, scale: 0.96 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
             style={{
-              backdropFilter: settings.theme === 'minimal' ? 'none' : 'blur(26px)',
+              backdropFilter: isMinimalTheme(settings.theme) ? 'none' : 'blur(26px)',
               boxShadow:
-                settings.theme === 'minimal'
+                isMinimalTheme(settings.theme)
                   ? '0 10px 28px rgba(0,0,0,0.65)'
                   : `0 18px 50px rgba(0,0,0,0.72), 0 0 34px ${
                       coverBloomColor ? `${coverBloomColor}` : 'rgba(255,255,255,0.14)'
                     }`
             }}
             className={`fixed bottom-28 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-2xl text-white text-xs font-semibold overflow-hidden border ${
-              settings.theme === 'minimal'
+              isMinimalTheme(settings.theme)
                 ? 'bg-[#121215] border-white/[0.10]'
                 : 'bg-black/55 border-white/[0.16]'
             }`}
           >
-            {settings.theme !== 'minimal' && (
+            {!isMinimalTheme(settings.theme) && (
               <span
                 aria-hidden="true"
                 style={{

@@ -35,7 +35,15 @@ import {
   Headphones,
   Heart
 } from 'lucide-react';
-import { isCoverDrivenTheme } from '../../utils/themeColors';
+import {
+  colorToRgba,
+  getMinimalPalette,
+  getThemeBloomColor,
+  isCoverDrivenTheme,
+  isLightThemeId,
+  isMinimalTheme,
+  isNoBloomTheme
+} from '../../utils/themeColors';
 import { ConfirmModal } from '../Modals/ConfirmModal';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { SettingsLivePreview } from '../SettingsLivePreview';
@@ -102,13 +110,48 @@ type SettingsTab = 'appearance' | 'account' | 'hotkeys' | 'audio' | 'about';
 type AppearanceSubTab = 'navigation' | 'interface' | 'effects' | 'themes' | 'wave' | 'miniplayer' | 'fullscreen';
 
 const THEMES: Array<{ id: ThemeId; name: string; desc: string; bg: string; bloom: string }> = [
-  { id: 'oled', name: 'OLED', desc: 'Чистый чёрный', bg: '#000000', bloom: 'rgba(255,255,255,0.45)' },
+  { id: 'oled', name: 'Oled Bloom', desc: 'Чистый чёрный + живой блум', bg: '#000000', bloom: 'rgba(255,255,255,0.45)' },
   {
     id: 'minimal',
     name: 'Minimal',
-    desc: 'Матовый без блума и 3D',
+    desc: 'Матовый чёрный без блума и 3D',
     bg: '#060608',
     bloom: 'rgba(161,161,170,0.20)'
+  },
+  {
+    id: 'minimal-white',
+    name: 'Minimal White',
+    desc: 'Светлая матовая без блума и 3D',
+    bg: '#F3F4F6',
+    bloom: 'rgba(100,116,139,0.22)'
+  },
+  {
+    id: 'minimal-discord',
+    name: 'Minimal Discord',
+    desc: 'Тёмно-синий графит без блума',
+    bg: '#1E1F22',
+    bloom: '#5865F2'
+  },
+  {
+    id: 'minimal-slate',
+    name: 'Minimal Navy',
+    desc: 'Глубокий синий без блума и 3D',
+    bg: '#0A101C',
+    bloom: '#8DA8D6'
+  },
+  {
+    id: 'minimal-forest',
+    name: 'Minimal Forest',
+    desc: 'Матовый хвойный без блума и 3D',
+    bg: '#0A100C',
+    bloom: '#9AC2A7'
+  },
+  {
+    id: 'minimal-mocha',
+    name: 'Minimal Mocha',
+    desc: 'Тёплый кофейный без блума и 3D',
+    bg: '#110D0B',
+    bloom: '#D4B8A3'
   },
   {
     id: 'glow',
@@ -236,21 +279,31 @@ const ToggleRow: React.FC<{
   checked: boolean;
   onChange: () => void;
 }> = ({ title, subtitle, checked, onChange }) => {
-  const isMinimal = usePlayerStore((s) => s.settings.theme === 'minimal');
+  const theme = usePlayerStore((s) => s.settings.theme);
+  const isMinimal = isMinimalTheme(theme);
+  const isLight = isLightThemeId(theme);
   if (isMinimal) {
     return (
       <div
         data-minimal-row={checked ? 'on' : 'off'}
         onClick={onChange}
         className={`flex items-center justify-between gap-4 px-4 py-3.5 rounded-[12px] border transition-colors cursor-pointer ${
-          checked
-            ? 'bg-[#141417] border-white/[0.24]'
-            : 'bg-[#0B0B0D] border-white/[0.07] hover:border-white/[0.13]'
+          isLight
+            ? checked
+              ? 'bg-[#EAECEF] border-black/[0.20]'
+              : 'bg-white border-black/[0.08] hover:border-black/[0.15]'
+            : checked
+              ? 'bg-white/[0.07] border-white/[0.24]'
+              : 'bg-black/25 border-white/[0.07] hover:border-white/[0.14]'
         }`}
       >
         <div className="min-w-0 pr-2">
-          <div className="text-[13px] font-semibold text-white leading-snug">{title}</div>
-          <div className="text-[12px] text-[#7E7E86] mt-0.5 leading-snug">{subtitle}</div>
+          <div className={`text-[13px] font-semibold leading-snug ${isLight ? 'text-zinc-900' : 'text-white'}`}>
+            {title}
+          </div>
+          <div className={`text-[12px] mt-0.5 leading-snug ${isLight ? 'text-zinc-500' : 'text-[#7E7E86]'}`}>
+            {subtitle}
+          </div>
         </div>
         <button
           type="button"
@@ -259,9 +312,13 @@ const ToggleRow: React.FC<{
             onChange();
           }}
           className={`shrink-0 px-3 py-1.5 rounded-[8px] border text-[11px] font-medium uppercase tracking-[0.06em] inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
-            checked
-              ? 'bg-white/[0.06] border-white/[0.28] text-white'
-              : 'bg-white/[0.02] border-white/[0.08] text-[#6E6E76] hover:text-zinc-300'
+            isLight
+              ? checked
+                ? 'bg-zinc-900 border-zinc-900 text-white'
+                : 'bg-black/[0.03] border-black/[0.12] text-zinc-500 hover:text-zinc-800'
+              : checked
+                ? 'bg-white/[0.08] border-white/[0.28] text-white'
+                : 'bg-white/[0.02] border-white/[0.08] text-[#6E6E76] hover:text-zinc-300'
           }`}
         >
           {checked && <Check className="w-3 h-3 shrink-0" />}
@@ -4707,16 +4764,16 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
   );
 
   if (minimalModal) {
-    const isMinimalTheme = settings.theme === 'minimal';
-    const isLightModal = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
-    const modalBloom =
-      coverBloomColor && coverBloomColor.startsWith('rgb(')
-        ? coverBloomColor.replace('rgb(', 'rgba(').replace(')', ', 0.24)')
-        : 'rgba(148, 163, 255, 0.22)';
-    const modalBorderBloom =
-      coverBloomColor && coverBloomColor.startsWith('rgb(')
-        ? coverBloomColor.replace('rgb(', 'rgba(').replace(')', ', 0.26)')
-        : 'rgba(255, 255, 255, 0.14)';
+    const isMinimal = isMinimalTheme(settings.theme);
+    const isNoBloom = isNoBloomTheme(settings.theme);
+    const isLightModal = isLightThemeId(settings.theme);
+    const minPal = getMinimalPalette(settings.theme);
+    const resolvedBloomBase = isCoverDrivenTheme(settings.theme)
+      ? coverBloomColor || '#FFFFFF'
+      : getThemeBloomColor(settings.theme, settings.customTheme) || '#FFFFFF';
+    const modalBloom = colorToRgba(resolvedBloomBase, isLightModal ? 0.22 : 0.30);
+    const modalBloomSoft = colorToRgba(resolvedBloomBase, isLightModal ? 0.10 : 0.14);
+    const modalBorderBloom = colorToRgba(resolvedBloomBase, isLightModal ? 0.24 : 0.28);
 
     return (
       <motion.div
@@ -4726,8 +4783,10 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
         transition={{ duration: 0.18 }}
         onClick={() => onClose?.()}
         className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 ${
-          isMinimalTheme
-            ? 'bg-black/75'
+          isMinimal
+            ? isLightModal
+              ? 'bg-black/35'
+              : 'bg-black/75'
             : isLightModal
               ? 'bg-black/35 backdrop-blur-md'
               : 'bg-black/70 backdrop-blur-md'
@@ -4742,31 +4801,41 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           onClick={(e) => e.stopPropagation()}
           style={
-            isMinimalTheme
-              ? undefined
-              : isLightModal
+            isMinimal
+              ? {
+                  backgroundColor: minPal.modalBg,
+                  borderColor: isLightModal ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.08)'
+                }
+              : isNoBloom
                 ? {
-                    boxShadow: `0 28px 90px rgba(0, 0, 0, 0.18), 0 0 60px ${modalBloom}`
+                    boxShadow: '0 28px 90px rgba(0, 0, 0, 0.78)'
                   }
-                : {
-                    boxShadow: `0 32px 100px rgba(0, 0, 0, 0.85), 0 0 70px ${modalBloom}`,
-                    borderColor: modalBorderBloom
-                  }
+                : isLightModal
+                  ? {
+                      boxShadow: `0 28px 90px rgba(0, 0, 0, 0.16), 0 0 65px ${modalBloom}`,
+                      borderColor: modalBorderBloom
+                    }
+                  : {
+                      boxShadow: `0 32px 100px rgba(0, 0, 0, 0.85), 0 0 72px ${modalBloom}`,
+                      borderColor: modalBorderBloom
+                    }
           }
           className={`relative w-[min(1440px,95vw)] h-[min(880px,92vh)] rounded-[20px] border flex flex-col overflow-hidden ${
-            isMinimalTheme
-              ? 'bg-[#08080A] border-white/[0.08]'
+            isMinimal
+              ? isLightModal
+                ? 'text-zinc-900'
+                : 'text-white'
               : isLightModal
                 ? 'bg-[#f6f7fa]/92 backdrop-blur-2xl border-black/[0.10] text-zinc-900'
                 : 'bg-[#08080d]/92 backdrop-blur-2xl border-white/[0.12]'
           }`}
         >
-          {/* Ambient Theme/Cover Bloom inside Modal (non-minimal themes only) */}
-          {!isMinimalTheme && (
+          {/* Ambient Theme/Cover Bloom inside Modal (ONLY on bloom themes, strictly matching theme color) */}
+          {!isNoBloom && (
             <div
               aria-hidden="true"
               style={{
-                background: `radial-gradient(ellipse 65% 42% at 58% 0%, ${modalBloom} 0%, transparent 72%)`,
+                background: `radial-gradient(ellipse 68% 45% at 58% 0%, ${modalBloom} 0%, ${modalBloomSoft} 38%, transparent 72%)`,
                 transition: 'background 0.8s ease'
               }}
               className="pointer-events-none absolute inset-0 z-0"
@@ -4775,9 +4844,17 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
 
           {/* Top Modal Header Bar */}
           <div
+            style={
+              isMinimal
+                ? {
+                    backgroundColor: minPal.modalBg,
+                    borderBottomColor: isLightModal ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)'
+                  }
+                : undefined
+            }
             className={`relative z-10 h-[56px] shrink-0 px-6 flex items-center justify-between border-b ${
-              isMinimalTheme
-                ? 'border-white/[0.06] bg-[#08080A]'
+              isMinimal
+                ? ''
                 : isLightModal
                   ? 'border-black/[0.08] bg-white/70'
                   : 'border-white/[0.08] bg-white/[0.02]'
@@ -4803,9 +4880,17 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
           {/* 2-Column Body: Left Vertical Nav + Right Scrollable Cards */}
           <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
             <nav
+              style={
+                isMinimal
+                  ? {
+                      backgroundColor: minPal.modalSidebar,
+                      borderRightColor: isLightModal ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)'
+                    }
+                  : undefined
+              }
               className={`w-[224px] shrink-0 border-r p-3 overflow-y-auto flex flex-col gap-0.5 ${
-                isMinimalTheme
-                  ? 'border-white/[0.06] bg-[#060608]'
+                isMinimal
+                  ? ''
                   : isLightModal
                     ? 'border-black/[0.08] bg-white/55'
                     : 'border-white/[0.08] bg-black/35'
@@ -4825,8 +4910,8 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                       active
                         ? isLightModal
                           ? 'bg-black/[0.08] text-zinc-900 font-semibold'
-                          : isMinimalTheme
-                            ? 'bg-white/[0.06] text-white font-medium'
+                          : isMinimal
+                            ? 'bg-white/[0.07] text-white font-medium'
                             : 'bg-white/[0.11] text-white font-semibold'
                         : isLightModal
                           ? 'text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.04]'
@@ -4853,8 +4938,9 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
             </nav>
 
             <div
+              style={isMinimal ? { backgroundColor: minPal.modalBg } : undefined}
               className={`relative flex-1 overflow-y-auto p-6 min-w-0 ${
-                isMinimalTheme ? 'bg-[#08080A]' : isLightModal ? 'bg-transparent' : 'settings-3d-deck bg-transparent'
+                isMinimal ? '' : isLightModal ? 'bg-transparent' : 'settings-3d-deck bg-transparent'
               }`}
             >
               {/* User's Custom Profile Background inside Account tab */}
@@ -4888,9 +4974,17 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
               <div className="relative z-10">
                 {/* Section Header Card */}
                 <div
+                  style={
+                    isMinimal
+                      ? {
+                          backgroundColor: minPal.modalCard,
+                          borderColor: isLightModal ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.07)'
+                        }
+                      : undefined
+                  }
                   className={`rounded-[14px] border px-6 py-5 mb-4 flex items-start justify-between gap-4 ${
-                    isMinimalTheme
-                      ? 'bg-[#0B0B0D] border-white/[0.07]'
+                    isMinimal
+                      ? ''
                       : isLightModal
                         ? 'bg-white/80 border-black/[0.08]'
                         : 'mono-surface border-white/[0.10]'

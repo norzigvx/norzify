@@ -5,11 +5,137 @@ export function isCoverDrivenTheme(theme: ThemeId | string | undefined): boolean
 }
 
 export function isMinimalTheme(theme: ThemeId | string | undefined): boolean {
-  return theme === 'minimal';
+  return theme === 'minimal' || (typeof theme === 'string' && theme.startsWith('minimal-'));
+}
+
+export function isLightThemeId(theme: ThemeId | string | undefined): boolean {
+  return (
+    theme === 'pure-white' ||
+    theme === 'minimal-white' ||
+    (typeof theme === 'string' && theme.startsWith('white-'))
+  );
+}
+
+export function isNoBloomTheme(theme: ThemeId | string | undefined): boolean {
+  return isMinimalTheme(theme) || theme === 'spotify' || theme === 'soundcloud' || theme === 'yandex';
+}
+
+export interface MinimalPalette {
+  bg: string;
+  panel: string;
+  surface: string;
+  btnBg: string;
+  btnHover: string;
+  btnText: string;
+  modalBg: string;
+  modalSidebar: string;
+  modalCard: string;
+  isLight: boolean;
+}
+
+const MINIMAL_PALETTES: Record<string, MinimalPalette> = {
+  minimal: {
+    bg: '#050506',
+    panel: '#0C0C0F',
+    surface: '#0B0B0D',
+    btnBg: '#C2C2C8',
+    btnHover: '#DCDCE0',
+    btnText: '#09090B',
+    modalBg: '#08080A',
+    modalSidebar: '#060608',
+    modalCard: '#0B0B0D',
+    isLight: false
+  },
+  'minimal-white': {
+    bg: '#F3F4F6',
+    panel: '#E7E9EE',
+    surface: '#FFFFFF',
+    btnBg: '#18181D',
+    btnHover: '#2B2B33',
+    btnText: '#FFFFFF',
+    modalBg: '#F4F5F7',
+    modalSidebar: '#EBEDF2',
+    modalCard: '#FFFFFF',
+    isLight: true
+  },
+  'minimal-discord': {
+    bg: '#1E1F22',
+    panel: '#2B2D31',
+    surface: '#232428',
+    btnBg: '#5865F2',
+    btnHover: '#4752C4',
+    btnText: '#FFFFFF',
+    modalBg: '#232428',
+    modalSidebar: '#1E1F22',
+    modalCard: '#2B2D31',
+    isLight: false
+  },
+  'minimal-slate': {
+    bg: '#0A101C',
+    panel: '#121B2D',
+    surface: '#101828',
+    btnBg: '#8DA8D6',
+    btnHover: '#A8BEE3',
+    btnText: '#09101C',
+    modalBg: '#0D1422',
+    modalSidebar: '#090F1A',
+    modalCard: '#121B2D',
+    isLight: false
+  },
+  'minimal-forest': {
+    bg: '#0A100C',
+    panel: '#121C16',
+    surface: '#0F1813',
+    btnBg: '#9AC2A7',
+    btnHover: '#B2D4BD',
+    btnText: '#09100B',
+    modalBg: '#0D1410',
+    modalSidebar: '#090F0B',
+    modalCard: '#121C16',
+    isLight: false
+  },
+  'minimal-mocha': {
+    bg: '#110D0B',
+    panel: '#1B1512',
+    surface: '#17120F',
+    btnBg: '#D4B8A3',
+    btnHover: '#E2CBB9',
+    btnText: '#140E0B',
+    modalBg: '#14100D',
+    modalSidebar: '#0F0B09',
+    modalCard: '#1B1512',
+    isLight: false
+  }
+};
+
+export function getMinimalPalette(theme: ThemeId | string | undefined): MinimalPalette {
+  return (theme && MINIMAL_PALETTES[theme]) || MINIMAL_PALETTES.minimal;
+}
+
+export function colorToRgba(color: string | null | undefined, alpha: number): string {
+  const a = Math.max(0, Math.min(1, alpha));
+  const c = (color || '').trim();
+  const rgbMatch = c.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgbMatch) {
+    return `rgba(${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}, ${a})`;
+  }
+  const clean = c.replace('#', '');
+  if (/^[0-9a-f]{6}$/i.test(clean)) {
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
+  }
+  return `rgba(255, 255, 255, ${a})`;
 }
 
 const THEME_BLOOM_MAP: Record<string, string> = {
   minimal: '#A1A1AA',
+  'minimal-white': '#64748B',
+  'minimal-discord': '#5865F2',
+  'minimal-slate': '#8DA8D6',
+  'minimal-forest': '#9AC2A7',
+  'minimal-mocha': '#D4B8A3',
   violet: '#8B5CF6',
   sky: '#38BDF8',
   crimson: '#F43F5E',

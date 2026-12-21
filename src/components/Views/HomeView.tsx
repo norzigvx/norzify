@@ -20,6 +20,7 @@ import { formatDuration, formatPlays, getDisplayPlays } from '../../utils/format
 import { TiltCard3D } from '../TiltCard3D';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { ArtistCredits } from '../ArtistCredits';
+import { getMinimalPalette, isLightThemeId, isMinimalTheme as checkMinimalTheme } from '../../utils/themeColors';
 
 const RuFlagIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-3.5 rounded-[3px]' }) => (
   <svg viewBox="0 0 21 15" className={className} aria-hidden="true">
@@ -308,8 +309,9 @@ export const HomeView: React.FC = () => {
     };
   }, [currentTrack?.coverUrl, coverBloomColor]);
 
-  const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
-  const isMinimalTheme = settings.theme === 'minimal';
+  const isLightTheme = isLightThemeId(settings.theme);
+  const isMinimalTheme = checkMinimalTheme(settings.theme);
+  const minimalPal = getMinimalPalette(settings.theme);
   const ringCanvasRef = useRef<HTMLCanvasElement>(null);
   const sphereShellRef = useRef<HTMLDivElement>(null);
   const outerBloomRef = useRef<HTMLDivElement>(null);
@@ -605,9 +607,10 @@ export const HomeView: React.FC = () => {
             });
           }}
           onMouseLeave={() => setWaveTextParallax({ x: 0, y: 0, rx: 0, ry: 0 })}
+          style={isMinimalTheme ? { backgroundColor: minimalPal.panel } : undefined}
           className={`relative min-h-[520px] sm:min-h-[560px] rounded-[34px] overflow-visible flex flex-col justify-between p-6 sm:p-8 ${
             isMinimalTheme
-              ? 'bg-[#0C0C0F]'
+              ? ''
               : isLightTheme
                 ? 'border bg-white/65 border-black/[0.08]'
                 : 'border bg-[#07070b]/85 border-white/[0.08]'
@@ -753,7 +756,7 @@ export const HomeView: React.FC = () => {
                 x="600"
                 y="132"
                 textAnchor="middle"
-                fill={isMinimalTheme ? '#FFFFFF' : 'url(#my-wave-inner-bloom)'}
+                fill={isMinimalTheme ? (isLightTheme ? '#141418' : '#FFFFFF') : 'url(#my-wave-inner-bloom)'}
                 filter={isMinimalTheme ? undefined : 'url(#my-wave-text-glow)'}
                 style={{
                   fontFamily: "'Druk Wide Bold', sans-serif",
@@ -840,14 +843,14 @@ export const HomeView: React.FC = () => {
               <div
                 className={`absolute inset-0 rounded-full overflow-hidden ${
                   isMinimalTheme
-                    ? 'bg-[#0E0E11]'
+                    ? ''
                     : isLightTheme
                       ? 'border border-black/[0.10] bg-white/60'
                       : 'border border-white/[0.14] bg-black/50'
                 }`}
                 style={
                   isMinimalTheme
-                    ? { background: '#0E0E11' }
+                    ? { background: minimalPal.surface }
                     : {
                         background: isLightTheme
                           ? `radial-gradient(circle at 35% 30%, ${bloomRgba(activeBloom, 0.22 * waveBloomMult)}, rgba(255,255,255,0.78) 70%)`
@@ -1043,8 +1046,16 @@ export const HomeView: React.FC = () => {
                         ? {
                             background:
                               waveCfgOpen || waveLanguage !== 'auto' || waveMood !== 'for-you'
-                                ? '#C2C2C8'
-                                : '#18181C',
+                                ? minimalPal.btnBg
+                                : isLightTheme
+                                  ? 'rgba(0,0,0,0.08)'
+                                  : 'rgba(255,255,255,0.08)',
+                            color:
+                              waveCfgOpen || waveLanguage !== 'auto' || waveMood !== 'for-you'
+                                ? minimalPal.btnText
+                                : isLightTheme
+                                  ? '#141418'
+                                  : '#FFFFFF',
                             borderColor: 'transparent',
                             boxShadow: 'none'
                           }

@@ -4,6 +4,11 @@ export type WaveLanguage = 'auto' | 'ru' | 'en';
 export type ThemeId =
   | 'oled'
   | 'minimal'
+  | 'minimal-white'
+  | 'minimal-discord'
+  | 'minimal-slate'
+  | 'minimal-forest'
+  | 'minimal-mocha'
   | 'glow'
   | 'pure-white'
   | 'violet'

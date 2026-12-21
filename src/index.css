@@ -1769,7 +1769,7 @@ main,
   row-gap: 0.85rem;
 }
 
-/* ==================== MINIMAL STUDIO THEME (Flat Matte, Zero Bloom, Zero Gradients, Borderless Panels, Profiles Isolated) ==================== */
+/* ==================== MINIMAL STUDIO THEME FAMILY (6 Matte Flat Themes, Zero Bloom, Zero Gradients, Borderless Panels, 3D Dust Kept, Profiles Isolated) ==================== */
 html[data-theme='minimal'] {
   --bg-base: #050506;
   --sidebar-bg: #0c0c0f;
@@ -1780,6 +1780,99 @@ html[data-theme='minimal'] {
   --surface-border: transparent;
   --bar-bg: #0c0c0f;
   --border: transparent;
+  --min-btn-bg: #c2c2c8;
+  --min-btn-hover: #dcdce0;
+  --min-btn-text: #09090b;
+  --min-modal-card: #0b0b0d;
+  --min-modal-border: rgba(255, 255, 255, 0.07);
+}
+
+html[data-theme='minimal-white'] {
+  --bg-base: #f3f4f6;
+  --sidebar-bg: #e7e9ee;
+  --titlebar-bg: #f3f4f6;
+  --surface: #ffffff;
+  --surface-bg: #ffffff;
+  --surface-hover: #ebedf2;
+  --surface-border: transparent;
+  --bar-bg: #e7e9ee;
+  --border: transparent;
+  --min-btn-bg: #18181d;
+  --min-btn-hover: #2b2b33;
+  --min-btn-text: #ffffff;
+  --min-modal-card: #ffffff;
+  --min-modal-border: rgba(0, 0, 0, 0.08);
+}
+
+html[data-theme='minimal-discord'] {
+  --bg-base: #1e1f22;
+  --sidebar-bg: #2b2d31;
+  --titlebar-bg: #1e1f22;
+  --surface: #232428;
+  --surface-bg: #232428;
+  --surface-hover: #2f3136;
+  --surface-border: transparent;
+  --bar-bg: #2b2d31;
+  --border: transparent;
+  --min-btn-bg: #5865f2;
+  --min-btn-hover: #4752c4;
+  --min-btn-text: #ffffff;
+  --min-modal-card: #2b2d31;
+  --min-modal-border: rgba(255, 255, 255, 0.08);
+}
+
+html[data-theme='minimal-slate'] {
+  --bg-base: #0a101c;
+  --sidebar-bg: #121b2d;
+  --titlebar-bg: #0a101c;
+  --surface: #101828;
+  --surface-bg: #101828;
+  --surface-hover: #17233a;
+  --surface-border: transparent;
+  --bar-bg: #121b2d;
+  --border: transparent;
+  --min-btn-bg: #8da8d6;
+  --min-btn-hover: #a8bee3;
+  --min-btn-text: #09101c;
+  --min-modal-card: #121b2d;
+  --min-modal-border: rgba(141, 168, 214, 0.14);
+}
+
+html[data-theme='minimal-forest'] {
+  --bg-base: #0a100c;
+  --sidebar-bg: #121c16;
+  --titlebar-bg: #0a100c;
+  --surface: #0f1813;
+  --surface-bg: #0f1813;
+  --surface-hover: #17251d;
+  --surface-border: transparent;
+  --bar-bg: #121c16;
+  --border: transparent;
+  --min-btn-bg: #9ac2a7;
+  --min-btn-hover: #b2d4bd;
+  --min-btn-text: #09100b;
+  --min-modal-card: #121c16;
+  --min-modal-border: rgba(154, 194, 167, 0.14);
+}
+
+html[data-theme='minimal-mocha'] {
+  --bg-base: #110d0b;
+  --sidebar-bg: #1b1512;
+  --titlebar-bg: #110d0b;
+  --surface: #17120f;
+  --surface-bg: #17120f;
+  --surface-hover: #241c18;
+  --surface-border: transparent;
+  --bar-bg: #1b1512;
+  --border: transparent;
+  --min-btn-bg: #d4b8a3;
+  --min-btn-hover: #e2cbb9;
+  --min-btn-text: #140e0b;
+  --min-modal-card: #1b1512;
+  --min-modal-border: rgba(212, 184, 163, 0.14);
+}
+
+html[data-minimal='true'] {
   --bloom-a: rgba(0, 0, 0, 0);
   --bloom-b: rgba(0, 0, 0, 0);
   --accent-glow: rgba(0, 0, 0, 0);
@@ -1788,71 +1881,94 @@ html[data-theme='minimal'] {
   --glow-accent: rgba(0, 0, 0, 0);
 }
 
-html[data-theme='minimal'] body {
-  background-color: #050506 !important;
+html[data-minimal='true'] body {
+  background-color: var(--bg-base) !important;
   color: #f4f4f5;
 }
 
+/* Light Minimal White text & surface contrast (isolated from [data-theme='oled'] profiles) */
+html[data-theme='minimal-white'] body {
+  color: #141418 !important;
+}
+html[data-theme='minimal-white'] :is(.text-white, .hover\:text-white:hover):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *) {
+  color: #141418 !important;
+}
+html[data-theme='minimal-white'] :is(.text-zinc-100, .text-zinc-200):not([data-theme='oled']):not([data-theme='oled'] *) {
+  color: #1f2026 !important;
+}
+html[data-theme='minimal-white'] :is(.text-zinc-300, .text-zinc-400):not([data-theme='oled']):not([data-theme='oled'] *) {
+  color: #4f525c !important;
+}
+html[data-theme='minimal-white'] :is(.text-zinc-500, .text-zinc-600):not([data-theme='oled']):not([data-theme='oled'] *) {
+  color: #6b707d !important;
+}
+html[data-theme='minimal-white'] :is(.bg-white\/\[0\.04\], .bg-white\/\[0\.05\], .bg-white\/\[0\.06\], .bg-white\/\[0\.08\], .bg-white\/\[0\.10\]):not([data-theme='oled']):not([data-theme='oled'] *) {
+  background-color: rgba(0, 0, 0, 0.05) !important;
+}
+html[data-theme='minimal-white'] :is(.hover\:bg-white\/\[0\.05\]:hover, .hover\:bg-white\/\[0\.07\]:hover, .hover\:bg-white\/\[0\.08\]:hover, .hover\:bg-white\/\[0\.10\]:hover):not([data-theme='oled']):not([data-theme='oled'] *) {
+  background-color: rgba(0, 0, 0, 0.08) !important;
+}
+
 /* Strip ALL box-shadow glows & backdrop-blur outside isolated user profiles ([data-theme='oled']) and the white update badge */
-html[data-theme='minimal'] :is(*):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not(canvas) {
+html[data-minimal='true'] :is(*):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not(canvas) {
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
 
 /* Hide ALL decorative bloom / glow / blurred radial overlays outside user profiles & update badge */
-html[data-theme='minimal'] :is([aria-hidden='true'][style*='radial-gradient'], [aria-hidden='true'][class*='blur-'], .blur-2xl, .blur-3xl, [class*='blur-[']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not(img):not(video) {
+html[data-minimal='true'] :is([aria-hidden='true'][style*='radial-gradient'], [aria-hidden='true'][class*='blur-'], .blur-2xl, .blur-3xl, [class*='blur-[']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not(img):not(video) {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
 }
 
-/* Borderless flat matte panels (#0B0B0D) across main app chrome (sidebar, search, wave, cards, player bar) */
-html[data-theme='minimal'] :is(.mono-surface, aside, nav, header, footer, section, [class*='border-white/'], [class*='border-zinc-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-minimal-settings-modal='true']):not([data-minimal-settings-modal='true'] *) {
+/* Borderless flat matte panels across main app chrome (sidebar, search, wave, cards, player bar) */
+html[data-minimal='true'] :is(.mono-surface, aside, nav, header, footer, section, [class*='border-white/'], [class*='border-zinc-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-minimal-settings-modal='true']):not([data-minimal-settings-modal='true'] *) {
   border-color: transparent !important;
   background-image: none !important;
 }
 
-html[data-theme='minimal'] :is(.mono-surface):not([data-theme='oled']):not([data-theme='oled'] *):not([data-minimal-settings-modal='true']):not([data-minimal-settings-modal='true'] *) {
-  background: #0b0b0d !important;
+html[data-minimal='true'] :is(.mono-surface):not([data-theme='oled']):not([data-theme='oled'] *):not([data-minimal-settings-modal='true']):not([data-minimal-settings-modal='true'] *) {
+  background: var(--surface-bg) !important;
   background-image: none !important;
   border: none !important;
 }
 
 /* Strip CSS gradients on cards, buttons, sidebars, headers, player bar outside user profiles */
-html[data-theme='minimal'] :is(section, aside, nav, header, footer, button, div[style*='radial-gradient'], div[style*='linear-gradient'], [class*='bg-gradient-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-keep-gradient='true']):not([data-update-badge='true']):not([data-update-badge='true'] *) {
+html[data-minimal='true'] :is(section, aside, nav, header, footer, button, div[style*='radial-gradient'], div[style*='linear-gradient'], [class*='bg-gradient-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-keep-gradient='true']):not([data-update-badge='true']):not([data-update-badge='true'] *) {
   background-image: none !important;
 }
 
 /* Disable all 3D cursor border glows & hover lift glows outside user profiles */
-html[data-theme='minimal'] :is(.mono-surface::after, [data-t3d-active='true']::after):not([data-theme='oled']):not([data-theme='oled'] *) {
+html[data-minimal='true'] :is(.mono-surface::after, [data-t3d-active='true']::after):not([data-theme='oled']):not([data-theme='oled'] *) {
   display: none !important;
   opacity: 0 !important;
 }
 
-/* Muted matte studio primary buttons matching reference (#C2C2C8 -> #DCDCE0) outside user profiles & update badge */
-html[data-theme='minimal'] .bg-white:not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *) {
-  background-color: #c2c2c8 !important;
-  color: #09090b !important;
+/* Matte primary buttons matching each Minimal theme palette outside user profiles & update badge */
+html[data-minimal='true'] .bg-white:not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *) {
+  background-color: var(--min-btn-bg) !important;
+  color: var(--min-btn-text) !important;
 }
-html[data-theme='minimal'] .bg-white:not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):hover {
-  background-color: #dcdce0 !important;
+html[data-minimal='true'] .bg-white:not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):hover {
+  background-color: var(--min-btn-hover) !important;
 }
 
-/* ==================== MINIMAL SETTINGS MODAL WINDOW (1:1 Reference Styling, Minimal theme only) ==================== */
-html[data-theme='minimal'] [data-minimal-settings-modal='true'] section.mono-surface:not([data-theme='oled']):not([data-theme='oled'] *) {
-  background: #0b0b0d !important;
+/* ==================== MINIMAL SETTINGS MODAL WINDOW (1:1 Reference Styling, Minimal themes only) ==================== */
+html[data-minimal='true'] [data-minimal-settings-modal='true'] section.mono-surface:not([data-theme='oled']):not([data-theme='oled'] *) {
+  background: var(--min-modal-card) !important;
   background-image: none !important;
-  border: 1px solid rgba(255, 255, 255, 0.07) !important;
+  border: 1px solid var(--min-modal-border) !important;
   border-radius: 14px !important;
   padding: 1.25rem 1.4rem !important;
   box-shadow: none !important;
 }
 
-html[data-theme='minimal'] [data-minimal-settings-modal='true'] section.mono-surface > .border-t {
-  border-top-color: rgba(255, 255, 255, 0.06) !important;
+html[data-minimal='true'] [data-minimal-settings-modal='true'] section.mono-surface > .border-t {
+  border-top-color: var(--min-modal-border) !important;
 }
 
-html[data-theme='minimal'] [data-minimal-settings-modal='true'] input[type='range'] {
-  accent-color: #dcdce0;
+html[data-minimal='true'] [data-minimal-settings-modal='true'] input[type='range'] {
+  accent-color: var(--min-btn-bg);
 }

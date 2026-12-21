@@ -36,6 +36,7 @@ import { NavView, Playlist } from '../types';
 import { SharePlaylistModal } from './Modals/SharePlaylistModal';
 import { AvatarFrameOverlay, decodeProfileFrames } from './ProfileFrames';
 import { getSavedAccounts, removeSavedAccount, SavedAccountEntry } from '../services/cloudService';
+import { getMinimalPalette, isMinimalTheme as checkMinimalTheme } from '../utils/themeColors';
 
 export const Sidebar: React.FC = () => {
   const {
@@ -608,12 +609,14 @@ export const Sidebar: React.FC = () => {
     ].slice(0, 5);
     const isSearchActive = activeView === 'search';
 
-    const isMinimalTheme = settings.theme === 'minimal';
+    const isMinimalTheme = checkMinimalTheme(settings.theme);
+    const minimalPal = getMinimalPalette(settings.theme);
 
     return (
       <aside
         data-sidebar-style="zen-rail"
         style={{
+          backgroundColor: isMinimalTheme ? minimalPal.panel : undefined,
           boxShadow: isMinimalTheme
             ? 'none'
             : zenBloom > 0.01
@@ -621,14 +624,14 @@ export const Sidebar: React.FC = () => {
               : '0 20px 50px rgba(0,0,0,0.72)'
         }}
         className={`relative w-[64px] m-2.5 h-[calc(100%-20px)] rounded-[28px] flex flex-col items-center justify-between py-4 shrink-0 select-none overflow-visible ${
-          isMinimalTheme ? 'bg-[#0C0C0F]' : 'backdrop-blur-2xl border border-white/[0.09]'
+          isMinimalTheme ? '' : 'backdrop-blur-2xl border border-white/[0.09]'
         } ${zenPlFlyoutOpen ? 'z-40' : 'z-20'}`}
       >
         {/* Adjustable Glass Opacity Background Layer */}
         <div
           aria-hidden="true"
           style={{
-            background: isMinimalTheme ? '#0C0C0F' : 'var(--sidebar-bg)',
+            background: isMinimalTheme ? minimalPal.panel : 'var(--sidebar-bg)',
             opacity: isMinimalTheme ? 1 : zenOpacity
           }}
           className="pointer-events-none absolute inset-0 rounded-[28px] z-0 transition-opacity duration-300"

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
+import { getMinimalPalette, isMinimalTheme } from '../utils/themeColors';
 
 interface ShootingStarItem {
   x: number;
@@ -128,10 +129,10 @@ export const AnimatedBackground: React.FC = () => {
   const settings = usePlayerStore((s) => s.settings);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
 
-  const isMinimalTheme = settings.theme === 'minimal';
+  const isMinimal = isMinimalTheme(settings.theme);
 
   useEffect(() => {
-    if (settings.gameMode || isMinimalTheme) {
+    if (settings.gameMode || isMinimal) {
       setOffset({ x: 0, y: 0 });
       return;
     }
@@ -142,14 +143,15 @@ export const AnimatedBackground: React.FC = () => {
     };
     window.addEventListener('mousemove', onMove, { passive: true });
     return () => window.removeEventListener('mousemove', onMove);
-  }, [settings.gameMode, isMinimalTheme]);
+  }, [settings.gameMode, isMinimal]);
 
-  if (isMinimalTheme) {
+  if (isMinimal) {
+    const pal = getMinimalPalette(settings.theme);
     return (
       <div
         aria-hidden="true"
         className="fixed inset-0 -z-10 pointer-events-none"
-        style={{ backgroundColor: '#050506' }}
+        style={{ backgroundColor: pal.bg }}
       />
     );
   }

@@ -28,6 +28,7 @@ import { TiltCard3D } from '../TiltCard3D';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { formatPlays } from '../../utils/format';
 import { pushCloudSearchHistory, upsertCloudPlaylist } from '../../services/cloudService';
+import { getMinimalPalette, isMinimalTheme as checkMinimalTheme } from '../../utils/themeColors';
 
 type SearchSort = 'popular' | 'likes' | 'title' | 'artist' | 'duration-asc' | 'duration-desc';
 
@@ -565,7 +566,8 @@ export const SearchView: React.FC = () => {
   }
 
   const hasQuery = searchQuery.trim().length > 0;
-  const isMinimalTheme = settings.theme === 'minimal';
+  const isMinimalTheme = checkMinimalTheme(settings.theme);
+  const minimalPal = getMinimalPalette(settings.theme);
   const activeBloomBase = currentTrack && coverBloomColor ? coverBloomColor : '#FFFFFF';
   const hasTrackBloom = !isMinimalTheme && Boolean(currentTrack && coverBloomColor);
   const springLayout = { type: 'spring' as const, stiffness: 250, damping: 28, mass: 0.9 };
@@ -638,11 +640,12 @@ export const SearchView: React.FC = () => {
               maxTilt={7}
               lift={2}
               style={{
+                backgroundColor: isMinimalTheme ? minimalPal.panel : undefined,
                 borderColor: !isMinimalTheme && hasTrackBloom ? bloomRgba(activeBloomBase, hasQuery ? 0.26 : 0.36) : undefined
               }}
               className={`rounded-full overflow-hidden mono-surface transition-all duration-300 ${
                 isMinimalTheme
-                  ? 'bg-[#0E0E11]'
+                  ? ''
                   : hasQuery
                     ? 'border border-white/[0.12] focus-within:border-white/35'
                     : 'border border-white/[0.15] focus-within:border-white/35 shadow-[0_18px_50px_rgba(0,0,0,0.45)]'
@@ -893,7 +896,7 @@ export const SearchView: React.FC = () => {
             <section
               style={
                 isMinimalTheme
-                  ? { background: '#0B0B0D', boxShadow: 'none' }
+                  ? { background: minimalPal.surface, boxShadow: 'none' }
                   : {
                       background: `rgba(10, 10, 16, ${(settings.searchPanelOpacity ?? 0.62).toFixed(2)})`,
                       boxShadow:
@@ -939,7 +942,7 @@ export const SearchView: React.FC = () => {
           <section
             style={
               isMinimalTheme
-                ? { background: '#0B0B0D', boxShadow: 'none' }
+                ? { background: minimalPal.surface, boxShadow: 'none' }
                 : {
                     background: `rgba(10, 10, 16, ${(settings.searchPanelOpacity ?? 0.62).toFixed(2)})`,
                     boxShadow:

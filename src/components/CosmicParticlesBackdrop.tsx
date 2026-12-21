@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { usePlayerStore } from '../store/usePlayerStore';
+import { isLightThemeId, isMinimalTheme } from '../utils/themeColors';
 
 interface DustParticle {
   x: number;
@@ -27,12 +28,14 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
 }) => {
   const gameMode = usePlayerStore((s) => s.settings.gameMode);
   const cosmicDust = usePlayerStore((s) => s.settings.cosmicDust ?? true);
-  const isMinimalTheme = usePlayerStore((s) => s.settings.theme === 'minimal');
+  const theme = usePlayerStore((s) => s.settings.theme);
+  const isMinimal = isMinimalTheme(theme);
+  const isLight = isLightThemeId(theme);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mouseRef = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
 
   useEffect(() => {
-    if (gameMode || !cosmicDust || isMinimalTheme) return;
+    if (gameMode || !cosmicDust) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -103,33 +106,36 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
 
       ctx.clearRect(0, 0, width, height);
 
-      const g1 = ctx.createRadialGradient(
-        width * 0.18 + mouseRef.current.x * 1.4,
-        height * 0.14 + mouseRef.current.y * 1.4,
-        10,
-        width * 0.18,
-        height * 0.14,
-        Math.max(width, height) * 0.55
-      );
-      g1.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
-      g1.addColorStop(0.5, 'rgba(148, 163, 184, 0.015)');
-      g1.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = g1;
-      ctx.fillRect(0, 0, width, height);
+      if (!isMinimal) {
+        const g1 = ctx.createRadialGradient(
+          width * 0.18 + mouseRef.current.x * 1.4,
+          height * 0.14 + mouseRef.current.y * 1.4,
+          10,
+          width * 0.18,
+          height * 0.14,
+          Math.max(width, height) * 0.55
+        );
+        g1.addColorStop(0, 'rgba(255, 255, 255, 0.04)');
+        g1.addColorStop(0.5, 'rgba(148, 163, 184, 0.015)');
+        g1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g1;
+        ctx.fillRect(0, 0, width, height);
 
-      const g2 = ctx.createRadialGradient(
-        width * 0.84 - mouseRef.current.x * 1.1,
-        height * 0.78 - mouseRef.current.y * 1.1,
-        10,
-        width * 0.84,
-        height * 0.78,
-        Math.max(width, height) * 0.5
-      );
-      g2.addColorStop(0, 'rgba(226, 232, 240, 0.03)');
-      g2.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = g2;
-      ctx.fillRect(0, 0, width, height);
+        const g2 = ctx.createRadialGradient(
+          width * 0.84 - mouseRef.current.x * 1.1,
+          height * 0.78 - mouseRef.current.y * 1.1,
+          10,
+          width * 0.84,
+          height * 0.78,
+          Math.max(width, height) * 0.5
+        );
+        g2.addColorStop(0, 'rgba(226, 232, 240, 0.03)');
+        g2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = g2;
+        ctx.fillRect(0, 0, width, height);
+      }
 
+      const rgb = isLight ? '20,20,28' : '255,255,255';
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         p.x += p.vx;
@@ -142,18 +148,18 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
         const px = p.x * width + mouseRef.current.x * p.z;
         const py = p.y * height + mouseRef.current.y * p.z;
         const twinkle = 0.65 + 0.35 * Math.sin(t * p.twinkleSpeed + p.twinklePhase);
-        const a = p.alpha * twinkle;
+        const a = p.alpha * twinkle * (isLight ? 0.55 : 1);
 
         if (p.isDust) {
           const dg = ctx.createRadialGradient(px, py, 0, px, py, p.r * 2.8);
-          dg.addColorStop(0, `rgba(255,255,255,${a.toFixed(3)})`);
-          dg.addColorStop(1, 'rgba(255,255,255,0)');
+          dg.addColorStop(0, `rgba(${rgb},${a.toFixed(3)})`);
+          dg.addColorStop(1, `rgba(${rgb},0)`);
           ctx.fillStyle = dg;
           ctx.beginPath();
           ctx.arc(px, py, p.r * 2.8, 0, Math.PI * 2);
           ctx.fill();
         } else {
-          ctx.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`;
+          ctx.fillStyle = `rgba(${rgb},${a.toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(px, py, p.r, 0, Math.PI * 2);
           ctx.fill();
@@ -169,9 +175,9 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
       ro.disconnect();
       window.removeEventListener('mousemove', onMove);
     };
-  }, [gameMode, cosmicDust, isMinimalTheme, starCount, dustCount]);
+  }, [gameMode, cosmicDust, isMinimal, isLight, starCount, dustCount]);
 
-  if (gameMode || !cosmicDust || isMinimalTheme) return null;
+  if (gameMode || !cosmicDust) return null;
 
   return (
     <canvas
