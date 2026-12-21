@@ -10,7 +10,6 @@ import {
 } from '../utils/themeColors';
 
 interface MyWave3DVisualizerProps {
-  /** Ref to the My Wave panel container so pointer coordinates are tracked seamlessly even over child buttons */
   containerRef: React.RefObject<HTMLDivElement | null>;
 }
 
@@ -63,7 +62,7 @@ export const MyWave3DVisualizer: React.FC<MyWave3DVisualizerProps> = ({ containe
     if (gameMode) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
     let rafId = 0;
@@ -73,7 +72,7 @@ export const MyWave3DVisualizer: React.FC<MyWave3DVisualizerProps> = ({ containe
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       width = parent.clientWidth;
       height = parent.clientHeight;
       canvas.width = Math.max(1, Math.floor(width * dpr));
@@ -85,7 +84,7 @@ export const MyWave3DVisualizer: React.FC<MyWave3DVisualizerProps> = ({ containe
     const ro = new ResizeObserver(resize);
     if (canvas.parentElement) ro.observe(canvas.parentElement);
 
-    // Spring-damper cursor state (normalized -1..1, active 0..1)
+    // Critically-damped smooth pointer state (no jitter, pure silk follow)
     const ptr = {
       tx: 0,
       ty: 0,
@@ -94,8 +93,7 @@ export const MyWave3DVisualizer: React.FC<MyWave3DVisualizerProps> = ({ containe
       vx: 0,
       vy: 0,
       activeTarget: 0,
-      active: 0,
-      rippleEnergy: 0
+      active: 0
     };
 
     const onPointerMove = (e: PointerEvent) => {
@@ -112,207 +110,168 @@ export const MyWave3DVisualizer: React.FC<MyWave3DVisualizerProps> = ({ containe
         ptr.activeTarget = 0;
         return;
       }
-      const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-      const moveDelta = Math.hypot(nx - ptr.tx, ny - ptr.ty);
-      ptr.tx = nx;
-      ptr.ty = ny;
+      ptr.tx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      ptr.ty = ((e.clientY - rect.top) / rect.height) * 2 - 1;
       ptr.activeTarget = 1;
-      ptr.rippleEnergy = Math.min(1.4, ptr.rippleEnergy + moveDelta * 2.4);
     };
 
     const onPointerLeave = () => {
       ptr.activeTarget = 0;
-      ptr.tx = 0;
-      ptr.ty = 0;
     };
 
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerleave', onPointerLeave, { passive: true });
 
+    // Clean, spacious 5-ribbon 3D wave — zero GC allocations per frame
+    const RIBBONS = 5;
+    const SEGMENTS = 44;
+    const ptsX = new Float32Array(SEGMENTS + 1);
+    const ptsY = new Float32Array(SEGMENTS + 1);
+
+    let lastNow = performance.now();
     let time = 0;
+    let playBlend = stateRef.current.isPlaying ? 1 : 0;
     let smoothBass = 0;
     let smoothMid = 0;
-    let smoothHigh = 0;
-    let smoothR = 210;
-    let smoothG = 214;
-    let smoothB = 224;
+    let smoothR = 205;
+    let smoothG = 210;
+    let smoothB = 220;
 
-    const RIBBONS = 15;
-    const SEGMENTS = 56;
-
-    const render = () => {
-      if (document.hidden) {
-        rafId = requestAnimationFrame(render);
+    const render = (now: number) => {
+      rafId = requestAnimationFrame(render);
+      if (document.hidden || width < 40 || height < 40) {
+        lastNow = now;
         return;
       }
+
+      // Clamped delta-time (seconds) for locked, stutter-free 60fps physics
+      const dt = Math.min(0.033, Math.max(0.004, (now - lastNow) * 0.001));
+      lastNow = now;
 
       const st = stateRef.current;
       const isMinimal = isMinimalTheme(st.theme);
       const noBloom = isNoBloomTheme(st.theme);
       const isLight = isLightThemeId(st.theme);
 
-      // Resolve target RGB for the current theme
+      // Resolve theme-accurate target color
       let targetRgb: [number, number, number];
       if (isMinimal) {
-        const pal = getMinimalPalette(st.theme);
-        targetRgb = parseRgb(pal.btnBg);
+        targetRgb = parseRgb(getMinimalPalette(st.theme).btnBg);
       } else if (isCoverDrivenTheme(st.theme)) {
         targetRgb = parseRgb(st.coverBloomColor || '#FFFFFF');
       } else {
         targetRgb = parseRgb(getThemeBloomColor(st.theme, st.customTheme) || '#FFFFFF');
       }
 
-      // Silky color interpolation on track/theme transitions
-      smoothR += (targetRgb[0] - smoothR) * 0.045;
-      smoothG += (targetRgb[1] - smoothG) * 0.045;
-      smoothB += (targetRgb[2] - smoothB) * 0.045;
+      // Smooth exponential color crossfade
+      const colorLerp = 1 - Math.exp(-dt * 2.8);
+      smoothR += (targetRgb[0] - smoothR) * colorLerp;
+      smoothG += (targetRgb[1] - smoothG) * colorLerp;
+      smoothB += (targetRgb[2] - smoothB) * colorLerp;
 
-      // Audio frequency analysis
+      // Smooth play/pause transition (выкл <-> вкл) over ~1.1s
+      const targetPlay = st.isPlaying ? 1 : 0;
+      playBlend += (targetPlay - playBlend) * (1 - Math.exp(-dt * 2.6));
+
+      // Audio reactivity (heavily smoothed so it glides instead of jittering)
       const freq = audioEngine.getFrequencyData();
       let bassSum = 0;
       for (let i = 0; i < 8; i++) bassSum += freq[i] || 0;
       let midSum = 0;
-      for (let i = 8; i < 28; i++) midSum += freq[i] || 0;
-      let highSum = 0;
-      for (let i = 28; i < 48; i++) highSum += freq[i] || 0;
+      for (let i = 8; i < 24; i++) midSum += freq[i] || 0;
 
-      const rawBass = st.isPlaying ? Math.min(1, bassSum / (8 * 190)) : 0;
-      const rawMid = st.isPlaying ? Math.min(1, midSum / (20 * 165)) : 0;
-      const rawHigh = st.isPlaying ? Math.min(1, highSum / (20 * 145)) : 0;
+      const rawBass = playBlend > 0.01 ? Math.min(1, bassSum / (8 * 210)) * playBlend : 0;
+      const rawMid = playBlend > 0.01 ? Math.min(1, midSum / (16 * 185)) * playBlend : 0;
 
-      smoothBass += (rawBass - smoothBass) * (rawBass > smoothBass ? 0.24 : 0.06);
-      smoothMid += (rawMid - smoothMid) * 0.12;
-      smoothHigh += (rawHigh - smoothHigh) * 0.14;
+      const bassRate = rawBass > smoothBass ? 7.5 : 3.2;
+      smoothBass += (rawBass - smoothBass) * (1 - Math.exp(-dt * bassRate));
+      smoothMid += (rawMid - smoothMid) * (1 - Math.exp(-dt * 4.5));
 
-      // Spring-damper cursor physics
-      const stiffness = 0.065;
-      const damping = 0.80;
-      ptr.vx = (ptr.vx + (ptr.tx - ptr.x) * stiffness) * damping;
-      ptr.vy = (ptr.vy + (ptr.ty - ptr.y) * stiffness) * damping;
-      ptr.x += ptr.vx;
-      ptr.y += ptr.vy;
-      ptr.active += (ptr.activeTarget - ptr.active) * 0.075;
-      ptr.rippleEnergy *= 0.945;
+      // Critically-damped smooth pointer physics (gentle, organic water follow)
+      const activeRate = ptr.activeTarget > ptr.active ? 4.2 : 2.2;
+      ptr.active += (ptr.activeTarget - ptr.active) * (1 - Math.exp(-dt * activeRate));
+      const targetX = ptr.activeTarget > 0 ? ptr.tx : 0;
+      const targetY = ptr.activeTarget > 0 ? ptr.ty : 0;
+      const stiffness = 24;
+      const damping = 9.8;
+      const ax = (targetX - ptr.x) * stiffness - ptr.vx * damping;
+      const ay = (targetY - ptr.y) * stiffness - ptr.vy * damping;
+      ptr.vx += ax * dt;
+      ptr.vy += ay * dt;
+      ptr.x += ptr.vx * dt;
+      ptr.y += ptr.vy * dt;
 
-      const intensity = Math.max(0.4, Math.min(2.0, st.beatIntensity));
-      time += 0.011 + smoothBass * 0.018 * intensity + ptr.rippleEnergy * 0.008;
+      // Calm, fluid wave speed (slow idle tide -> gentle active flow)
+      const intensity = Math.max(0.5, Math.min(1.6, st.beatIntensity));
+      time += dt * (0.36 + playBlend * 0.28 + smoothBass * 0.26 * intensity);
 
       ctx.clearRect(0, 0, width, height);
-      if (width < 40 || height < 40) {
-        rafId = requestAnimationFrame(render);
-        return;
-      }
 
       const r = Math.round(smoothR);
       const g = Math.round(smoothG);
       const b = Math.round(smoothB);
 
-      // 3D camera parameters (tilts smoothly toward cursor in 3D space)
-      const camYaw = ptr.x * 0.16 * ptr.active;
-      const camPitch = 0.34 + ptr.y * 0.10 * ptr.active;
+      // Gentle 3D perspective camera tilt toward cursor
+      const camYaw = ptr.x * 0.11 * ptr.active;
+      const camPitch = 0.26 + ptr.y * 0.065 * ptr.active;
       const cosYaw = Math.cos(camYaw);
       const sinYaw = Math.sin(camYaw);
       const cosPitch = Math.cos(camPitch);
       const sinPitch = Math.sin(camPitch);
 
-      const fov = Math.max(width, height) * 0.92;
+      const fov = Math.max(width, height) * 0.96;
       const centerX = width * 0.5;
-      const horizonY = height * 0.54;
-      const waveAmp = (22 + smoothBass * 46 * intensity + smoothMid * 18 * intensity) * (height / 540);
-      const bloomScale = Math.max(0.4, Math.min(1.8, st.waveBloomMult));
+      const horizonY = height * 0.53;
+      // Smooth amplitude scaling between paused (calm) and playing (alive)
+      const idleAmp = 0.42 + playBlend * 0.58;
+      const waveAmp =
+        (24 * idleAmp + smoothBass * 34 * intensity + smoothMid * 12 * intensity) * (height / 540);
+      const bloomGain = Math.max(0.35, Math.min(1.25, st.waveBloomMult * 0.72));
 
-      // Draw ribbons back-to-front for natural 3D depth sorting
+      // Draw 5 sculpted 3D silk ribbons back-to-front (NO ctx.shadowBlur -> 100% locked 60fps!)
       for (let row = RIBBONS - 1; row >= 0; row--) {
-        const depthNorm = row / (RIBBONS - 1); // 0 = nearest front, 1 = farthest back
-        const zWorld = 1.25 + depthNorm * 3.1; // depth into screen
-        const rowPhase = row * 0.42;
-
-        // Cursor target depth in world space
-        const cursorZNorm = (ptr.y + 1) * 0.5; // 0..1
+        const depthNorm = row / (RIBBONS - 1); // 0 = front, 1 = back
+        const nearness = 1 - depthNorm;
+        const zWorld = 1.45 + depthNorm * 2.5;
+        const rowPhase = row * 0.92;
+        const cursorZNorm = (ptr.y + 1) * 0.5;
         const dzCursor = depthNorm - cursorZNorm;
 
-        const ptsX = new Float32Array(SEGMENTS + 1);
-        const ptsY = new Float32Array(SEGMENTS + 1);
-
         for (let col = 0; col <= SEGMENTS; col++) {
-          const u = col / SEGMENTS; // 0..1
-          const xNorm = u * 2 - 1; // -1..1
-          const xWorld = xNorm * 3.4;
+          const u = col / SEGMENTS;
+          const xNorm = u * 2 - 1;
+          const xWorld = xNorm * 3.35;
 
-          // Multi-harmonic travelling 3D wave surface
-          const primaryWave = Math.sin(xNorm * 3.4 - time * 1.35 + rowPhase);
-          const secondaryWave = Math.cos(xNorm * 6.2 + time * 0.95 - rowPhase * 1.4) * 0.42;
-          const harmonicCrest =
-            Math.sin(xNorm * 11.5 - time * 2.1 + rowPhase * 0.7) * (0.14 + smoothHigh * 0.35);
-
-          // Frequency-band envelope along X (stronger in center/mid-sides, smooth taper at extreme edges)
+          // Smooth, wide, flowing harmonic curves (zero harsh jitter)
+          const w1 = Math.sin(xNorm * 2.5 - time * 1.1 + rowPhase);
+          const w2 = Math.cos(xNorm * 4.2 + time * 0.68 - rowPhase * 0.85) * 0.36;
           const edgeFade = Math.sin(u * Math.PI);
-          const binIdx = Math.min(44, Math.floor(Math.abs(xNorm) * 28));
-          const localFreq = st.isPlaying ? ((freq[binIdx] || 0) / 255) * 0.75 * intensity : 0;
 
-          // Cursor 3D gravitational lift + concentric kinetic ripple
+          // Velvety Gaussian magnetic swell under cursor (no jagged oscillation)
           const dxCursor = xNorm - ptr.x;
-          const distSq = dxCursor * dxCursor * 1.4 + dzCursor * dzCursor * 2.8;
-          const cursorLift =
-            ptr.active *
-            Math.exp(-distSq * 3.6) *
-            (0.85 + ptr.rippleEnergy * 0.55) *
-            Math.cos(Math.sqrt(distSq) * 8.5 - time * 3.2);
+          const distSq = dxCursor * dxCursor * 1.35 + dzCursor * dzCursor * 2.4;
+          const cursorSwell = ptr.active * Math.exp(-distSq * 2.6) * (0.62 - ptr.y * 0.18);
 
           const yRaw =
-            (primaryWave + secondaryWave + harmonicCrest) * 0.36 * (0.45 + edgeFade * 0.55) +
-            localFreq * 0.45 * edgeFade +
-            cursorLift * 0.55;
+            (w1 + w2) * 0.42 * (0.35 + edgeFade * 0.65) +
+            cursorSwell * 0.68 * (0.4 + edgeFade * 0.6);
 
-          const yWorld = (yRaw * waveAmp) / 145 + (depthNorm - 0.5) * 0.28;
+          const yWorld = (yRaw * waveAmp) / 145 + (depthNorm - 0.5) * 0.24;
 
-          // Rotate in 3D camera space (yaw around Y, pitch around X)
-          const rx = xWorld * cosYaw - (zWorld - 2.6) * sinYaw;
-          const rz1 = xWorld * sinYaw + (zWorld - 2.6) * cosYaw + 2.6;
+          // 3D perspective projection
+          const dz = zWorld - 2.6;
+          const rx = xWorld * cosYaw - dz * sinYaw;
+          const rz1 = xWorld * sinYaw + dz * cosYaw + 2.6;
           const ry = yWorld * cosPitch - (rz1 - 2.6) * sinPitch;
-          const rz = Math.max(0.55, yWorld * sinPitch + (rz1 - 2.6) * cosPitch + 2.6);
+          const rz = Math.max(0.65, yWorld * sinPitch + (rz1 - 2.6) * cosPitch + 2.6);
 
           const persp = fov / (rz * 2.15);
           ptsX[col] = centerX + rx * persp;
           ptsY[col] = horizonY - ry * persp;
         }
 
-        const nearness = 1 - depthNorm; // 1 = front, 0 = far
-        const baseAlpha = isMinimal
-          ? isLight
-            ? 0.08 + nearness * 0.24
-            : 0.08 + nearness * 0.30
-          : isLight
-            ? 0.12 + nearness * 0.34
-            : 0.10 + nearness * 0.44;
-
-        ctx.beginPath();
-        ctx.moveTo(ptsX[0], ptsY[0]);
-        for (let col = 1; col < SEGMENTS; col++) {
-          const xc = (ptsX[col] + ptsX[col + 1]) * 0.5;
-          const yc = (ptsY[col] + ptsY[col + 1]) * 0.5;
-          ctx.quadraticCurveTo(ptsX[col], ptsY[col], xc, yc);
-        }
-        ctx.lineTo(ptsX[SEGMENTS], ptsY[SEGMENTS]);
-
-        // Subtle silk ribbon fill ONLY on bloom themes (zero gradients on Minimal themes!)
-        if (!noBloom && row % 2 === 0 && nearness > 0.25) {
-          ctx.save();
-          ctx.lineTo(ptsX[SEGMENTS], height);
-          ctx.lineTo(ptsX[0], height);
-          ctx.closePath();
-          const fillGrad = ctx.createLinearGradient(0, horizonY - 90, 0, height);
-          fillGrad.addColorStop(
-            0,
-            `rgba(${r}, ${g}, ${b}, ${(nearness * (isLight ? 0.055 : 0.085) * bloomScale).toFixed(3)})`
-          );
-          fillGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
-          ctx.fillStyle = fillGrad;
-          ctx.fill();
-          ctx.restore();
-
-          // Re-trace clean top stroke
+        // Build smooth quadratic path once
+        const traceWave = () => {
           ctx.beginPath();
           ctx.moveTo(ptsX[0], ptsY[0]);
           for (let col = 1; col < SEGMENTS; col++) {
@@ -321,23 +280,44 @@ export const MyWave3DVisualizer: React.FC<MyWave3DVisualizerProps> = ({ containe
             ctx.quadraticCurveTo(ptsX[col], ptsY[col], xc, yc);
           }
           ctx.lineTo(ptsX[SEGMENTS], ptsY[SEGMENTS]);
+        };
+
+        // Soft silk veil fill ONLY on bloom themes (restrained, subtle opacity)
+        if (!noBloom && nearness > 0.2) {
+          traceWave();
+          ctx.lineTo(ptsX[SEGMENTS], height);
+          ctx.lineTo(ptsX[0], height);
+          ctx.closePath();
+          const fillAlpha = (isLight ? 0.035 : 0.052) * nearness * bloomGain * (0.65 + playBlend * 0.35);
+          const fillGrad = ctx.createLinearGradient(0, horizonY - 80, 0, height);
+          fillGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${fillAlpha.toFixed(3)})`);
+          fillGrad.addColorStop(0.75, `rgba(${r}, ${g}, ${b}, 0)`);
+          ctx.fillStyle = fillGrad;
+          ctx.fill();
         }
 
-        ctx.save();
-        if (!noBloom && nearness > 0.35) {
-          ctx.shadowColor = `rgba(${r}, ${g}, ${b}, ${(0.55 * nearness).toFixed(3)})`;
-          ctx.shadowBlur = (10 + nearness * 14) * bloomScale;
-        } else {
-          ctx.shadowBlur = 0;
-        }
-        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(0.88, baseAlpha).toFixed(3)})`;
-        ctx.lineWidth = 0.85 + nearness * (noBloom ? 1.05 : 1.45);
         ctx.lineCap = 'round';
-        ctx.stroke();
-        ctx.restore();
-      }
+        ctx.lineJoin = 'round';
 
-      rafId = requestAnimationFrame(render);
+        // GPU-fast 2-pass restrained bloom (ZERO ctx.shadowBlur!) ONLY on bloom themes
+        if (!noBloom) {
+          const haloAlpha = (isLight ? 0.05 : 0.085) * nearness * bloomGain * (0.65 + playBlend * 0.35);
+          traceWave();
+          ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${haloAlpha.toFixed(3)})`;
+          ctx.lineWidth = 5.5 + nearness * 4.5;
+          ctx.stroke();
+        }
+
+        // Crisp core 3D contour stroke
+        const coreAlpha = isMinimal
+          ? (isLight ? 0.10 + nearness * 0.24 : 0.10 + nearness * 0.28) * (0.75 + playBlend * 0.25)
+          : (isLight ? 0.14 + nearness * 0.32 : 0.14 + nearness * 0.38) * (0.7 + playBlend * 0.3);
+
+        traceWave();
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${Math.min(0.68, coreAlpha).toFixed(3)})`;
+        ctx.lineWidth = 1.0 + nearness * 0.9;
+        ctx.stroke();
+      }
     };
 
     rafId = requestAnimationFrame(render);
