@@ -7,7 +7,7 @@
     http-equiv="Content-Security-Policy"
     content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://npncfsowrcdmriidzmhd.supabase.co; object-src 'none'; base-uri 'self'; upgrade-insecure-requests;"
   />
-  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta name="referrer" content="no-referrer" />
   <title>Профиль — Norzify</title>
   <link rel="icon" type="image/png" href="./icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -899,12 +899,27 @@
       return '';
     }
 
+    const ALLOWED_STORAGE_PREFIX = `${SUPABASE_URL}/storage/v1/object/public/avatars/`;
+
     function safeImageUrl(url) {
       if (!url || typeof url !== 'string') return '';
       const trimmed = url.trim();
       if (/^https:\/\//i.test(trimmed)) return trimmed;
       if (/^http:\/\//i.test(trimmed)) return trimmed.replace(/^http:\/\//i, 'https://');
       return '';
+    }
+
+    function safeStorageUrl(url) {
+      if (!url || typeof url !== 'string') return '';
+      const trimmed = url.trim();
+      if (!trimmed.startsWith(ALLOWED_STORAGE_PREFIX)) return '';
+      try {
+        const u = new URL(trimmed);
+        if (u.protocol !== 'https:' || u.pathname.includes('..')) return '';
+        return u.href;
+      } catch {
+        return '';
+      }
     }
 
     let currentUsername = getRequestedUsername();
@@ -984,8 +999,8 @@
           : '0 22px 58px rgba(0, 0, 0, 0.62)');
       }
 
-      // Background image
-      const bgUrl = safeImageUrl(p.background_url);
+      // Background image (strictly from Norzify Storage to block IP-logger pixels)
+      const bgUrl = safeStorageUrl(p.background_url);
       if (bgUrl) {
         if (bgImg.src !== bgUrl) bgImg.src = bgUrl;
         bgImg.classList.add('visible');
@@ -995,7 +1010,7 @@
 
       // Banner
       const bannerEl = document.getElementById('p-banner');
-      const bannerUrl = safeImageUrl(p.banner_url);
+      const bannerUrl = safeStorageUrl(p.banner_url);
       if (bannerUrl) {
         if (bannerEl.src !== bannerUrl) bannerEl.src = bannerUrl;
         bannerEl.style.display = 'block';
@@ -1006,7 +1021,7 @@
       // Avatar + Frame
       const avEl = document.getElementById('p-avatar');
       const avFb = document.getElementById('p-avatar-fallback');
-      const avUrl = safeImageUrl(p.avatar_url);
+      const avUrl = safeStorageUrl(p.avatar_url);
       if (avUrl) {
         if (avEl.src !== avUrl) avEl.src = avUrl;
         avEl.style.display = 'block';
