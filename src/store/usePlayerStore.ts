@@ -301,6 +301,34 @@ let sharedPlUnsub: (() => void) | null = null;
 let applyingRemoteRoom = false;
 let restoredPendingLoad = false;
 let restoredSeekSec = 0;
+let artistProfileSeq = 0;
+
+function resolveLocalLikeState(library: Track[], track: Track, trustIncomingLike: boolean): boolean {
+  const byId = library.find((t) => t.id === track.id);
+  if (byId) return Boolean(byId.isLiked);
+  if (track.sourceUrl) {
+    const byUrl = library.find((t) => t.sourceUrl && t.sourceUrl === track.sourceUrl);
+    if (byUrl) return Boolean(byUrl.isLiked);
+  }
+  return trustIncomingLike ? Boolean(track.isLiked) : false;
+}
+
+function buildRoomBroadcastTrack(
+  track: Track | null,
+  audioFx: PlayerState['audioFx'],
+  playbackRate: number,
+  preservePitch: boolean
+): Track | null {
+  if (!track) return null;
+  // Never leak host's personal like/local-file flags into shared Listen Together room state
+  return {
+    ...track,
+    isLiked: false,
+    localPath: null,
+    isOfflineReady: false,
+    _roomFx: { audioFx, playbackRate, preservePitch }
+  } as any;
+}
 
 const LAST_PLAYBACK_KEY = 'norzify_last_playback_v1';
 
@@ -542,7 +570,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
   audioEngine = new AudioEngine({
     onTimeUpdate: (currentTime, duration, buffered) => {
       const prevDur = get().duration;
-      set({ currentTime, duration, buffered });
+      const stuckLoading = get().isLoadingTrack && currentTime > 0.12;
+      set(
+        stuckLoading
+          ? { currentTime, duration, buffered, isLoadingTrack: false, isPlaying: !audioEngine.isPaused() }
+          : { currentTime, duration, buffered }
+      );
       syncMediaSessionPosition(currentTime, duration);
       if (prevDur <= 1 && duration > 1 && get().isPlaying) {
         const cur = get().currentTrack;
@@ -560,7 +593,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
     onEnded: () => {
-      const { repeat, currentTrack, sleepTimerTrackEnd } = get();
+      const { repeat, currentTrack, sleepTimerTrackEnd, activeRoom, isRoomHost } = get();
+      // Guest in a Listen Together room waits for host's next track instead of triggering guest-blocked nextTrack toast
+      if (activeRoom && !isRoomHost) {
+        set({ isPlaying: false });
+        return;
+      }
       if (sleepTimerTrackEnd) {
         audioEngine.pause();
         set({ sleepTimerTrackEnd: false, sleepTimerEnd: null });
@@ -572,19 +610,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         activeTrackRecordedPlay = false;
         activeTrackUnlockedTasteMap = false;
         audioEngine.seek(0);
-        audioEngine.togglePlay();
+        audioEngine.resume().catch(() => {});
       } else {
         get().nextTrack(false);
       }
     },
     onNearEnd: () => {
-      const { repeat } = get();
+      const { repeat, activeRoom, isRoomHost } = get();
+      if (activeRoom && !isRoomHost) return;
       if (repeat !== 'one') {
         get().nextTrack(true);
       }
     },
     onPlayStateChange: (isPlaying) => {
-      set({ isPlaying });
+      set(isPlaying && get().isLoadingTrack ? { isPlaying, isLoadingTrack: false } : { isPlaying });
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
       }
@@ -1152,28 +1191,42 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         audioEngine.stopImmediately();
       }
 
+      const localMatch = get().library.find(
+        (t) => t.id === track.id || (track.sourceUrl && t.sourceUrl === track.sourceUrl)
+      );
+      const resolvedTrack: Track = {
+        ...track,
+        isLiked: resolveLocalLikeState(get().library, track, !applyingRemoteRoom),
+        localPath: applyingRemoteRoom ? localMatch?.localPath || null : track.localPath,
+        isOfflineReady: applyingRemoteRoom ? Boolean(localMatch?.isOfflineReady) : track.isOfflineReady
+      };
+
       const nextQueue =
-        contextQueue && contextQueue.length > 0 ? contextQueue : get().queue.length > 0 ? get().queue : [track];
-      let idx = nextQueue.findIndex((t) => t.id === track.id);
+        contextQueue && contextQueue.length > 0
+          ? contextQueue.map((t) => (t.id === resolvedTrack.id ? resolvedTrack : t))
+          : get().queue.length > 0
+            ? get().queue.map((t) => (t.id === resolvedTrack.id ? resolvedTrack : t))
+            : [resolvedTrack];
+      let idx = nextQueue.findIndex((t) => t.id === resolvedTrack.id);
       if (idx === -1) {
-        nextQueue.unshift(track);
+        nextQueue.unshift(resolvedTrack);
         idx = 0;
       }
 
       set({
-        currentTrack: track,
+        currentTrack: resolvedTrack,
         queue: nextQueue,
         queueIndex: idx,
         isLoadingTrack: true,
         isPlaying: false,
         currentTime: 0,
         buffered: 0,
-        duration: track.duration || 0,
+        duration: resolvedTrack.duration || 0,
         isWaveActive: fromWave ? true : get().isWaveActive && contextQueue === get().queue
       });
 
-      syncMediaSessionMetadata(track);
-      extractCoverPalette(track.coverUrl).then((coverPalette) => {
+      syncMediaSessionMetadata(resolvedTrack);
+      extractCoverPalette(resolvedTrack.coverUrl).then((coverPalette) => {
         if (playSeq === myPlaySeq) {
           const st = get().settings;
           const themeBloom = getThemeBloomColor(st.theme, st.customTheme);
@@ -1221,10 +1274,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             updateCloudPresence(track, true, room?.id).catch(() => {});
             if (room && get().isRoomHost && !applyingRemoteRoom) {
               const s = get();
-              const fxTrack = {
-                ...track,
-                _roomFx: { audioFx: s.audioFx, playbackRate: s.playbackRate, preservePitch: s.preservePitch }
-              } as any;
+              const fxTrack = buildRoomBroadcastTrack(resolvedTrack, s.audioFx, s.playbackRate, s.preservePitch);
               updateListeningRoom(room.id, fxTrack, true, 0).catch(() => {});
             }
           }
@@ -1267,6 +1317,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       const retryWatchdog = window.setTimeout(() => {
         if (playSeq === myPlaySeq && !loadFinished && get().isLoadingTrack) {
+          if (!audioEngine.isPaused() && audioEngine.getCurrentTime() > 0.1) {
+            finishPlaybackSuccess();
+            return;
+          }
           audioEngine.stopImmediately();
           void runAttempt(false, true);
         }
@@ -1274,6 +1328,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       const loadWatchdog = window.setTimeout(() => {
         if (playSeq === myPlaySeq && !loadFinished && get().isLoadingTrack) {
+          if (!audioEngine.isPaused() && audioEngine.getCurrentTime() > 0.1) {
+            finishPlaybackSuccess();
+            return;
+          }
           activeAttempt++;
           clearLoadTimers();
           if (get().queue.length > 1) {
@@ -1343,15 +1401,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         updateCloudPresence(ct, targetPlaying, rm?.id).catch(() => {});
         if (rm && host && !applyingRemoteRoom) {
           const s = get();
-          const fxTrack = { ...ct, _roomFx: { audioFx: s.audioFx, playbackRate: s.playbackRate, preservePitch: s.preservePitch } } as any;
+          const fxTrack = buildRoomBroadcastTrack(ct, s.audioFx, s.playbackRate, s.preservePitch);
           updateListeningRoom(rm.id, fxTrack, targetPlaying, audioEngine.getCurrentTime()).catch(() => {});
         }
       }
     },
 
     nextTrack: async (fromCrossfade = false) => {
-      const { queue, queueIndex, shuffle, repeat, isOnline, currentTrack, currentTime, duration, isWaveActive } =
+      const { queue, queueIndex, shuffle, repeat, isOnline, currentTrack, currentTime, duration, isWaveActive, activeRoom, isRoomHost } =
         get();
+      if (activeRoom && !isRoomHost && !applyingRemoteRoom) {
+        get().setToast('Только хост может переключать треки в комнате');
+        return;
+      }
 
       // Record early skip (<25s) so My Wave adapts and avoids skipped tracks/artists
       if (!fromCrossfade && currentTrack && currentTime > 1 && currentTime < 25 && (duration === 0 || currentTime < duration * 0.5)) {
@@ -1388,9 +1450,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     prevTrack: async () => {
-      const { currentTime, queue, queueIndex, isWaveActive } = get();
+      const { currentTime, queue, queueIndex, isWaveActive, activeRoom, isRoomHost } = get();
+      if (activeRoom && !isRoomHost && !applyingRemoteRoom) {
+        get().setToast('Только хост может переключать треки в комнате');
+        return;
+      }
       if (currentTime > 3) {
-        audioEngine.seek(0);
+        get().seek(0);
         return;
       }
       if (queue.length === 0) return;
@@ -1418,7 +1484,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       syncMediaSessionPosition(sec, get().duration);
       const { currentTrack, isPlaying, duration, user: u, activeRoom: rm, isRoomHost: host } = get();
       if (u && rm && host && !applyingRemoteRoom) {
-        updateListeningRoom(rm.id, currentTrack, isPlaying, sec).catch(() => {});
+        const s = get();
+        const fxTrack = buildRoomBroadcastTrack(currentTrack, s.audioFx, s.playbackRate, s.preservePitch);
+        updateListeningRoom(rm.id, fxTrack, isPlaying, sec).catch(() => {});
       }
       if (currentTrack && window.norzi) {
         window.norzi.discordUpdatePresence({
@@ -1608,7 +1676,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
       if (rm && host && !applyingRemoteRoom) {
         const s = get();
-        const fxTrack = ct ? ({ ...ct, _roomFx: { audioFx: s.audioFx, playbackRate: s.playbackRate, preservePitch: s.preservePitch } } as any) : null;
+        const fxTrack = buildRoomBroadcastTrack(ct, s.audioFx, s.playbackRate, s.preservePitch);
         updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
       }
     },
@@ -1640,7 +1708,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ audioFx: next, playbackRate: rate, preservePitch: pitch });
       const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
       if (rm && host && !applyingRemoteRoom) {
-        const fxTrack = ct ? ({ ...ct, _roomFx: { audioFx: next, playbackRate: rate, preservePitch: pitch } } as any) : null;
+        const fxTrack = buildRoomBroadcastTrack(ct, next, rate, pitch);
         updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
       }
     },
@@ -1665,7 +1733,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ audioFx: next, playbackRate: rate, preservePitch: pitch });
       const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
       if (rm && host && !applyingRemoteRoom) {
-        const fxTrack = ct ? ({ ...ct, _roomFx: { audioFx: next, playbackRate: rate, preservePitch: pitch } } as any) : null;
+        const fxTrack = buildRoomBroadcastTrack(ct, next, rate, pitch);
         updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
       }
     },
@@ -1694,7 +1762,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       get().setToast('Аудио-эффекты сброшены');
       const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
       if (rm && host && !applyingRemoteRoom) {
-        const fxTrack = ct ? ({ ...ct, _roomFx: { audioFx: clean, playbackRate: 1.0, preservePitch: true } } as any) : null;
+        const fxTrack = buildRoomBroadcastTrack(ct, clean, 1.0, true);
         updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
       }
     },
@@ -1965,13 +2033,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return null;
       }
       await get().leaveListeningRoom();
+      const s = get();
       const room = await createListeningRoom({
         hostName: user.displayName || user.username,
         title: opts?.title || `Комната ${user.displayName || user.username}`,
         maxMembers: opts?.maxMembers ?? 10,
         isPublic: opts?.isPublic ?? true,
         requireApproval: opts?.requireApproval ?? false,
-        track: currentTrack,
+        track: buildRoomBroadcastTrack(currentTrack, s.audioFx, s.playbackRate, s.preservePitch),
         isPlaying,
         posSec: audioEngine.getCurrentTime()
       });
@@ -2255,12 +2324,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     openArtistProfile: async (artistName, scUserId) => {
       if (!artistName.trim()) return;
+      const mySeq = ++artistProfileSeq;
       set({ activeView: 'artist', isArtistLoading: true, activeArtistProfile: null });
-      if (!window.norzi) return;
+      if (!window.norzi) {
+        set({ isArtistLoading: false });
+        return;
+      }
       try {
         const profile = await window.norzi.getArtistProfile(artistName, scUserId);
+        if (mySeq !== artistProfileSeq) return;
         set({ activeArtistProfile: profile, isArtistLoading: false });
       } catch {
+        if (mySeq !== artistProfileSeq) return;
         set({ isArtistLoading: false });
         get().setToast('Не удалось загрузить профиль исполнителя');
       }

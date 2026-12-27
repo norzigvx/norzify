@@ -1008,7 +1008,7 @@ export const PlayerBar: React.FC = () => {
             title={isPlaying ? 'Пауза' : 'Играть'}
           >
             <AnimatePresence mode="wait" initial={false}>
-              {isLoadingTrack ? (
+              {isLoadingTrack && !isPlaying ? (
                 <motion.span key="load" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={{ duration: 0.12 }}>
                   <Loader2 className="w-5 h-5 animate-spin" />
                 </motion.span>

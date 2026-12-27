@@ -257,6 +257,16 @@ export class AudioEngine {
         deck.hls = hls;
 
         let settled = false;
+        const rejectAbort = () => {
+          if (settled) return;
+          settled = true;
+          const err = new Error('Playback aborted');
+          err.name = 'AbortError';
+          reject(err);
+        };
+
+        hls.on(Hls.Events.DESTROYING, rejectAbort);
+
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
           if (settled) return;
           settled = true;
@@ -271,11 +281,11 @@ export class AudioEngine {
             } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
               hls.recoverMediaError();
             } else {
-              hls.destroy();
               if (!settled) {
                 settled = true;
                 reject(new Error('Ошибка HLS потока'));
               }
+              hls.destroy();
             }
           }
         });
