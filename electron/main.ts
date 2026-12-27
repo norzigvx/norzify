@@ -623,6 +623,62 @@ function registerIpcHandlers(): void {
       throw new Error('Track has no local file or stream URL');
     }
 
+    // On-the-fly ORIGINAL YouTube studio-audio resolver for album tracks where SoundCloud only has Go+ 30s previews / remixes
+    if (track.sourceUrl.startsWith('ytorig://')) {
+      let parsed: { artist?: string; title?: string; duration?: number } = {};
+      try {
+        parsed = JSON.parse(decodeURIComponent(track.sourceUrl.slice('ytorig://'.length)));
+      } catch {
+        parsed = { artist: track.artist, title: track.title, duration: track.duration };
+      }
+      const reqArtist = String(parsed.artist || track.artist || '').trim();
+      const reqTitle = String(parsed.title || track.title || '').trim();
+      const expectedDur = Number(parsed.duration || track.duration) || 0;
+      const cleanQ = `${reqArtist} ${reqTitle}`.replace(/\(.*?\)|\[.*?\]/g, '').trim();
+
+      let resolvedYtUrl = chartResolvedUrlCache.get(track.sourceUrl) || chartResolvedUrlCache.get(track.id);
+      if (!resolvedYtUrl) {
+        const [officialMatches, generalMatches] = await Promise.all([
+          ytdlp.search(`${cleanQ} official audio`, 'youtube', 6).catch(() => []),
+          ytdlp.search(cleanQ, 'youtube', 6).catch(() => [])
+        ]);
+        const seen = new Set<string>();
+        const pool: DbTrack[] = [];
+        for (const m of [...officialMatches, ...generalMatches]) {
+          if (!m?.sourceUrl || seen.has(m.sourceUrl)) continue;
+          seen.add(m.sourceUrl);
+          pool.push(m);
+        }
+        const cleanOrig = pool
+          .filter((m) => {
+            if (isDerivativeOrMashup(m.title, reqTitle, reqArtist)) return false;
+            if (expectedDur > 45 && m.duration && m.duration > 30) {
+              if (Math.abs(m.duration - expectedDur) > Math.max(25, expectedDur * 0.2)) return false;
+            }
+            return true;
+          })
+          .sort((a, b) => {
+            const durPenA = expectedDur > 45 && a.duration ? Math.abs(a.duration - expectedDur) * 15_000 : 0;
+            const durPenB = expectedDur > 45 && b.duration ? Math.abs(b.duration - expectedDur) * 15_000 : 0;
+            return (
+              scoreTrackOriginality(b, cleanQ, false) -
+              durPenB -
+              (scoreTrackOriginality(a, cleanQ, false) - durPenA)
+            );
+          });
+        const best = cleanOrig[0] || pool[0];
+        if (!best?.sourceUrl) {
+          throw new Error('Не удалось найти оригинальную аудиодорожку на YouTube');
+        }
+        resolvedYtUrl = best.sourceUrl;
+        chartResolvedUrlCache.set(track.sourceUrl, resolvedYtUrl);
+        chartResolvedUrlCache.set(track.id, resolvedYtUrl);
+      }
+
+      const ytInfo = await ytdlp.getStreamInfo(resolvedYtUrl);
+      return audioServer.registerStream(ytInfo);
+    }
+
     // On-the-fly full-track resolver for Top 50 Chart tracks (SoundCloud full -> YouTube fallback)
     if (track.sourceUrl.startsWith('chart://')) {
       const query = track.sourceUrl.slice('chart://'.length).trim() || `${track.artist} ${track.title}`;
@@ -753,6 +809,32 @@ function registerIpcHandlers(): void {
 
   ipcMain.on('stream:prefetch', (_, sourceUrl: string) => {
     if (!sourceUrl) return;
+    if (sourceUrl.startsWith('ytorig://')) {
+      if (chartResolvedUrlCache.has(sourceUrl)) {
+        ytdlp.prefetch(chartResolvedUrlCache.get(sourceUrl)!);
+        return;
+      }
+      try {
+        const parsed = JSON.parse(decodeURIComponent(sourceUrl.slice('ytorig://'.length)));
+        const cleanQ = `${parsed.artist || ''} ${parsed.title || ''}`.replace(/\(.*?\)|\[.*?\]/g, '').trim();
+        if (!cleanQ) return;
+        ytdlp
+          .search(`${cleanQ} official audio`, 'youtube', 4)
+          .then((matches) => {
+            const best =
+              matches.find((m) => m.sourceUrl && !isDerivativeOrMashup(m.title, parsed.title || '', parsed.artist || '')) ||
+              matches[0];
+            if (best?.sourceUrl) {
+              chartResolvedUrlCache.set(sourceUrl, best.sourceUrl);
+              ytdlp.prefetch(best.sourceUrl);
+            }
+          })
+          .catch(() => {});
+      } catch {
+        // ignore
+      }
+      return;
+    }
     if (sourceUrl.startsWith('chart://')) {
       const query = sourceUrl.slice('chart://'.length).trim();
       if (!query || chartResolvedUrlCache.has(sourceUrl)) return;
@@ -787,7 +869,27 @@ function registerIpcHandlers(): void {
   ipcMain.handle('stream:download', async (_, track: DbTrack) => {
     db.upsertTrack(track);
     let downloadTrackObj = track;
-    if (track.sourceUrl?.startsWith('chart://') || (track.sourceUrl && track.sourceUrl.includes('soundcloud.com'))) {
+    if (track.sourceUrl?.startsWith('ytorig://')) {
+      let parsed: { artist?: string; title?: string } = {};
+      try {
+        parsed = JSON.parse(decodeURIComponent(track.sourceUrl.slice('ytorig://'.length)));
+      } catch {
+        parsed = { artist: track.artist, title: track.title };
+      }
+      const cleanQ = `${parsed.artist || track.artist} ${parsed.title || track.title}`.replace(/\(.*?\)|\[.*?\]/g, '').trim();
+      const cachedYt = chartResolvedUrlCache.get(track.sourceUrl) || chartResolvedUrlCache.get(track.id);
+      if (cachedYt) {
+        downloadTrackObj = { ...track, sourceUrl: cachedYt, source: 'youtube' };
+      } else {
+        const ytFound = await ytdlp.search(`${cleanQ} official audio`, 'youtube', 4).catch(() => []);
+        const best =
+          ytFound.find((m) => m.sourceUrl && !isDerivativeOrMashup(m.title, track.title, track.artist)) || ytFound[0];
+        if (best?.sourceUrl) {
+          chartResolvedUrlCache.set(track.sourceUrl, best.sourceUrl);
+          downloadTrackObj = { ...track, sourceUrl: best.sourceUrl, source: 'youtube' };
+        }
+      }
+    } else if (track.sourceUrl?.startsWith('chart://') || (track.sourceUrl && track.sourceUrl.includes('soundcloud.com'))) {
       let needsFullResolve = track.sourceUrl.startsWith('chart://');
       if (!needsFullResolve && soundcloud.isUrlKnownSnipped(track.sourceUrl)) {
         needsFullResolve = true;

@@ -671,8 +671,8 @@ export class SoundCloudService {
 
     if (cid && user?.id) {
       const [tracksRes, albumsRes] = await Promise.all([
-        fetch(`https://api-v2.soundcloud.com/users/${user.id}/tracks?client_id=${cid}&limit=30`).catch(() => null),
-        fetch(`https://api-v2.soundcloud.com/users/${user.id}/playlists_without_albums?client_id=${cid}&limit=8`).catch(() => null)
+        this.scFetch(`https://api-v2.soundcloud.com/users/${user.id}/tracks?client_id=${cid}&limit=30`).catch(() => null),
+        this.scFetch(`https://api-v2.soundcloud.com/users/${user.id}/playlists_without_albums?client_id=${cid}&limit=8`).catch(() => null)
       ]);
 
       const albumsAltRes = await this.scFetch(
@@ -747,16 +747,22 @@ export class SoundCloudService {
       }
     }
 
-    // Fallback to track search by artist name if user endpoint returned few tracks
+    // Fallback to track search by artist name if user endpoint returned few tracks (strictly originals only!)
     if (tracks.length < 5 && cid) {
       const extra = await this.search(artistName, 16).catch(() => []);
       const seen = new Set(tracks.map((t) => t.id));
       for (const t of extra) {
-        if (!seen.has(t.id)) {
+        if (!seen.has(t.id) && !isDerivativeOrMashup(t.title, '', artistName)) {
           seen.add(t.id);
           tracks.push(t);
         }
       }
+    }
+
+    // Filter out fan remixes/mashups/mixes from artist profile tracklist when clean original releases exist
+    const cleanProfileTracks = tracks.filter((t) => !isDerivativeOrMashup(t.title, '', artistName));
+    if (cleanProfileTracks.length >= 3) {
+      tracks = cleanProfileTracks;
     }
 
     tracks.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));

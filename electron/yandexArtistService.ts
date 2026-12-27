@@ -1,5 +1,5 @@
 import { DbTrack } from './database';
-import { ArtistAlbum, SoundCloudService } from './soundcloudService';
+import { ArtistAlbum, SoundCloudService, isDerivativeOrMashup } from './soundcloudService';
 
 const YM_HEADERS = {
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
@@ -269,8 +269,10 @@ function scoreSoundCloudCandidate(
 }
 
 /**
- * Resolves EVERY track of a Yandex album into playable SoundCloud tracks using multi-stage search + scoring,
- * strictly deduplicating by normalized track title so no duplicates appear.
+ * Resolves EVERY track of a Yandex album:
+ * 1) Prefers a strictly verified FULL ORIGINAL SoundCloud track (exact duration ±12%, zero remixes/mashups/30s previews).
+ * 2) For major-label / Go+ 30s-preview artists (e.g. Kanye West, Drake, Travis Scott) where SoundCloud has no clean full original,
+ *    binds a clean YouTube Official Audio resolver (`ytorig://...`) while keeping the EXACT Yandex album cover, title & duration!
  */
 export async function resolveYandexAlbumViaSoundCloud(
   sc: SoundCloudService,
@@ -283,6 +285,7 @@ export async function resolveYandexAlbumViaSoundCloud(
   const ymTracks = volumes.flat().filter((t) => t && t.title);
   const albumTitle = String(data?.result?.title || '');
   const albumCover = ymCover(data?.result?.coverUri);
+  const albumYear = data?.result?.year ? String(data.result.year) : '';
 
   const results: (DbTrack | null)[] = new Array(ymTracks.length).fill(null);
   let cursor = 0;
@@ -304,10 +307,28 @@ export async function resolveYandexAlbumViaSoundCloud(
       const targetDurationSec = t.durationMs ? Math.round(Number(t.durationMs) / 1000) : 0;
       const origHasVariantWord = VARIANT_PENALTY_RE.test(fullTitle);
 
+      const isStrictOriginalSc = (c: DbTrack): boolean => {
+        if (!c?.sourceUrl) return false;
+        // Never bind 30s Go+ previews
+        if (sc.isUrlKnownSnipped(c.sourceUrl)) return false;
+        if (c.duration > 0 && c.duration < 45 && targetDurationSec > 55) return false;
+        // Strictly reject remixes, mashups, mixes, slowed/reverb, sped up, edits, covers, "Track A x Track B"
+        if (!origHasVariantWord && isDerivativeOrMashup(c.title, fullTitle, fullArtistDisplay)) {
+          return false;
+        }
+        // Strict duration match against official Yandex album track duration (blocks 10:01 mixes & 1:59 cuts!)
+        if (targetDurationSec > 35 && c.duration > 0) {
+          const maxDiff = Math.max(14, targetDurationSec * 0.12);
+          if (Math.abs(c.duration - targetDurationSec) > maxDiff) return false;
+        }
+        return true;
+      };
+
       const pickBest = (candidates: DbTrack[]) => {
         let best: DbTrack | null = null;
         let bestScore = -999;
         for (const c of candidates) {
+          if (!isStrictOriginalSc(c)) continue;
           const scVal = scoreSoundCloudCandidate(
             c,
             targetTitleNorm,
@@ -325,40 +346,63 @@ export async function resolveYandexAlbumViaSoundCloud(
       };
 
       try {
-        // Stage 1: Artist + exact title
+        // Stage 1: Artist + exact title on SoundCloud
         let pool = await sc.search(`${primaryArtist} ${rawTitle}`, 10);
         let picked = pickBest(pool);
 
-        // Stage 2: Title + Artist (if weak match)
-        if (!picked.best || picked.bestScore < 85) {
+        // Stage 2: Title + Artist (if no strong verified original yet)
+        if (!picked.best || picked.bestScore < 105) {
           const p2 = await sc.search(`${rawTitle} ${primaryArtist}`, 8).catch(() => []);
           const c2 = pickBest([...pool, ...p2]);
           if (c2.bestScore > picked.bestScore) picked = c2;
           pool = [...pool, ...p2];
         }
 
-        // Stage 3: Clean title only (for uploads where artist name isn't in SoundCloud title/handle)
-        if (!picked.best || picked.bestScore < 65) {
-          const cleanQ = targetTitleNorm || rawTitle;
-          if (cleanQ.length >= 2) {
-            const p3 = await sc.search(cleanQ, 8).catch(() => []);
-            const c3 = pickBest([...pool, ...p3]);
-            if (c3.bestScore > picked.bestScore) picked = c3;
-          }
-        }
-
-        if (picked.best && picked.bestScore >= 38) {
+        if (picked.best && picked.bestScore >= 95) {
           results[i] = {
             ...picked.best,
             title: fullTitle || picked.best.title,
             artist: fullArtistDisplay || picked.best.artist,
             album: albumTitle || picked.best.album,
+            duration: targetDurationSec || picked.best.duration,
             coverUrl: albumCover || picked.best.coverUrl
           };
+          continue;
         }
       } catch {
-        // skip failed search
+        // fall through to clean YouTube Official Audio resolver
       }
+
+      // No clean full original on SoundCloud (e.g. Go+ 30s preview artist) -> resolve exact studio audio from YouTube
+      // while preserving the album's EXACT cover art, title, artist & duration!
+      const ytPayload = encodeURIComponent(
+        JSON.stringify({
+          artist: fullArtistDisplay,
+          title: fullTitle,
+          duration: targetDurationSec
+        })
+      );
+      results[i] = {
+        id: `ym_yt_${id}_${t.id || i}`,
+        title: fullTitle,
+        artist: fullArtistDisplay,
+        album: albumTitle || 'Album',
+        duration: targetDurationSec,
+        source: 'youtube',
+        sourceUrl: `ytorig://${ytPayload}`,
+        localPath: null,
+        coverUrl: albumCover,
+        isOfflineReady: false,
+        isLiked: false,
+        replayGainDb: 0,
+        addedAt: Date.now(),
+        lastPlayedAt: null,
+        playCount: 0,
+        playbackCount: 0,
+        popularity: 0,
+        isExplicit: Boolean(t.contentWarning === 'explicit'),
+        releaseDate: albumYear ? `${albumYear}-01-01` : null
+      };
     }
   };
 
