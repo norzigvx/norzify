@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { DbTrack, TrackSource } from './database';
+import type { ProxyService } from './proxyService';
 
 export interface DownloadProgressEvent {
   trackId: string;
@@ -26,6 +27,11 @@ export class YtDlpService {
   private offlineDir: string;
   private streamCache = new Map<string, { info: ResolvedStream; expiresAt: number }>();
   private inFlight = new Map<string, Promise<ResolvedStream>>();
+  private proxyService?: ProxyService;
+
+  setProxyService(proxy: ProxyService): void {
+    this.proxyService = proxy;
+  }
 
   constructor(userDataDir: string) {
     this.offlineDir = path.join(userDataDir, 'offline-vault');
@@ -57,8 +63,9 @@ export class YtDlpService {
   }
 
   private runCommand(args: string[], timeoutMs = 15000): Promise<string> {
+    const finalArgs = [...(this.proxyService?.getYtDlpProxyArgs() || []), ...args];
     return new Promise((resolve, reject) => {
-      const proc = spawn(this.ytdlpBin, args, {
+      const proc = spawn(this.ytdlpBin, finalArgs, {
         windowsHide: true,
         env: {
           ...process.env,
@@ -351,7 +358,8 @@ export class YtDlpService {
       ];
 
       onProgress({ trackId: track.id, progress: 2, status: 'downloading' });
-      const proc = spawn(this.ytdlpBin, args, { windowsHide: true });
+      const finalArgs = [...(this.proxyService?.getYtDlpProxyArgs() || []), ...args];
+      const proc = spawn(this.ytdlpBin, finalArgs, { windowsHide: true });
 
       proc.stdout.on('data', (chunk) => {
         const text = chunk.toString('utf8');

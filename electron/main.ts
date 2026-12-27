@@ -23,6 +23,7 @@ import {
 } from './yandexArtistService';
 import { getDefaultInstallDir, InstallOptions, runInstallation, runSilentUpdate } from './installerService';
 import { checkForAppUpdates, downloadAndInstallUpdate, getAppVersionInfo } from './updaterService';
+import { ProxyConfig, ProxyService } from './proxyService';
 
 // Identify cleanly as Norzify in Windows Volume Mixer, SMTC, Wallpaper Engine & Windhawk
 app.setAppUserModelId('Norzify');
@@ -48,6 +49,7 @@ let discordRpc: DiscordRpcService;
 let library: LibraryService;
 let lyricsService: LyricsService;
 let spotifyImport: SpotifyImportService;
+let proxyService: ProxyService;
 
 const isDev = !app.isPackaged;
 const isInstallerMode =
@@ -1317,6 +1319,15 @@ function registerIpcHandlers(): void {
   ipcMain.handle('system:setAutoLaunch', (_, enabled: boolean) =>
     applyAutoLaunch(app.getPath('userData'), Boolean(enabled))
   );
+
+  ipcMain.handle('proxy:getConfig', () => proxyService.getConfig());
+  ipcMain.handle('proxy:setConfig', async (_, patch: Partial<ProxyConfig>) => {
+    const cfg = await proxyService.setConfig(patch || {});
+    audioServer?.trimCaches(true);
+    return cfg;
+  });
+  ipcMain.handle('proxy:autoDetect', () => proxyService.autoDetect());
+  ipcMain.handle('proxy:test', (_, override?: Partial<ProxyConfig>) => proxyService.testConnection(override));
 }
 
 app.whenReady().then(async () => {
@@ -1335,8 +1346,11 @@ app.whenReady().then(async () => {
   }
 
   const userDataDir = app.getPath('userData');
+  proxyService = new ProxyService(userDataDir);
+  await proxyService.applyToElectronSession();
   db = new NorziDatabase(userDataDir);
   audioServer = new LocalAudioServer();
+  audioServer.setProxyService(proxyService);
   audioServer.allowRootDir(userDataDir);
   try {
     audioServer.allowRootDir(app.getPath('music'));
@@ -1348,7 +1362,9 @@ app.whenReady().then(async () => {
   await Promise.all([db.init(), audioServer.start()]);
 
   ytdlp = new YtDlpService(userDataDir);
+  ytdlp.setProxyService(proxyService);
   soundcloud = new SoundCloudService();
+  soundcloud.setProxyService(proxyService);
   audioServer.setOnStreamInvalidated((sourceUrl) => {
     soundcloud.invalidateStream(sourceUrl);
     ytdlp.invalidateStream(sourceUrl);

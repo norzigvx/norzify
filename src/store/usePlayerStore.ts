@@ -77,7 +77,7 @@ interface PlayerState {
   spotifyImportModalOpen: boolean;
   authModalOpen: boolean;
   authModalMode: 'login' | 'register';
-  settingsTab: 'appearance' | 'account' | 'hotkeys' | 'audio' | 'about';
+  settingsTab: 'appearance' | 'account' | 'vpn' | 'hotkeys' | 'audio' | 'about';
   toastMessage: string | null;
 
   // Motion & Feedback
@@ -282,7 +282,7 @@ interface PlayerState {
   setSpotifyImportModalOpen: (open: boolean) => void;
   openAuthModal: (mode?: 'login' | 'register') => void;
   closeAuthModal: () => void;
-  setSettingsTab: (tab: 'appearance' | 'account' | 'hotkeys' | 'audio' | 'about') => void;
+  setSettingsTab: (tab: 'appearance' | 'account' | 'vpn' | 'hotkeys' | 'audio' | 'about') => void;
 }
 
 export let audioEngine: AudioEngine;
@@ -666,10 +666,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     spotifyImportModalOpen: false,
     authModalOpen: false,
     authModalMode: 'login',
-    settingsTab: ((): 'appearance' | 'account' | 'hotkeys' | 'audio' | 'about' => {
+    settingsTab: ((): 'appearance' | 'account' | 'vpn' | 'hotkeys' | 'audio' | 'about' => {
       try {
         const v = localStorage.getItem('norzify_settings_tab');
-        if (v === 'appearance' || v === 'account' || v === 'hotkeys' || v === 'audio' || v === 'about') return v;
+        if (v === 'appearance' || v === 'account' || v === 'vpn' || v === 'hotkeys' || v === 'audio' || v === 'about') return v;
       } catch {}
       return 'appearance';
     })(),

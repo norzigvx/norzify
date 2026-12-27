@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { DbTrack } from './database';
 import { ResolvedStream } from './ytdlpService';
+import type { ProxyService } from './proxyService';
 
 interface ScTranscoding {
   url: string;
@@ -88,6 +89,15 @@ export class SoundCloudService {
   private streamCache = new Map<string, { info: ResolvedStream; expiresAt: number }>();
   private inFlightResolve = new Map<string, Promise<ResolvedStream>>();
   private artistAvatarCache = new Map<string, { url: string | null; expiresAt: number }>();
+  private proxyService?: ProxyService;
+
+  setProxyService(proxy: ProxyService): void {
+    this.proxyService = proxy;
+  }
+
+  private scFetch(url: string, init?: RequestInit): Promise<Response> {
+    return this.proxyService ? this.proxyService.fetch(url, init) : fetch(url, init);
+  }
 
   warmup(): void {
     this.ensureClientId().catch(() => {});
@@ -143,7 +153,7 @@ export class SoundCloudService {
 
   private async fetchClientId(): Promise<string | null> {
     try {
-      const res = await fetch('https://soundcloud.com', {
+      const res = await this.scFetch('https://soundcloud.com', {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
         signal: AbortSignal.timeout(4500)
       });
@@ -153,7 +163,7 @@ export class SoundCloudService {
       const results = await Promise.all(
         candidates.map(async (jsUrl) => {
           try {
-            const jsRes = await fetch(jsUrl, { signal: AbortSignal.timeout(4000) });
+            const jsRes = await this.scFetch(jsUrl, { signal: AbortSignal.timeout(4000) });
             const js = await jsRes.text();
             const m = /client_id\s*:\s*"([a-zA-Z0-9]{20,40})"/.exec(js);
             return m ? m[1] : null;
@@ -270,7 +280,7 @@ export class SoundCloudService {
     // Fetch extra items so we can drop 30s Go+ snippets in favor of full unofficial uploads
     const fetchLimit = Math.min(30, limit + 10);
     const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${fetchLimit}`;
-    const res = await fetch(url, {
+    const res = await this.scFetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
       signal: AbortSignal.timeout(5000)
     });
@@ -299,7 +309,7 @@ export class SoundCloudService {
     if (!cid || !query.trim()) return [];
     try {
       const url = `https://api-v2.soundcloud.com/search/users?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${limit}`;
-      const res = await fetch(url, {
+      const res = await this.scFetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
         signal: AbortSignal.timeout(4500)
       });
@@ -342,7 +352,7 @@ export class SoundCloudService {
     if (!cid || !query.trim()) return [];
     try {
       const url = `https://api-v2.soundcloud.com/search/albums?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${limit}`;
-      const res = await fetch(url, {
+      const res = await this.scFetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
         signal: AbortSignal.timeout(4500)
       });
@@ -388,7 +398,7 @@ export class SoundCloudService {
     if (!cid || !query.trim()) return [];
     try {
       const url = `https://api-v2.soundcloud.com/search/playlists_without_albums?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${limit}`;
-      const res = await fetch(url, {
+      const res = await this.scFetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
         signal: AbortSignal.timeout(4500)
       });
@@ -435,7 +445,7 @@ export class SoundCloudService {
     const cid = await this.ensureClientId();
     if (!cid) return null;
     try {
-      const res = await fetch(
+      const res = await this.scFetch(
         `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(playlistUrl.trim())}&client_id=${cid}`,
         {
           headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
@@ -459,7 +469,7 @@ export class SoundCloudService {
     const cid = await this.ensureClientId();
     if (!cid || !scPlaylistId) return [];
     try {
-      const res = await fetch(`https://api-v2.soundcloud.com/playlists/${scPlaylistId}?client_id=${cid}`, {
+      const res = await this.scFetch(`https://api-v2.soundcloud.com/playlists/${scPlaylistId}?client_id=${cid}`, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
         signal: AbortSignal.timeout(5500)
       });
@@ -484,7 +494,7 @@ export class SoundCloudService {
       for (let i = 0; i < missingIds.length; i += 40) {
         const chunk = missingIds.slice(i, i + 40);
         try {
-          const trRes = await fetch(
+          const trRes = await this.scFetch(
             `https://api-v2.soundcloud.com/tracks?ids=${chunk.join(',')}&client_id=${cid}`,
             { signal: AbortSignal.timeout(5500) }
           );
@@ -521,11 +531,11 @@ export class SoundCloudService {
     if (cid) {
       try {
         if (scUserId) {
-          const uRes = await fetch(`https://api-v2.soundcloud.com/users/${scUserId}?client_id=${cid}`);
+          const uRes = await this.scFetch(`https://api-v2.soundcloud.com/users/${scUserId}?client_id=${cid}`);
           if (uRes.ok) user = await uRes.json();
         }
         if (!user) {
-          const sRes = await fetch(
+          const sRes = await this.scFetch(
             `https://api-v2.soundcloud.com/search/users?q=${encodeURIComponent(artistName.trim())}&client_id=${cid}&limit=5`
           );
           if (sRes.ok) {
@@ -551,7 +561,7 @@ export class SoundCloudService {
         fetch(`https://api-v2.soundcloud.com/users/${user.id}/playlists_without_albums?client_id=${cid}&limit=8`).catch(() => null)
       ]);
 
-      const albumsAltRes = await fetch(
+      const albumsAltRes = await this.scFetch(
         `https://api-v2.soundcloud.com/users/${user.id}/albums?client_id=${cid}&limit=10`
       ).catch(() => null);
 
@@ -587,7 +597,7 @@ export class SoundCloudService {
         const hydratedMap = new Map<number, any>();
         if (missingIds.length > 0 && cid) {
           try {
-            const hRes = await fetch(
+            const hRes = await this.scFetch(
               `https://api-v2.soundcloud.com/tracks?ids=${missingIds.join(',')}&client_id=${cid}`
             );
             if (hRes.ok) {
@@ -692,7 +702,7 @@ export class SoundCloudService {
     try {
       let scId = this.trackScIdCache.get(sourceUrl);
       if (!scId) {
-        const res = await fetch(
+        const res = await this.scFetch(
           `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(sourceUrl)}&client_id=${cid}`
         );
         if (res.ok) {
@@ -704,7 +714,7 @@ export class SoundCloudService {
         }
       }
       if (!scId) return [];
-      const relRes = await fetch(
+      const relRes = await this.scFetch(
         `https://api-v2.soundcloud.com/tracks/${scId}/related?client_id=${cid}&limit=${limit}`
       );
       if (!relRes.ok) return [];
@@ -778,7 +788,7 @@ export class SoundCloudService {
       const fetchQuery = async (q: string): Promise<any[]> => {
         if (!q) return [];
         const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(q)}&client_id=${cid}&limit=20`;
-        const res = await fetch(url, {
+        const res = await this.scFetch(url, {
           headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
           signal: AbortSignal.timeout(4500)
         });
@@ -867,7 +877,7 @@ export class SoundCloudService {
     let resolvedMeta = trackMeta?.title ? { ...trackMeta, fullDurSec: cachedMeta?.fullDurSec } : cachedMeta;
 
     if (!transcodings || transcodings.length === 0) {
-      const res = await fetch(
+      const res = await this.scFetch(
         `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(targetUrl)}&client_id=${cid}`,
         { signal: AbortSignal.timeout(4500) }
       );
@@ -952,7 +962,7 @@ export class SoundCloudService {
     for (const candidate of sortedPool) {
       const sep = candidate.url.includes('?') ? '&' : '?';
       try {
-        const mediaRes = await fetch(`${candidate.url}${sep}client_id=${cid}`, {
+        const mediaRes = await this.scFetch(`${candidate.url}${sep}client_id=${cid}`, {
           signal: AbortSignal.timeout(4500)
         });
         if (!mediaRes.ok) {

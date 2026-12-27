@@ -527,6 +527,42 @@ export interface NorziAPI {
   notifyTrackChange: (title: string, artist: string) => void;
   getAutoLaunch: () => Promise<boolean>;
   setAutoLaunch: (enabled: boolean) => Promise<boolean>;
+  proxyGetConfig?: () => Promise<{
+    enabled: boolean;
+    protocol: 'socks5' | 'http';
+    host: string;
+    port: number;
+    username?: string;
+    password?: string;
+    detectedApp?: string;
+  }>;
+  proxySetConfig?: (patch: Partial<{
+    enabled: boolean;
+    protocol: 'socks5' | 'http';
+    host: string;
+    port: number;
+    username?: string;
+    password?: string;
+    detectedApp?: string;
+  }>) => Promise<{
+    enabled: boolean;
+    protocol: 'socks5' | 'http';
+    host: string;
+    port: number;
+    username?: string;
+    password?: string;
+    detectedApp?: string;
+  }>;
+  proxyAutoDetect?: () => Promise<{
+    found: boolean;
+    best: { protocol: 'socks5' | 'http'; host: string; port: number; appName: string } | null;
+    all: Array<{ protocol: 'socks5' | 'http'; host: string; port: number; appName: string }>;
+  }>;
+  proxyTest?: (override?: any) => Promise<{
+    soundcloud: { ok: boolean; ms: number; status?: number; error?: string };
+    youtube: { ok: boolean; ms: number; status?: number; error?: string };
+    viaProxy: boolean;
+  }>;
 
   onDownloadProgress: (cb: (ev: DownloadProgress) => void) => () => void;
   onMediaKey: (cb: (key: 'play-pause' | 'next' | 'prev' | 'stop') => void) => () => void;

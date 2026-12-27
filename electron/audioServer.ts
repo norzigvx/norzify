@@ -5,6 +5,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { URL } from 'url';
 import { ResolvedStream } from './ytdlpService';
+import type { ProxyService } from './proxyService';
 
 const MIME_MAP: Record<string, string> = {
   '.mp3': 'audio/mpeg',
@@ -88,6 +89,11 @@ export class LocalAudioServer {
   private httpsAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 24, maxFreeSockets: 6 });
   private httpAgent = new http.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 24, maxFreeSockets: 6 });
   private onStreamInvalidated?: (sourceUrl: string) => void;
+  private proxyService?: ProxyService;
+
+  setProxyService(proxy: ProxyService): void {
+    this.proxyService = proxy;
+  }
 
   trimCaches(aggressive = false): void {
     const now = Date.now();
@@ -314,7 +320,10 @@ export class LocalAudioServer {
       return cached.body;
     }
 
-    const upRes = await fetch(info.url, {
+    const doFetch = (u: string, init?: RequestInit) =>
+      this.proxyService ? this.proxyService.fetch(u, init) : fetch(u, init);
+
+    const upRes = await doFetch(info.url, {
       headers: {
         'User-Agent':
           info.httpHeaders['User-Agent'] ||
@@ -352,7 +361,7 @@ export class LocalAudioServer {
     // Fire-and-forget RAM pre-warm of the first 2 segments (strictly capped at 10 MB total)
     for (const segUrl of firstSegments) {
       if (!this.segmentCache.has(segUrl)) {
-        fetch(segUrl, {
+        doFetch(segUrl, {
           headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' }
         })
           .then(async (r) => {
@@ -490,13 +499,14 @@ export class LocalAudioServer {
     };
     req.once('close', onReqClose);
 
+    const proxyAgent = this.proxyService?.getAgentForUrl(targetUrl);
     const upstream = transport.request(
       {
         hostname: parsed.hostname,
         port: parsed.port,
         path: parsed.pathname + parsed.search,
         method: req.method === 'HEAD' ? 'HEAD' : 'GET',
-        agent: isHttps ? this.httpsAgent : this.httpAgent,
+        agent: proxyAgent || (isHttps ? this.httpsAgent : this.httpAgent),
         timeout: 15000,
         headers
       },

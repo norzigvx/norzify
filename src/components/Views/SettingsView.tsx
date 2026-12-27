@@ -33,8 +33,10 @@ import {
   Pencil,
   Clock,
   Headphones,
-  Heart
+  Heart,
+  Shield
 } from 'lucide-react';
+import { SettingsVpnTab } from './SettingsVpnTab';
 import {
   colorToRgba,
   getMinimalPalette,
@@ -106,7 +108,7 @@ import {
   uploadCloudImage
 } from '../../services/cloudService';
 
-type SettingsTab = 'appearance' | 'account' | 'hotkeys' | 'audio' | 'about';
+type SettingsTab = 'appearance' | 'account' | 'vpn' | 'hotkeys' | 'audio' | 'about';
 type AppearanceSubTab = 'navigation' | 'interface' | 'effects' | 'themes' | 'wave' | 'miniplayer' | 'fullscreen';
 
 const THEMES: Array<{ id: ThemeId; name: string; desc: string; bg: string; bloom: string }> = [
@@ -815,6 +817,7 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
   const mainTabs: Array<{ id: SettingsTab; label: string; icon: React.ReactNode }> = [
     { id: 'appearance', label: 'Вид', icon: <Palette className="w-4 h-4" /> },
     { id: 'account', label: 'Аккаунт', icon: <User className="w-4 h-4" /> },
+    { id: 'vpn', label: 'VPN', icon: <Shield className="w-4 h-4" /> },
     { id: 'hotkeys', label: 'Горячие клавиши', icon: <Keyboard className="w-4 h-4" /> },
     { id: 'audio', label: 'Аудио и система', icon: <Volume2 className="w-4 h-4" /> },
     { id: 'about', label: 'О программе', icon: <Info className="w-4 h-4" /> }
@@ -871,6 +874,7 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
     { key: 'miniplayer', tab: 'appearance', subTab: 'miniplayer', label: 'Мини-плеер', desc: 'Нижняя панель управления воспроизведением.', icon: <Disc3 className="w-4 h-4" /> },
     { key: 'fullscreen', tab: 'appearance', subTab: 'fullscreen', label: 'Fullscreen', desc: 'Полноэкранный режим, текст песен и ползунок.', icon: <Maximize2 className="w-4 h-4" /> },
     { key: 'account', tab: 'account', label: 'Аккаунт', desc: 'Профиль, оформление карточки и облачная синхронизация.', icon: <User className="w-4 h-4" /> },
+    { key: 'vpn', tab: 'vpn', label: 'VPN', desc: 'Локальный прокси для SoundCloud и YouTube (только для Norzify).', icon: <Shield className="w-4 h-4" /> },
     { key: 'hotkeys', tab: 'hotkeys', label: 'Управление', desc: 'Горячие клавиши плеера и навигации.', icon: <Keyboard className="w-4 h-4" /> },
     { key: 'audio', tab: 'audio', label: 'Аудио и система', desc: 'Воспроизведение, кроссфейд, кэш и поведение приложения.', icon: <Volume2 className="w-4 h-4" /> },
     { key: 'about', tab: 'about', label: 'О программе', desc: 'Версия Norzify, обновления и информация о сборке.', icon: <Info className="w-4 h-4" /> }
@@ -4084,6 +4088,9 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
               )}
             </motion.div>
           )}
+
+          {/* ==================== TAB 2.5: VPN ==================== */}
+          {tab === 'vpn' && <SettingsVpnTab />}
 
           {/* ==================== TAB 3: ГОРЯЧИЕ КЛАВИШИ ==================== */}
           {tab === 'hotkeys' && (

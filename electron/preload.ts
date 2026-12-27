@@ -153,6 +153,11 @@ export interface NorziBridge {
   getAutoLaunch: () => Promise<boolean>;
   setAutoLaunch: (enabled: boolean) => Promise<boolean>;
 
+  proxyGetConfig: () => Promise<any>;
+  proxySetConfig: (patch: any) => Promise<any>;
+  proxyAutoDetect: () => Promise<any>;
+  proxyTest: (override?: any) => Promise<any>;
+
   onDownloadProgress: (cb: (ev: any) => void) => () => void;
   onMediaKey: (cb: (key: 'play-pause' | 'next' | 'prev' | 'stop') => void) => () => void;
   onLibraryUpdated: (cb: () => void) => () => void;
@@ -313,6 +318,11 @@ const api: NorziBridge = {
   notifyTrackChange: (title, artist) => ipcRenderer.send('notify:track', title, artist),
   getAutoLaunch: () => ipcRenderer.invoke('system:getAutoLaunch'),
   setAutoLaunch: (enabled) => ipcRenderer.invoke('system:setAutoLaunch', enabled),
+
+  proxyGetConfig: () => ipcRenderer.invoke('proxy:getConfig'),
+  proxySetConfig: (patch) => ipcRenderer.invoke('proxy:setConfig', patch),
+  proxyAutoDetect: () => ipcRenderer.invoke('proxy:autoDetect'),
+  proxyTest: (override) => ipcRenderer.invoke('proxy:test', override),
 
   onDownloadProgress: (cb) => {
     const listener = (_: Electron.IpcRendererEvent, data: any) => cb(data);
