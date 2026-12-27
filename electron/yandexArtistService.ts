@@ -386,6 +386,10 @@ export async function resolveYandexAlbumViaSoundCloud(
           duration: targetDurationSec
         })
       );
+      const knownPlays =
+        sc.getCachedPlaysByTitle(primaryArtist, rawTitle) ||
+        sc.getCachedPlaysByTitle(artistName, rawTitle) ||
+        0;
       results[i] = {
         id: `ym_yt_${id}_${t.id || i}`,
         title: fullTitle,
@@ -402,8 +406,8 @@ export async function resolveYandexAlbumViaSoundCloud(
         addedAt: Date.now(),
         lastPlayedAt: null,
         playCount: 0,
-        playbackCount: 0,
-        popularity: 0,
+        playbackCount: knownPlays,
+        popularity: knownPlays,
         isExplicit: Boolean(t.contentWarning === 'explicit'),
         releaseDate: albumYear ? `${albumYear}-01-01` : null
       };

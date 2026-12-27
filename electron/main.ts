@@ -629,7 +629,7 @@ function registerIpcHandlers(): void {
       throw new Error('Track has no local file or stream URL');
     }
 
-    // On-the-fly ORIGINAL YouTube studio-audio resolver for album tracks where SoundCloud only has Go+ 30s previews / remixes
+    // On-the-fly ORIGINAL YouTube studio-audio resolver in a SINGLE fast yt-dlp call (~3-4s)
     if (track.sourceUrl.startsWith('ytorig://')) {
       let parsed: { artist?: string; title?: string; duration?: number } = {};
       try {
@@ -639,49 +639,9 @@ function registerIpcHandlers(): void {
       }
       const reqArtist = String(parsed.artist || track.artist || '').trim();
       const reqTitle = String(parsed.title || track.title || '').trim();
-      const expectedDur = Number(parsed.duration || track.duration) || 0;
       const cleanQ = `${reqArtist} ${reqTitle}`.replace(/\(.*?\)|\[.*?\]/g, '').trim();
 
-      let resolvedYtUrl = chartResolvedUrlCache.get(track.sourceUrl) || chartResolvedUrlCache.get(track.id);
-      if (!resolvedYtUrl) {
-        const [officialMatches, generalMatches] = await Promise.all([
-          ytdlp.search(`${cleanQ} official audio`, 'youtube', 6).catch(() => []),
-          ytdlp.search(cleanQ, 'youtube', 6).catch(() => [])
-        ]);
-        const seen = new Set<string>();
-        const pool: DbTrack[] = [];
-        for (const m of [...officialMatches, ...generalMatches]) {
-          if (!m?.sourceUrl || seen.has(m.sourceUrl)) continue;
-          seen.add(m.sourceUrl);
-          pool.push(m);
-        }
-        const cleanOrig = pool
-          .filter((m) => {
-            if (isDerivativeOrMashup(m.title, reqTitle, reqArtist)) return false;
-            if (expectedDur > 45 && m.duration && m.duration > 30) {
-              if (Math.abs(m.duration - expectedDur) > Math.max(25, expectedDur * 0.2)) return false;
-            }
-            return true;
-          })
-          .sort((a, b) => {
-            const durPenA = expectedDur > 45 && a.duration ? Math.abs(a.duration - expectedDur) * 15_000 : 0;
-            const durPenB = expectedDur > 45 && b.duration ? Math.abs(b.duration - expectedDur) * 15_000 : 0;
-            return (
-              scoreTrackOriginality(b, cleanQ, false) -
-              durPenB -
-              (scoreTrackOriginality(a, cleanQ, false) - durPenA)
-            );
-          });
-        const best = cleanOrig[0] || pool[0];
-        if (!best?.sourceUrl) {
-          throw new Error('Не удалось найти оригинальную аудиодорожку на YouTube');
-        }
-        resolvedYtUrl = best.sourceUrl;
-        chartResolvedUrlCache.set(track.sourceUrl, resolvedYtUrl);
-        chartResolvedUrlCache.set(track.id, resolvedYtUrl);
-      }
-
-      const ytInfo = await ytdlp.getStreamInfo(resolvedYtUrl);
+      const ytInfo = await ytdlp.resolveYoutubeSearchDirect(cleanQ);
       return audioServer.registerStream(ytInfo);
     }
 
@@ -816,26 +776,12 @@ function registerIpcHandlers(): void {
   ipcMain.on('stream:prefetch', (_, sourceUrl: string) => {
     if (!sourceUrl) return;
     if (sourceUrl.startsWith('ytorig://')) {
-      if (chartResolvedUrlCache.has(sourceUrl)) {
-        ytdlp.prefetch(chartResolvedUrlCache.get(sourceUrl)!);
-        return;
-      }
       try {
         const parsed = JSON.parse(decodeURIComponent(sourceUrl.slice('ytorig://'.length)));
         const cleanQ = `${parsed.artist || ''} ${parsed.title || ''}`.replace(/\(.*?\)|\[.*?\]/g, '').trim();
-        if (!cleanQ) return;
-        ytdlp
-          .search(`${cleanQ} official audio`, 'youtube', 4)
-          .then((matches) => {
-            const best =
-              matches.find((m) => m.sourceUrl && !isDerivativeOrMashup(m.title, parsed.title || '', parsed.artist || '')) ||
-              matches[0];
-            if (best?.sourceUrl) {
-              chartResolvedUrlCache.set(sourceUrl, best.sourceUrl);
-              ytdlp.prefetch(best.sourceUrl);
-            }
-          })
-          .catch(() => {});
+        if (cleanQ) {
+          ytdlp.resolveYoutubeSearchDirect(cleanQ).catch(() => {});
+        }
       } catch {
         // ignore
       }

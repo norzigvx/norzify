@@ -1315,6 +1315,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         }
       };
 
+      const isYoutubeTrack =
+        resolvedTrack.source === 'youtube' ||
+        Boolean(resolvedTrack.sourceUrl?.startsWith('ytorig://')) ||
+        Boolean(resolvedTrack.sourceUrl?.startsWith('chart://'));
+      const retryTimeoutMs = isYoutubeTrack ? 7500 : 3000;
+      const failTimeoutMs = isYoutubeTrack ? 13000 : 5000;
+
       const retryWatchdog = window.setTimeout(() => {
         if (playSeq === myPlaySeq && !loadFinished && get().isLoadingTrack) {
           if (!audioEngine.isPaused() && audioEngine.getCurrentTime() > 0.1) {
@@ -1324,7 +1331,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           audioEngine.stopImmediately();
           void runAttempt(false, true);
         }
-      }, 3000);
+      }, retryTimeoutMs);
 
       const loadWatchdog = window.setTimeout(() => {
         if (playSeq === myPlaySeq && !loadFinished && get().isLoadingTrack) {
@@ -1335,14 +1342,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           activeAttempt++;
           clearLoadTimers();
           if (get().queue.length > 1) {
-            get().setToast('Трек не загрузился за 5 сек — переключаем на следующий');
+            get().setToast('Трек не загрузился — переключаем на следующий');
             get().nextTrack(true);
           } else {
             set({ isLoadingTrack: false, isPlaying: false });
-            get().setToast('Не удалось загрузить трек за 5 сек');
+            get().setToast('Не удалось загрузить трек');
           }
         }
-      }, 5000);
+      }, failTimeoutMs);
 
       await runAttempt(shouldCrossfade, false);
     },

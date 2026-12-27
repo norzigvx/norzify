@@ -313,6 +313,81 @@ export class YtDlpService {
   }
 
   /**
+   * Single-shot YouTube Official Audio search + stream URL resolution in ONE yt-dlp invocation (~3-4s instead of 7s+).
+   */
+  async resolveYoutubeSearchDirect(query: string): Promise<ResolvedStream> {
+    const cleanQ = query.replace(/\(.*?\)|\[.*?\]/g, '').trim();
+    if (!cleanQ) throw new Error('Пустой запрос для YouTube');
+    const cacheKey = `ytdirect:${cleanQ.toLowerCase()}`;
+
+    const cached = this.streamCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.info;
+    }
+
+    const existingFlight = this.inFlight.get(cacheKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
+
+    const run = async (): Promise<ResolvedStream> => {
+      const args = [
+        '-f',
+        'bestaudio[protocol^=http][protocol!*=m3u8][ext=m4a]/bestaudio[protocol^=http][protocol!*=m3u8][ext=mp3]/bestaudio[protocol^=http][protocol!*=m3u8][ext=webm]/bestaudio[protocol^=http][protocol!*=m3u8]/bestaudio',
+        '--no-playlist',
+        '--no-warnings',
+        '--print',
+        '%(ext)s|||%(protocol)s|||%(url)s',
+        '--',
+        `ytsearch1:${cleanQ} official audio`
+      ];
+
+      const out = await this.runCommand(args, 20000);
+      const line = out
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find((l) => l.includes('|||http'));
+
+      if (!line) {
+        throw new Error('Не удалось найти оригинальную аудиодорожку на YouTube');
+      }
+
+      const [extRaw, protoRaw, streamUrl] = line.split('|||');
+      const ext = (extRaw || 'm4a').trim();
+      const protocol = (protoRaw || 'https').trim();
+      const isHls =
+        protocol.toLowerCase().includes('m3u8') ||
+        streamUrl.toLowerCase().includes('.m3u8') ||
+        streamUrl.toLowerCase().includes('/hls');
+
+      const info: ResolvedStream = {
+        url: streamUrl.trim(),
+        ext,
+        protocol,
+        httpHeaders: {},
+        isHls,
+        sourceUrl: cacheKey
+      };
+
+      if (this.streamCache.size > 100) {
+        const oldest = this.streamCache.keys().next().value;
+        if (oldest) this.streamCache.delete(oldest);
+      }
+      this.streamCache.set(cacheKey, {
+        info,
+        expiresAt: Date.now() + 25 * 60 * 1000
+      });
+      return info;
+    };
+
+    const promise = run().finally(() => {
+      this.inFlight.delete(cacheKey);
+    });
+    this.inFlight.set(cacheKey, promise);
+    return promise;
+  }
+
+  /**
    * Download online track to local Offline Vault as .m4a with embedded metadata & thumbnail cover.
    */
   downloadTrack(

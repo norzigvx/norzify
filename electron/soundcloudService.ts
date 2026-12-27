@@ -198,11 +198,17 @@ export class SoundCloudService {
   private inFlightResolve = new Map<string, Promise<ResolvedStream>>();
   private artistAvatarCache = new Map<string, { url: string | null; expiresAt: number }>();
   private snippedArtists = new Set<string>();
+  private trackPlaysByTitle = new Map<string, number>();
   private proxyService?: ProxyService;
 
   isArtistSnipped(name: string): boolean {
     const key = normArtistKey(name);
     return Boolean(key && this.snippedArtists.has(key));
+  }
+
+  getCachedPlaysByTitle(artist: string, title: string): number {
+    const k = `${normArtistKey(artist)}::${normArtistKey(title)}`;
+    return this.trackPlaysByTitle.get(k) || 0;
   }
 
   private convertSnippedToYoutube(t: DbTrack & { _snipped?: boolean }): DbTrack {
@@ -379,6 +385,12 @@ export class SoundCloudService {
     const isExplicit = Boolean(item.publisher_metadata?.explicit);
     const rawDate = item.release_date || item.display_date || item.created_at || null;
     const releaseDate = rawDate ? String(rawDate).slice(0, 10) : null;
+    const plays = Number(item.playback_count) || 0;
+    if (plays > 0) {
+      const pk = `${normArtistKey(mappedArtist)}::${normArtistKey(mappedTitle)}`;
+      const prev = this.trackPlaysByTitle.get(pk) || 0;
+      if (plays > prev) this.trackPlaysByTitle.set(pk, plays);
+    }
 
     return {
       id,
