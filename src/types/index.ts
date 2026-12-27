@@ -563,6 +563,16 @@ export interface NorziAPI {
     youtube: { ok: boolean; ms: number; status?: number; error?: string };
     viaProxy: boolean;
   }>;
+  proxyGetIpInfo?: (override?: any) => Promise<{
+    ok: boolean;
+    ip: string;
+    country: string;
+    countryCode: string;
+    city: string;
+    viaProxy: boolean;
+    proxyLabel: string;
+    error?: string;
+  }>;
 
   onDownloadProgress: (cb: (ev: DownloadProgress) => void) => () => void;
   onMediaKey: (cb: (key: 'play-pause' | 'next' | 'prev' | 'stop') => void) => () => void;

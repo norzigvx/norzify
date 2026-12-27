@@ -38,6 +38,17 @@ export interface ProxyTestResult {
   viaProxy: boolean;
 }
 
+export interface ProxyIpInfo {
+  ok: boolean;
+  ip: string;
+  country: string;
+  countryCode: string;
+  city: string;
+  viaProxy: boolean;
+  proxyLabel: string;
+  error?: string;
+}
+
 const DEFAULT_CONFIG: ProxyConfig = {
   enabled: false,
   protocol: 'socks5',
@@ -441,8 +452,8 @@ export class ProxyService {
     }
   }
 
-  getAgentForUrl(rawUrl: string): https.Agent | http.Agent | null {
-    if (!this.isEnabled() || !shouldProxyUrl(rawUrl)) return null;
+  getAgentForUrl(rawUrl: string, forceProxy = false): https.Agent | http.Agent | null {
+    if (!this.isEnabled() || (!forceProxy && !shouldProxyUrl(rawUrl))) return null;
     try {
       const u = new URL(rawUrl);
       return u.protocol === 'https:' ? this.httpsAgent : this.httpAgent;
@@ -462,11 +473,12 @@ export class ProxyService {
   }
 
   /**
-   * Drop-in fetch() replacement that routes SoundCloud/YouTube URLs through the
-   * configured SOCKS5/HTTP tunnel when enabled, and falls back to native fetch otherwise.
+   * Drop-in fetch() replacement that routes SoundCloud/YouTube URLs (or any URL when forceProxy=true)
+   * through the configured SOCKS5/HTTP tunnel when enabled, and falls back to native fetch otherwise.
    */
-  async fetch(rawUrl: string, init?: RequestInit & { timeoutMs?: number }): Promise<Response> {
-    const agent = this.getAgentForUrl(rawUrl);
+  async fetch(rawUrl: string, init?: RequestInit & { timeoutMs?: number; forceProxy?: boolean }): Promise<Response> {
+    const forceProxy = Boolean(init?.forceProxy);
+    const agent = this.getAgentForUrl(rawUrl, forceProxy);
     if (!agent) {
       return globalThis.fetch(rawUrl, init);
     }
@@ -481,7 +493,7 @@ export class ProxyService {
         const parsed = new URL(urlStr);
         const isHttps = parsed.protocol === 'https:';
         const transport = isHttps ? https : http;
-        const reqAgent = this.getAgentForUrl(urlStr) || undefined;
+        const reqAgent = this.getAgentForUrl(urlStr, forceProxy) || undefined;
 
         const hdrs: Record<string, string> = {};
         if (init?.headers) {
@@ -617,6 +629,110 @@ export class ProxyService {
         probeUrl('https://www.youtube.com/generate_204')
       ]);
       return { soundcloud, youtube, viaProxy };
+    } finally {
+      if (tempCreated) {
+        this.httpsAgent?.destroy();
+        this.httpAgent?.destroy();
+        this.config = prevCfg;
+        this.httpsAgent = prevHttps;
+        this.httpAgent = prevHttp;
+      }
+    }
+  }
+
+  async getIpInfo(override?: Partial<ProxyConfig>): Promise<ProxyIpInfo> {
+    const prevCfg = this.config;
+    const prevHttps = this.httpsAgent;
+    const prevHttp = this.httpAgent;
+    let tempCreated = false;
+
+    if (override) {
+      const testCfg: ProxyConfig = {
+        ...this.config,
+        ...override,
+        protocol: (override.protocol ?? this.config.protocol) === 'http' ? 'http' : 'socks5',
+        host: String(override.host ?? this.config.host).trim() || '127.0.0.1',
+        port: Math.max(1, Math.min(65535, Number(override.port ?? this.config.port) || 10808))
+      };
+      this.config = testCfg;
+      this.httpsAgent = testCfg.enabled ? new TunnelHttpsAgent(testCfg) : null;
+      this.httpAgent = testCfg.enabled ? new TunnelHttpAgent(testCfg) : null;
+      tempCreated = true;
+    }
+
+    const viaProxy = this.isEnabled();
+    const proxyLabel = viaProxy
+      ? `${this.config.protocol.toUpperCase()} ${this.config.host}:${this.config.port}`
+      : 'Напрямую';
+
+    try {
+      // 1. Primary GeoIP (HTTPS, Russian country names, free, fast)
+      try {
+        const res = await this.fetch('https://ipwho.is/?lang=ru', {
+          timeoutMs: 7000,
+          forceProxy: true,
+          headers: { Accept: 'application/json' }
+        });
+        if (res.ok) {
+          const data: any = await res.json();
+          if (data && data.success !== false && data.country) {
+            return {
+              ok: true,
+              ip: String(data.ip || ''),
+              country: String(data.country || ''),
+              countryCode: String(data.country_code || '').toUpperCase(),
+              city: String(data.city || ''),
+              viaProxy,
+              proxyLabel
+            };
+          }
+        }
+      } catch {
+        // fall through to backup GeoIP
+      }
+
+      // 2. Fallback GeoIP
+      const res2 = await this.fetch('https://ipapi.co/json/', {
+        timeoutMs: 7000,
+        forceProxy: true,
+        headers: { Accept: 'application/json' }
+      });
+      if (res2.ok) {
+        const d: any = await res2.json();
+        if (d && (d.country_name || d.country)) {
+          return {
+            ok: true,
+            ip: String(d.ip || ''),
+            country: String(d.country_name || d.country || ''),
+            countryCode: String(d.country_code || '').toUpperCase(),
+            city: String(d.city || ''),
+            viaProxy,
+            proxyLabel
+          };
+        }
+      }
+
+      return {
+        ok: false,
+        ip: '',
+        country: '',
+        countryCode: '',
+        city: '',
+        viaProxy,
+        proxyLabel,
+        error: 'Не удалось определить страну'
+      };
+    } catch (err: any) {
+      return {
+        ok: false,
+        ip: '',
+        country: '',
+        countryCode: '',
+        city: '',
+        viaProxy,
+        proxyLabel,
+        error: String(err?.message || 'Ошибка сети')
+      };
     } finally {
       if (tempCreated) {
         this.httpsAgent?.destroy();

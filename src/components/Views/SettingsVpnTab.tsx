@@ -10,7 +10,8 @@ import {
   Globe,
   Lock,
   Radio,
-  Wifi
+  Wifi,
+  RefreshCw
 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import {
@@ -44,6 +45,17 @@ interface TestResultState {
   soundcloud: { ok: boolean; ms: number; status?: number; error?: string };
   youtube: { ok: boolean; ms: number; status?: number; error?: string };
   viaProxy: boolean;
+}
+
+interface IpInfoState {
+  ok: boolean;
+  ip: string;
+  country: string;
+  countryCode: string;
+  city: string;
+  viaProxy: boolean;
+  proxyLabel: string;
+  error?: string;
 }
 
 const SUPPORTED_VPNS: Array<{
@@ -136,13 +148,32 @@ export const SettingsVpnTab: React.FC = () => {
   const [detectedList, setDetectedList] = useState<DetectedItem[]>([]);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<TestResultState | null>(null);
+  const [ipInfo, setIpInfo] = useState<IpInfoState | null>(null);
+  const [ipLoading, setIpLoading] = useState(false);
+  const [flagErr, setFlagErr] = useState(false);
+
+  const refreshIpInfo = async (override?: Partial<ProxyConfigState>, silent = false) => {
+    if (!window.norzi?.proxyGetIpInfo) return;
+    if (!silent) setIpLoading(true);
+    try {
+      const info = await window.norzi.proxyGetIpInfo(override);
+      if (info) {
+        setFlagErr(false);
+        setIpInfo(info);
+      }
+    } catch {
+      // ignore
+    } finally {
+      if (!silent) setIpLoading(false);
+    }
+  };
 
   useEffect(() => {
     window.norzi
       ?.proxyGetConfig?.()
       .then((res) => {
         if (!res) return;
-        setCfg({
+        const loaded: ProxyConfigState = {
           enabled: Boolean(res.enabled),
           protocol: res.protocol === 'http' ? 'http' : 'socks5',
           host: res.host || '127.0.0.1',
@@ -150,30 +181,42 @@ export const SettingsVpnTab: React.FC = () => {
           username: res.username || '',
           password: res.password || '',
           detectedApp: res.detectedApp || ''
-        });
-        setPortInput(String(res.port || 10808));
-        if (res.username) setShowAuth(true);
+        };
+        setCfg(loaded);
+        setPortInput(String(loaded.port));
+        if (loaded.username) setShowAuth(true);
+        refreshIpInfo(loaded);
       })
-      .catch(() => {});
+      .catch(() => {
+        refreshIpInfo();
+      });
+
+    // Auto-refresh IP & country every 10s while VPN tab is open (catches country switches inside Happ/Hiddify live!)
+    const iv = window.setInterval(() => {
+      if (!document.hidden) refreshIpInfo(undefined, true);
+    }, 10000);
+    return () => window.clearInterval(iv);
   }, []);
 
   const persistConfig = async (next: ProxyConfigState, toastMsg?: string) => {
     setSaving(true);
     try {
       const saved = await window.norzi?.proxySetConfig?.(next);
-      if (saved) {
-        setCfg({
-          enabled: Boolean(saved.enabled),
-          protocol: saved.protocol === 'http' ? 'http' : 'socks5',
-          host: saved.host || '127.0.0.1',
-          port: saved.port || 10808,
-          username: saved.username || '',
-          password: saved.password || '',
-          detectedApp: saved.detectedApp || ''
-        });
-        setPortInput(String(saved.port || 10808));
-      }
+      const effective: ProxyConfigState = saved
+        ? {
+            enabled: Boolean(saved.enabled),
+            protocol: saved.protocol === 'http' ? 'http' : 'socks5',
+            host: saved.host || '127.0.0.1',
+            port: saved.port || 10808,
+            username: saved.username || '',
+            password: saved.password || '',
+            detectedApp: saved.detectedApp || ''
+          }
+        : next;
+      setCfg(effective);
+      setPortInput(String(effective.port));
       if (toastMsg) setToast(toastMsg);
+      void refreshIpInfo(effective);
     } finally {
       setSaving(false);
     }
@@ -226,7 +269,11 @@ export const SettingsVpnTab: React.FC = () => {
     setTesting(true);
     try {
       const parsedPort = Math.max(1, Math.min(65535, parseInt(portInput, 10) || cfg.port || 10808));
-      const res = await window.norzi.proxyTest({ ...cfg, port: parsedPort });
+      const override = { ...cfg, port: parsedPort };
+      const [res] = await Promise.all([
+        window.norzi.proxyTest(override),
+        refreshIpInfo(override)
+      ]);
       if (res) setTestResult(res);
     } finally {
       setTesting(false);
@@ -346,6 +393,84 @@ export const SettingsVpnTab: React.FC = () => {
               <span className="w-4 h-4 rounded-full bg-white shadow-sm block" />
             </div>
           </button>
+        </div>
+
+        {/* Live Country + Flag + IP + Proxy Status Row */}
+        <div
+          className={`relative z-10 mt-4 flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl border ${
+            isLight
+              ? 'bg-black/[0.03] border-black/[0.08]'
+              : 'bg-white/[0.035] border-white/[0.08]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className={`text-xs ${textSub}`}>Ваша страна —</span>
+            {ipLoading && !ipInfo ? (
+              <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${textSub}`}>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                Определение...
+              </span>
+            ) : ipInfo?.ok ? (
+              <span className={`inline-flex items-center gap-2 text-xs font-bold ${textMain}`}>
+                {ipInfo.countryCode && !flagErr ? (
+                  <img
+                    src={`https://flagcdn.com/w40/${ipInfo.countryCode.toLowerCase()}.png`}
+                    alt={ipInfo.countryCode}
+                    onError={() => setFlagErr(true)}
+                    className="w-5 h-3.5 rounded-[3px] object-cover shrink-0 shadow-sm"
+                  />
+                ) : ipInfo.countryCode ? (
+                  <span className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] font-mono">
+                    {ipInfo.countryCode}
+                  </span>
+                ) : null}
+                <span>{ipInfo.country}</span>
+                {ipInfo.city && (
+                  <span className={`font-normal ${textSub}`}>· {ipInfo.city}</span>
+                )}
+              </span>
+            ) : (
+              <span className="text-xs text-rose-400 font-medium">
+                {ipInfo?.error || 'Не определена'}
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {ipInfo?.ok && ipInfo.ip && (
+              <span
+                className={`px-2 py-0.5 rounded-md text-[11px] font-mono ${
+                  isLight ? 'bg-black/[0.05] text-zinc-700' : 'bg-white/[0.06] text-zinc-300'
+                }`}
+              >
+                {ipInfo.ip}
+              </span>
+            )}
+            <span
+              className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
+                ipInfo?.viaProxy
+                  ? 'bg-emerald-500/15 text-emerald-400'
+                  : isLight
+                    ? 'bg-black/[0.05] text-zinc-600'
+                    : 'bg-white/[0.06] text-zinc-400'
+              }`}
+            >
+              {ipInfo?.viaProxy
+                ? `Прокси · ${ipInfo.proxyLabel}`
+                : 'Напрямую'}
+            </span>
+            <button
+              type="button"
+              onClick={() => refreshIpInfo()}
+              disabled={ipLoading}
+              title="Обновить страну и IP"
+              className={`p-1 rounded-lg transition-colors cursor-pointer ${
+                isLight ? 'hover:bg-black/[0.08] text-zinc-600' : 'hover:bg-white/[0.1] text-zinc-400 hover:text-white'
+              }`}
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${ipLoading ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
         </div>
 
         {/* Action Row: Auto-Detect + Check Connection */}

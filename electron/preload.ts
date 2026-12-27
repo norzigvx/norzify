@@ -157,6 +157,7 @@ export interface NorziBridge {
   proxySetConfig: (patch: any) => Promise<any>;
   proxyAutoDetect: () => Promise<any>;
   proxyTest: (override?: any) => Promise<any>;
+  proxyGetIpInfo: (override?: any) => Promise<any>;
 
   onDownloadProgress: (cb: (ev: any) => void) => () => void;
   onMediaKey: (cb: (key: 'play-pause' | 'next' | 'prev' | 'stop') => void) => () => void;
@@ -323,6 +324,7 @@ const api: NorziBridge = {
   proxySetConfig: (patch) => ipcRenderer.invoke('proxy:setConfig', patch),
   proxyAutoDetect: () => ipcRenderer.invoke('proxy:autoDetect'),
   proxyTest: (override) => ipcRenderer.invoke('proxy:test', override),
+  proxyGetIpInfo: (override) => ipcRenderer.invoke('proxy:getIpInfo', override),
 
   onDownloadProgress: (cb) => {
     const listener = (_: Electron.IpcRendererEvent, data: any) => cb(data);

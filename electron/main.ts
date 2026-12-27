@@ -1328,6 +1328,7 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle('proxy:autoDetect', () => proxyService.autoDetect());
   ipcMain.handle('proxy:test', (_, override?: Partial<ProxyConfig>) => proxyService.testConnection(override));
+  ipcMain.handle('proxy:getIpInfo', (_, override?: Partial<ProxyConfig>) => proxyService.getIpInfo(override));
 }
 
 app.whenReady().then(async () => {
