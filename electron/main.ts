@@ -415,7 +415,13 @@ function registerIpcHandlers(): void {
       const enrich = (items: DbTrack[]) =>
         items.map((item) => {
           const existing = db.getTrackById(item.id);
-          return existing ? { ...item, ...existing } : item;
+          return existing
+            ? {
+                ...item,
+                ...existing,
+                playbackCount: Math.max(Number(item.playbackCount) || 0, Number(existing.playbackCount) || 0)
+              }
+            : item;
         });
 
       const sortCombined = (items: DbTrack[]) =>
@@ -1070,9 +1076,11 @@ function registerIpcHandlers(): void {
       }
     };
 
-    // Include local/library tracks AND featured/collab tracks so feats appear on BOTH artists' profiles
+    // Include local/library tracks AND featured/collab tracks (skip unofficial SC featSearch for Go+ 30s-preview artists)
     appendUnique(db.getTracksByArtist(cleanName));
-    appendUnique(featSearch);
+    if (!soundcloud.isArtistSnipped(cleanName)) {
+      appendUnique(featSearch.filter((t) => !isDerivativeOrMashup(t.title, '', cleanName)));
+    }
 
     // Sort all tracks with popular tracks first and deduplicate by normalized title
     profile.tracks.sort(

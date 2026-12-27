@@ -23,7 +23,8 @@ export function getDisplayPlays(track: Pick<Track, 'title' | 'artist' | 'playbac
   if (title.includes('обезвожен') && artist.includes('norzi')) {
     return '1.5M';
   }
-  return formatPlays(track.playbackCount || track.playCount);
+  // Always show the real play count from the source (never overwrite/fallback to personal playCount 1, 2...)
+  return formatPlays(track.playbackCount);
 }
 
 export function getSourceLabel(source: TrackSource): { label: string; colorClass: string } {

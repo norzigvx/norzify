@@ -345,32 +345,36 @@ export async function resolveYandexAlbumViaSoundCloud(
         return { best, bestScore };
       };
 
-      try {
-        // Stage 1: Artist + exact title on SoundCloud
-        let pool = await sc.search(`${primaryArtist} ${rawTitle}`, 10);
-        let picked = pickBest(pool);
+      const artistIsGoPlus = sc.isArtistSnipped(artistName) || sc.isArtistSnipped(primaryArtist);
 
-        // Stage 2: Title + Artist (if no strong verified original yet)
-        if (!picked.best || picked.bestScore < 105) {
-          const p2 = await sc.search(`${rawTitle} ${primaryArtist}`, 8).catch(() => []);
-          const c2 = pickBest([...pool, ...p2]);
-          if (c2.bestScore > picked.bestScore) picked = c2;
-          pool = [...pool, ...p2];
-        }
+      if (!artistIsGoPlus) {
+        try {
+          // Stage 1: Artist + exact title on SoundCloud
+          let pool = await sc.search(`${primaryArtist} ${rawTitle}`, 10);
+          let picked = pickBest(pool);
 
-        if (picked.best && picked.bestScore >= 95) {
-          results[i] = {
-            ...picked.best,
-            title: fullTitle || picked.best.title,
-            artist: fullArtistDisplay || picked.best.artist,
-            album: albumTitle || picked.best.album,
-            duration: targetDurationSec || picked.best.duration,
-            coverUrl: albumCover || picked.best.coverUrl
-          };
-          continue;
+          // Stage 2: Title + Artist (if no strong verified original yet)
+          if (!picked.best || picked.bestScore < 105) {
+            const p2 = await sc.search(`${rawTitle} ${primaryArtist}`, 8).catch(() => []);
+            const c2 = pickBest([...pool, ...p2]);
+            if (c2.bestScore > picked.bestScore) picked = c2;
+            pool = [...pool, ...p2];
+          }
+
+          if (picked.best && picked.bestScore >= 95) {
+            results[i] = {
+              ...picked.best,
+              title: fullTitle || picked.best.title,
+              artist: fullArtistDisplay || picked.best.artist,
+              album: albumTitle || picked.best.album,
+              duration: targetDurationSec || picked.best.duration,
+              coverUrl: albumCover || picked.best.coverUrl
+            };
+            continue;
+          }
+        } catch {
+          // fall through to clean YouTube Official Audio resolver
         }
-      } catch {
-        // fall through to clean YouTube Official Audio resolver
       }
 
       // No clean full original on SoundCloud (e.g. Go+ 30s preview artist) -> resolve exact studio audio from YouTube

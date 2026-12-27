@@ -254,6 +254,12 @@ export class NorziDatabase {
     }
 
     try {
+      this.db.run('ALTER TABLE tracks ADD COLUMN playback_count INTEGER DEFAULT 0;');
+    } catch {
+      // already exists
+    }
+
+    try {
       this.db.run("ALTER TABLE playlists ADD COLUMN owner_id TEXT DEFAULT 'legacy';");
       this.db.run("UPDATE playlists SET owner_id = 'system' WHERE id = 'my-likes';");
     } catch {
@@ -304,6 +310,7 @@ export class NorziDatabase {
       addedAt: Number(row.added_at),
       lastPlayedAt: row.last_played_at ? Number(row.last_played_at) : null,
       playCount: Number(row.play_count) || 0,
+      playbackCount: Number(row.playback_count) || 0,
       releaseDate: row.release_date ? String(row.release_date) : null
     };
   }
@@ -311,6 +318,7 @@ export class NorziDatabase {
   upsertTrack(track: Partial<DbTrack> & { id: string; title: string; artist: string; source: TrackSource }): DbTrack {
     const existing = this.getTrackById(track.id);
     const now = Date.now();
+    const mergedPlaybackCount = Math.max(Number(existing?.playbackCount) || 0, Number(track.playbackCount) || 0);
     if (existing) {
       this.exec(
         `UPDATE tracks SET
@@ -320,7 +328,8 @@ export class NorziDatabase {
           cover_url = COALESCE(?, cover_url),
           is_offline_ready = ?,
           replay_gain_db = ?,
-          release_date = COALESCE(?, release_date)
+          release_date = COALESCE(?, release_date),
+          playback_count = ?
         WHERE id = ?`,
         [
           track.title,
@@ -334,6 +343,7 @@ export class NorziDatabase {
           track.isOfflineReady ?? existing.isOfflineReady ? 1 : 0,
           track.replayGainDb ?? existing.replayGainDb,
           track.releaseDate ?? null,
+          mergedPlaybackCount,
           track.id
         ]
       );
@@ -341,8 +351,8 @@ export class NorziDatabase {
       this.exec(
         `INSERT INTO tracks (
           id, title, artist, album, duration, source, source_url, local_path,
-          cover_url, is_offline_ready, is_liked, replay_gain_db, added_at, release_date
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          cover_url, is_offline_ready, is_liked, replay_gain_db, added_at, release_date, playback_count
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           track.id,
           track.title,
@@ -357,7 +367,8 @@ export class NorziDatabase {
           track.isLiked ? 1 : 0,
           track.replayGainDb ?? 0,
           track.addedAt ?? now,
-          track.releaseDate ?? null
+          track.releaseDate ?? null,
+          mergedPlaybackCount
         ]
       );
     }

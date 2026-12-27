@@ -1,7 +1,7 @@
 {
   "name": "norzify",
-  "version": "1.5.30",
-  "norziBuild": 130,
+  "version": "1.5.31",
+  "norziBuild": 131,
   "description": "Norzify",
   "author": "norzi (@programstool)",
   "main": "dist-electron/main.js",

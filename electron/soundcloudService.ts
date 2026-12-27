@@ -197,7 +197,30 @@ export class SoundCloudService {
   private streamCache = new Map<string, { info: ResolvedStream; expiresAt: number }>();
   private inFlightResolve = new Map<string, Promise<ResolvedStream>>();
   private artistAvatarCache = new Map<string, { url: string | null; expiresAt: number }>();
+  private snippedArtists = new Set<string>();
   private proxyService?: ProxyService;
+
+  isArtistSnipped(name: string): boolean {
+    const key = normArtistKey(name);
+    return Boolean(key && this.snippedArtists.has(key));
+  }
+
+  private convertSnippedToYoutube(t: DbTrack & { _snipped?: boolean }): DbTrack {
+    const { _snipped, ...rest } = t;
+    if (!_snipped) return rest;
+    const ytPayload = encodeURIComponent(
+      JSON.stringify({
+        artist: rest.artist,
+        title: rest.title,
+        duration: rest.duration || 0
+      })
+    );
+    return {
+      ...rest,
+      source: 'youtube',
+      sourceUrl: `ytorig://${ytPayload}`
+    };
+  }
 
   setProxyService(proxy: ProxyService): void {
     this.proxyService = proxy;
@@ -682,7 +705,19 @@ export class SoundCloudService {
       if (tracksRes && tracksRes.ok) {
         const tj: any = await tracksRes.json();
         const col: any[] = Array.isArray(tj?.collection) ? tj.collection : [];
-        tracks = col.map((i) => this.mapScTrack(i)).filter((t): t is DbTrack => Boolean(t));
+        const mappedWithFlags = col
+          .map((i) => this.mapScTrack(i))
+          .filter((t): t is DbTrack & { _snipped?: boolean } => Boolean(t));
+        const snippedCnt = mappedWithFlags.filter((t) => t._snipped).length;
+        if (mappedWithFlags.length > 0 && snippedCnt / mappedWithFlags.length >= 0.35) {
+          const k1 = normArtistKey(artistName);
+          const k2 = normArtistKey(String(user?.username || ''));
+          if (k1) this.snippedArtists.add(k1);
+          if (k2) this.snippedArtists.add(k2);
+        }
+        // Convert any 30s Go+ snipped tracks directly into clean YouTube Official Audio tracks
+        // while keeping the official cover art, title, artist, full duration & source playbackCount!
+        tracks = mappedWithFlags.map((t) => this.convertSnippedToYoutube(t));
       }
 
       const rawSets: any[] = [];
@@ -729,7 +764,8 @@ export class SoundCloudService {
 
         const setTracks = rawTrackEntries
           .map((t: any) => this.mapScTrack(t?.title ? t : hydratedMap.get(Number(t?.id))))
-          .filter((t: DbTrack | null): t is DbTrack => Boolean(t));
+          .filter((t): t is DbTrack & { _snipped?: boolean } => Boolean(t))
+          .map((t) => this.convertSnippedToYoutube(t));
 
         const rawCover = setItem.artwork_url || setTracks[0]?.coverUrl || null;
         const sumPlays = setTracks.reduce((acc, t) => acc + (t.playbackCount || 0), 0);
