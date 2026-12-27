@@ -51,6 +51,114 @@ export interface ArtistProfile {
 const UNOFFICIAL_ARTIST_RE =
   /\b(fan\s*page|fanpage|reupload|re-upload|archive|архив|перезалив|слив|сливы|leaks?|unofficial|tribute|slowed|reverb|sped\s*up|nightcore|lyrics|тексты|клипы|mashup|editz?)\b/i;
 
+export const DERIVATIVE_KEYWORDS_RE =
+  /\b(mashup|mash-up|mash\s+up|megamix|dj\s*mix|mix|blend|bootleg|flip|rework|remix|rmx|slowed|reverb|nightcore|sped\s*up|speed\s*up|8d|instrumental|karaoke|cover|tribute|acoustic|piano\s*(version|cover)?|guitar\s*(version|cover)?|lo-?fi|chopped|screwed|hardtekk|hardstyle|phonk|tiktok|transition|type\s*beat|live\s*(at|from|in|version|performance)?|unplugged|concert|pitched|bass\s*boost(ed)?|1\s*hour|loop|acapella|a\s*capella|vocals?\s*only|edit|ремикс|мэшап|микс|замедл\p{L}*|ускор\p{L}*|кавер|караоке|инструментал|минус|лайв)\b/iu;
+
+const NOISE_TITLE_WORDS = new Set([
+  'official', 'audio', 'video', 'music', 'lyric', 'lyrics', 'hd', 'hq', 'full',
+  'original', 'explicit', 'clean', 'album', 'version', 'track', 'song', 'feat',
+  'ft', 'prod', 'by', 'with', 'the', 'and', 'topic', 'vevo', 'records', 'music'
+]);
+
+function normWords(s: string): string[] {
+  return (s || '')
+    .toLowerCase()
+    .replace(/ё/g, 'е')
+    .replace(/\(prod\.?[^)]*\)|\[prod\.?[^\]]*\]|\(feat\.?[^)]*\)|\(ft\.?[^)]*\)|\(official[^)]*\)|\[official[^\]]*\]/gi, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+}
+
+/**
+ * Detects whether a candidate title is a mashup, mix, remix, slowed/sped-up, edit, cover, or multi-track blend
+ * when the original target/query did NOT ask for one.
+ */
+export function isDerivativeOrMashup(candTitle: string, targetOrQuery: string, targetArtist = ''): boolean {
+  const cLower = (candTitle || '').toLowerCase();
+  const qLower = (targetOrQuery || '').toLowerCase();
+
+  // Check explicit derivative keywords (remix, mashup, mix, slowed, edit, cover, live, etc.)
+  const candKw = cLower.match(DERIVATIVE_KEYWORDS_RE);
+  if (candKw && !qLower.includes(candKw[0])) {
+    return true;
+  }
+
+  // Detect mashup/blend separators like "Track A x Track B", "Track A // Track B", "Track A vs Track B", "Track A + Track B"
+  const hasMashupSep =
+    /\s\/\/\s|\s\/\s|\svs\.?\s|\s×\s|\s\+\s/i.test(candTitle) &&
+    !/\s\/\/\s|\s\/\s|\svs\.?\s|\s×\s|\s\+\s/i.test(targetOrQuery);
+  if (hasMashupSep) return true;
+
+  // " x " is often a mashup between two songs unless it's a known artist collab in targetArtist/targetOrQuery
+  if (/\s+x\s+/i.test(candTitle) && !/\s+x\s+/i.test(targetOrQuery) && !/\s+x\s+/i.test(targetArtist)) {
+    // Allow "Artist1 x Artist2 - TrackTitle" ONLY if the "x" is before " - " and matches artist words
+    const dashIdx = candTitle.indexOf(' - ');
+    const xIdx = candTitle.search(/\s+x\s+/i);
+    const artistTokens = new Set(normWords(targetArtist));
+    if (dashIdx === -1 || xIdx > dashIdx) {
+      return true;
+    }
+    const beforeDashWords = normWords(candTitle.slice(0, dashIdx));
+    const matchesArtist = beforeDashWords.some((w) => artistTokens.has(w));
+    if (!matchesArtist) return true;
+  }
+
+  return false;
+}
+
+/**
+ * Scores how strongly a track matches the original studio version for a given search query.
+ * Clean originals ALWAYS outrank remixes, mashups, slowed/sped-up edits, and 30s snippets.
+ */
+export function scoreTrackOriginality(track: { title: string; artist: string; duration?: number; popularity?: number; playbackCount?: number }, query: string, isSnipped = false): number {
+  const qWords = normWords(query);
+  const tWords = normWords(track.title);
+  const aWords = normWords(track.artist);
+  const allWords = new Set([...tWords, ...aWords]);
+
+  const matched = qWords.filter((w) => allWords.has(w)).length;
+  const matchRatio = qWords.length > 0 ? matched / qWords.length : 0;
+
+  let score = 0;
+
+  // 1. Original vs derivative/mashup (dominant tier)
+  const derivative = isDerivativeOrMashup(track.title, query, track.artist);
+  if (derivative) {
+    score -= 5_000_000;
+  } else {
+    score += 2_000_000;
+  }
+
+  // 2. Full playable track (>60s) strongly preferred over 30s Go+ snippets
+  if (isSnipped) {
+    score -= 800_000;
+  } else if ((track.duration || 0) >= 75) {
+    score += 500_000;
+  }
+
+  // 3. Query relevance + clean title bonus (fewer stray extra words = more likely exact original)
+  score += Math.round(matchRatio * 1_500_000);
+  const qSet = new Set(qWords);
+  const extraTitleWords = tWords.filter((w) => !qSet.has(w) && !NOISE_TITLE_WORDS.has(w));
+  if (!derivative && extraTitleWords.length === 0 && matchRatio >= 0.8) {
+    score += 900_000; // exact title match!
+  } else {
+    score -= Math.min(600_000, extraTitleWords.length * 140_000);
+  }
+
+  // 4. Official / Topic / high-popularity tie-breaker (log-scaled so viral mashups can't beat originals)
+  const pop = Math.max(0, Number(track.popularity || track.playbackCount || 0));
+  if (pop > 0) {
+    score += Math.round(Math.log10(pop + 1) * 95_000);
+  }
+  if (/ - topic$/i.test(track.artist)) {
+    score += 350_000;
+  }
+
+  return score;
+}
+
 function isOfficialVerifiedUser(u: any): boolean {
   if (!u) return false;
   const followers = Number(u.followers_count) || 0;
@@ -293,11 +401,17 @@ export class SoundCloudService {
     const items: any[] = Array.isArray(data?.collection) ? data.collection : [];
     const mapped = items.map((i) => this.mapScTrack(i)).filter((t): t is DbTrack & { _snipped?: boolean } => Boolean(t));
 
-    // Strongly prefer full (non-snipped) tracks; sort by popularity within each group
-    const fullTracks = mapped.filter((t) => !t._snipped).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
-    const snippedTracks = mapped.filter((t) => t._snipped).sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+    // Rank original full versions strictly above remixes, mashups, slowed edits, and 30s Go+ snippets
+    const ranked = mapped.sort((a, b) => {
+      const sa = scoreTrackOriginality(a, query, Boolean(a._snipped));
+      const sb = scoreTrackOriginality(b, query, Boolean(b._snipped));
+      return sb - sa;
+    });
 
-    const combined = (fullTracks.length >= 4 ? fullTracks : [...fullTracks, ...snippedTracks])
+    const cleanFull = ranked.filter((t) => !t._snipped && !isDerivativeOrMashup(t.title, query, t.artist));
+    const others = ranked.filter((t) => t._snipped || isDerivativeOrMashup(t.title, query, t.artist));
+
+    const combined = [...cleanFull, ...others]
       .slice(0, limit)
       .map(({ _snipped, ...rest }) => rest);
 
@@ -757,7 +871,9 @@ export class SoundCloudService {
   }
 
   /**
-   * Find a full (non-snipped, >45s, non-slowed/remix) unofficial SoundCloud upload for a Go+ 30s preview track.
+   * Find a STRICT original full (non-snipped, non-mashup/remix/mix) SoundCloud upload for a Go+ 30s preview track.
+   * Rejects mashups, mixes, edits, slowed/sped-up versions, and extra-song blends so main.ts falls back cleanly
+   * to the exact official studio audio on YouTube instead of playing a wrong mashup!
    */
   private async findFullUnofficialAlternative(
     title: string,
@@ -768,26 +884,11 @@ export class SoundCloudService {
     if (!cid) return null;
     try {
       const cleanTitle = title.replace(/\(.*?\)|\[.*?\]/g, '').trim();
-      const origLower = title.toLowerCase();
-      const modWords = [
-        'slowed',
-        'reverb',
-        'nightcore',
-        'sped up',
-        '8d',
-        'instrumental',
-        'karaoke',
-        'cover',
-        'remix',
-        'hardtekk',
-        'hardstyle',
-        'mashup'
-      ];
-      const wantModified = modWords.some((w) => origLower.includes(w));
+      const allowedTokens = new Set([...normWords(title), ...normWords(artist), ...NOISE_TITLE_WORDS]);
 
       const fetchQuery = async (q: string): Promise<any[]> => {
         if (!q) return [];
-        const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(q)}&client_id=${cid}&limit=20`;
+        const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(q)}&client_id=${cid}&limit=25`;
         const res = await this.scFetch(url, {
           headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
           signal: AbortSignal.timeout(4500)
@@ -802,23 +903,42 @@ export class SoundCloudService {
           .filter((item) => {
             if (!item || item.policy === 'BLOCK' || this.isItemSnipped(item)) return false;
             const trs: any[] = item?.media?.transcodings || [];
-            const hasPlayable = trs.some((t) => this.isPlayableTranscoding(t));
-            if (!hasPlayable) return false;
+            if (!trs.some((t) => this.isPlayableTranscoding(t))) return false;
             const durMs = Number(item?.duration) || 0;
             if (durMs < 60000) return false;
-            const tLower = String(item?.title || '').toLowerCase();
-            if (!wantModified && modWords.some((w) => tLower.includes(w))) return false;
+
+            const candTitle = String(item?.title || '');
             const candArtist = String(item?.publisher_metadata?.artist || item?.user?.username || '');
-            if (!this.isReasonableMatch(String(item?.title || ''), candArtist, title, relaxedArtist ? '' : artist)) {
+
+            // Strictly block mashups, mixes, remixes, slowed/reverb, sped up, edits, covers, "Track A x Track B"
+            if (isDerivativeOrMashup(candTitle, title, artist)) return false;
+
+            if (!this.isReasonableMatch(candTitle, candArtist, title, relaxedArtist ? '' : artist)) {
               return false;
             }
-            if (expectedDurSec > 60) {
+
+            // Reject titles stuffed with extra unrelated words (classic mashup / two-song mix signature)
+            const extraWords = normWords(candTitle).filter((w) => !allowedTokens.has(w));
+            if (extraWords.length > 2) return false;
+
+            // Tight duration verification against the official track's full_duration
+            if (expectedDurSec > 45) {
               const dSec = durMs / 1000;
-              if (Math.abs(dSec - expectedDurSec) > Math.max(40, expectedDurSec * 0.28)) return false;
+              const maxDiff = Math.max(18, expectedDurSec * 0.14);
+              if (Math.abs(dSec - expectedDurSec) > maxDiff) return false;
             }
             return true;
           })
-          .sort((a, b) => (Number(b.playback_count) || 0) - (Number(a.playback_count) || 0));
+          .sort((a, b) => {
+            // Prefer closest duration match + cleanest title + higher plays
+            const durA = expectedDurSec > 45 ? Math.abs((Number(a.duration) || 0) / 1000 - expectedDurSec) : 0;
+            const durB = expectedDurSec > 45 ? Math.abs((Number(b.duration) || 0) / 1000 - expectedDurSec) : 0;
+            const extraA = normWords(String(a.title || '')).filter((w) => !allowedTokens.has(w)).length;
+            const extraB = normWords(String(b.title || '')).filter((w) => !allowedTokens.has(w)).length;
+            const scoreA = -extraA * 1000 - durA * 12 + Math.log10((Number(a.playback_count) || 0) + 1) * 40;
+            const scoreB = -extraB * 1000 - durB * 12 + Math.log10((Number(b.playback_count) || 0) + 1) * 40;
+            return scoreB - scoreA;
+          });
 
       const primaryItems = await fetchQuery(`${artist} ${cleanTitle}`.trim());
       let candidates = filterItems(primaryItems, false);

@@ -6,7 +6,7 @@ import { spawn } from 'child_process';
 import { NorziDatabase, DbTrack } from './database';
 import { LocalAudioServer } from './audioServer';
 import { YtDlpService } from './ytdlpService';
-import { SoundCloudService } from './soundcloudService';
+import { SoundCloudService, isDerivativeOrMashup, scoreTrackOriginality } from './soundcloudService';
 import { WaveService, WaveMood } from './waveService';
 import { AuthService } from './authService';
 import { DiscordRpcService, DiscordPresencePayload } from './discordRpc';
@@ -406,7 +406,7 @@ function registerIpcHandlers(): void {
     async (_, query: string, tab: 'all' | 'local' | 'youtube' | 'soundcloud', searchId = 0) => {
       const q = query.trim();
       if (!q) return [];
-      const cacheKey = `${tab}:${q.toLowerCase()}`;
+      const cacheKey = `v2:${tab}:${q.toLowerCase()}`;
       if (tab !== 'local') {
         const cached = db.getCachedSearch(cacheKey);
         if (cached) return cached;
@@ -419,9 +419,11 @@ function registerIpcHandlers(): void {
         });
 
       const sortCombined = (items: DbTrack[]) =>
-        items.sort(
-          (a, b) => (b.popularity || b.playCount * 1000 || 0) - (a.popularity || a.playCount * 1000 || 0)
-        );
+        items.sort((a, b) => {
+          const sa = scoreTrackOriginality(a, q, Boolean(a.sourceUrl && soundcloud.isUrlKnownSnipped(a.sourceUrl)));
+          const sb = scoreTrackOriginality(b, q, Boolean(b.sourceUrl && soundcloud.isUrlKnownSnipped(b.sourceUrl)));
+          return sb - sa;
+        });
 
       const emitPartial = (tracks: DbTrack[]) => {
         if (searchId && tracks.length > 0) {
@@ -671,20 +673,21 @@ function registerIpcHandlers(): void {
       const ytInfo = await ytdlp.getStreamInfo(resolvedTarget);
       return audioServer.registerStream(ytInfo);
     }
-  const isYtFallbackMatch = (candTitle: string, candArtist: string, reqTitle: string, reqArtist: string): boolean => {
+  const isYtFallbackMatch = (cand: DbTrack, reqTitle: string, reqArtist: string, expectedDurSec = 0): boolean => {
     const clean = (s: string) =>
       s
         .toLowerCase()
         .replace(/ё/g, 'е')
-        .replace(/\(prod\.?[^)]*\)|\[prod\.?[^\]]*\]|\(feat\.?[^)]*\)|\(ft\.?[^)]*\)/gi, ' ')
+        .replace(/\(prod\.?[^)]*\)|\[prod\.?[^\]]*\]|\(feat\.?[^)]*\)|\(ft\.?[^)]*\)|\(official[^)]*\)|\[official[^\]]*\]/gi, ' ')
         .replace(/[^\p{L}\p{N}\s]/gu, ' ')
         .replace(/\s+/g, ' ')
         .trim();
+    if (isDerivativeOrMashup(cand.title, reqTitle, reqArtist)) return false;
     const titleWords = clean(reqTitle)
       .split(' ')
       .filter((w) => w.length >= 2);
     if (titleWords.length === 0) return false;
-    const hay = clean(`${candTitle} ${candArtist}`);
+    const hay = clean(`${cand.title} ${cand.artist}`);
     const matched = titleWords.filter((w) => hay.includes(w)).length;
     if (titleWords.length <= 2 ? matched < titleWords.length : matched / titleWords.length < 0.65) {
       return false;
@@ -694,8 +697,10 @@ function registerIpcHandlers(): void {
       .filter((w) => w.length >= 2 && w !== 'artist' && w !== 'unknown');
     if (artistWords.length > 0) {
       const hasArtist = artistWords.some((w) => hay.includes(w));
-      // Allow Latin/Cyrillic artist spelling differences (e.g. MIA BOYKA vs МИА БОЙКА) when title matches cleanly
       if (!hasArtist && titleWords.length < 2 && matched < titleWords.length) return false;
+    }
+    if (expectedDurSec > 45 && cand.duration && cand.duration > 30) {
+      if (Math.abs(cand.duration - expectedDurSec) > Math.max(30, expectedDurSec * 0.25)) return false;
     }
     return true;
   };
@@ -708,12 +713,24 @@ function registerIpcHandlers(): void {
         });
         return audioServer.registerStream(info);
       } catch (err: any) {
-        // SoundCloud Go+ 30s preview or geo-blocked official track -> fetch matching full studio track from YouTube
-        const ytMatches = await ytdlp.search(`${track.artist} ${track.title}`, 'youtube', 6).catch(() => []);
-        const strictCandidates = ytMatches.filter((m) =>
-          isYtFallbackMatch(m.title, m.artist, track.title, track.artist)
-        );
-        const orderedYt = strictCandidates.length > 0 ? strictCandidates : ytMatches.slice(0, 2);
+        // SoundCloud Go+ 30s preview or geo-blocked official track -> fetch exact ORIGINAL full studio audio from YouTube!
+        const cleanQ = `${track.artist} ${track.title}`.replace(/\(.*?\)|\[.*?\]/g, '').trim();
+        const [officialMatches, generalMatches] = await Promise.all([
+          ytdlp.search(`${cleanQ} official audio`, 'youtube', 5).catch(() => []),
+          ytdlp.search(cleanQ, 'youtube', 6).catch(() => [])
+        ]);
+        const seen = new Set<string>();
+        const ytPool: DbTrack[] = [];
+        for (const m of [...officialMatches, ...generalMatches]) {
+          if (!m?.sourceUrl || seen.has(m.sourceUrl)) continue;
+          seen.add(m.sourceUrl);
+          ytPool.push(m);
+        }
+        const expectedDur = track.duration && track.duration > 45 ? track.duration : 0;
+        const strictCandidates = ytPool
+          .filter((m) => isYtFallbackMatch(m, track.title, track.artist, expectedDur))
+          .sort((a, b) => scoreTrackOriginality(b, cleanQ, false) - scoreTrackOriginality(a, cleanQ, false));
+        const orderedYt = strictCandidates.length > 0 ? strictCandidates : ytPool.slice(0, 2);
         for (const cand of orderedYt.slice(0, 3)) {
           if (!cand?.sourceUrl) continue;
           try {
