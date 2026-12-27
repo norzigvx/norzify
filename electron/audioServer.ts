@@ -82,9 +82,34 @@ export class LocalAudioServer {
   private streamTokens = new Map<string, ResolvedStream>();
   private m3u8Cache = new Map<string, { body: string; expiresAt: number }>();
   private segmentCache = new Map<string, { buf: Buffer; contentType: string; expiresAt: number }>();
-  private httpsAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 32, maxFreeSockets: 10 });
-  private httpAgent = new http.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 32, maxFreeSockets: 10 });
+  private segmentCacheBytes = 0;
+  private readonly maxSegmentCacheBytes = 10 * 1024 * 1024;
+  private sweepTimer: NodeJS.Timeout | null = null;
+  private httpsAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 24, maxFreeSockets: 6 });
+  private httpAgent = new http.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 24, maxFreeSockets: 6 });
   private onStreamInvalidated?: (sourceUrl: string) => void;
+
+  trimCaches(aggressive = false): void {
+    const now = Date.now();
+    for (const [k, v] of this.m3u8Cache) {
+      if (v.expiresAt <= now) this.m3u8Cache.delete(k);
+    }
+    for (const [k, v] of this.segmentCache) {
+      if (v.expiresAt <= now) {
+        this.segmentCacheBytes = Math.max(0, this.segmentCacheBytes - v.buf.length);
+        this.segmentCache.delete(k);
+      }
+    }
+    if (aggressive) {
+      while (this.segmentCache.size > 4) {
+        const oldest = this.segmentCache.keys().next().value;
+        if (!oldest) break;
+        const item = this.segmentCache.get(oldest);
+        if (item) this.segmentCacheBytes = Math.max(0, this.segmentCacheBytes - item.buf.length);
+        this.segmentCache.delete(oldest);
+      }
+    }
+  }
 
   allowRootDir(dirPath: string): void {
     try {
@@ -239,6 +264,9 @@ export class LocalAudioServer {
         const addr = this.server?.address();
         if (addr && typeof addr === 'object') {
           this.port = addr.port;
+          if (!this.sweepTimer) {
+            this.sweepTimer = setInterval(() => this.trimCaches(false), 120000);
+          }
           resolve(this.port);
         } else {
           reject(new Error('Failed to bind local audio server'));
@@ -262,7 +290,7 @@ export class LocalAudioServer {
   }
 
   registerStream(info: ResolvedStream): string {
-    if (this.streamTokens.size > 120) {
+    if (this.streamTokens.size > 45) {
       const oldestKey = this.streamTokens.keys().next().value;
       if (oldestKey) this.streamTokens.delete(oldestKey);
     }
@@ -315,13 +343,13 @@ export class LocalAudioServer {
     });
 
     const rewritten = lines.join('\n');
-    if (this.m3u8Cache.size > 60) {
+    if (this.m3u8Cache.size > 25) {
       const oldest = this.m3u8Cache.keys().next().value;
       if (oldest) this.m3u8Cache.delete(oldest);
     }
     this.m3u8Cache.set(info.url, { body: rewritten, expiresAt: Date.now() + 3 * 60 * 1000 });
 
-    // Fire-and-forget RAM pre-warm of the first 2 segments
+    // Fire-and-forget RAM pre-warm of the first 2 segments (strictly capped at 10 MB total)
     for (const segUrl of firstSegments) {
       if (!this.segmentCache.has(segUrl)) {
         fetch(segUrl, {
@@ -331,15 +359,23 @@ export class LocalAudioServer {
             if (!r.ok) return;
             const arr = await r.arrayBuffer();
             if (arr.byteLength > 2 * 1024 * 1024) return;
-            if (this.segmentCache.size > 30) {
+            const buf = Buffer.from(arr);
+            while (
+              this.segmentCache.size >= 12 ||
+              (this.segmentCacheBytes + buf.length > this.maxSegmentCacheBytes && this.segmentCache.size > 0)
+            ) {
               const oldest = this.segmentCache.keys().next().value;
-              if (oldest) this.segmentCache.delete(oldest);
+              if (!oldest) break;
+              const prev = this.segmentCache.get(oldest);
+              if (prev) this.segmentCacheBytes = Math.max(0, this.segmentCacheBytes - prev.buf.length);
+              this.segmentCache.delete(oldest);
             }
             this.segmentCache.set(segUrl, {
-              buf: Buffer.from(arr),
+              buf,
               contentType: r.headers.get('content-type') || 'audio/mpeg',
-              expiresAt: Date.now() + 3 * 60 * 1000
+              expiresAt: Date.now() + 2 * 60 * 1000
             });
+            this.segmentCacheBytes += buf.length;
           })
           .catch(() => {});
       }
@@ -537,6 +573,14 @@ export class LocalAudioServer {
   }
 
   stop(): void {
+    if (this.sweepTimer) {
+      clearInterval(this.sweepTimer);
+      this.sweepTimer = null;
+    }
+    this.segmentCache.clear();
+    this.segmentCacheBytes = 0;
+    this.m3u8Cache.clear();
+    this.streamTokens.clear();
     this.httpsAgent.destroy();
     this.httpAgent.destroy();
     this.server?.close();

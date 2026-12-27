@@ -138,8 +138,13 @@ export const MyWave3DVisualizer: React.FC<MyWave3DVisualizerProps> = ({ containe
     let smoothB = 220;
 
     const render = (now: number) => {
+      if (document.hidden) {
+        rafId = 0;
+        lastNow = now;
+        return;
+      }
       rafId = requestAnimationFrame(render);
-      if (document.hidden || width < 40 || height < 40) {
+      if (width < 40 || height < 40) {
         lastNow = now;
         return;
       }
@@ -320,12 +325,25 @@ export const MyWave3DVisualizer: React.FC<MyWave3DVisualizerProps> = ({ containe
       }
     };
 
-    rafId = requestAnimationFrame(render);
+    const onVis = () => {
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        rafId = requestAnimationFrame(render);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    if (!document.hidden) rafId = requestAnimationFrame(render);
     return () => {
       cancelAnimationFrame(rafId);
       ro.disconnect();
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerleave', onPointerLeave);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [gameMode, containerRef]);
 

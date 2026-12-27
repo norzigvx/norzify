@@ -48,7 +48,8 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
     const resize = () => {
       const parent = canvas.parentElement;
       if (!parent) return;
-      const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+      // Soft glowing stars & dust look identical at DPR 1 while using 3x less canvas RAM
+      const dpr = 1;
       width = parent.clientWidth;
       height = parent.clientHeight;
       canvas.width = Math.max(1, Math.floor(width * dpr));
@@ -100,6 +101,8 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
 
     let t = 0;
     const render = () => {
+      animId = 0;
+      if (document.hidden) return;
       t += 1;
       mouseRef.current.x += (mouseRef.current.tx - mouseRef.current.x) * 0.05;
       mouseRef.current.y += (mouseRef.current.ty - mouseRef.current.y) * 0.05;
@@ -169,11 +172,24 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
       animId = requestAnimationFrame(render);
     };
 
-    animId = requestAnimationFrame(render);
+    const onVis = () => {
+      if (document.hidden) {
+        if (animId) {
+          cancelAnimationFrame(animId);
+          animId = 0;
+        }
+      } else if (!animId) {
+        animId = requestAnimationFrame(render);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    if (!document.hidden) animId = requestAnimationFrame(render);
     return () => {
       cancelAnimationFrame(animId);
       ro.disconnect();
       window.removeEventListener('mousemove', onMove);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, [gameMode, cosmicDust, isMinimal, isLight, starCount, dustCount]);
 

@@ -27,6 +27,9 @@ import { checkForAppUpdates, downloadAndInstallUpdate, getAppVersionInfo } from 
 // Identify cleanly as Norzify in Windows Volume Mixer, SMTC, Wallpaper Engine & Windhawk
 app.setAppUserModelId('Norzify');
 app.commandLine.appendSwitch('enable-features', 'HardwareMediaKeyHandling,MediaSessionService');
+// Keep Chromium disk & media caches lean without affecting playback or UI
+app.commandLine.appendSwitch('disk-cache-size', String(50 * 1024 * 1024));
+app.commandLine.appendSwitch('media-cache-size', String(30 * 1024 * 1024));
 
 let mainWindow: BrowserWindow | null = null;
 let miniWidgetWindow: BrowserWindow | null = null;
@@ -239,6 +242,18 @@ function createWindow(): void {
       mainWindow?.hide();
     }
   });
+
+  // Free decoded image bitmaps & trim audio caches when hidden to tray or minimized
+  const trimOnHide = () => {
+    try {
+      audioServer?.trimCaches(true);
+      mainWindow?.webContents.send('app:trim-memory');
+    } catch {
+      // ignore
+    }
+  };
+  mainWindow.on('hide', trimOnHide);
+  mainWindow.on('minimize', trimOnHide);
 }
 
 function updateDynamicTray(state: any): void {
@@ -1367,6 +1382,11 @@ app.on('will-quit', () => {
     } catch {
       // ignore
     }
+  }
+  try {
+    db?.flush();
+  } catch {
+    // ignore
   }
   if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) {
     miniWidgetWindow.close();

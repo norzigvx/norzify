@@ -336,6 +336,8 @@ export type NavView = 'home' | 'discover' | 'search' | 'taste-map' | 'library' |
 export interface NorziAPI {
   windowControl: (action: 'minimize' | 'maximize' | 'close') => Promise<void>;
   setZoom: (factor: number) => void;
+  clearRendererCache?: () => void;
+  onTrimMemory?: (cb: () => void) => () => void;
   getLibrary: () => Promise<Track[]>;
   getOfflineTracks: () => Promise<Track[]>;
   getRecentTracks: () => Promise<Track[]>;

@@ -3,6 +3,8 @@ import { contextBridge, ipcRenderer, webFrame } from 'electron';
 export interface NorziBridge {
   windowControl: (action: 'minimize' | 'maximize' | 'close') => Promise<void>;
   setZoom: (factor: number) => void;
+  clearRendererCache: () => void;
+  onTrimMemory: (cb: () => void) => () => void;
   getLibrary: () => Promise<any[]>;
   getOfflineTracks: () => Promise<any[]>;
   getRecentTracks: () => Promise<any[]>;
@@ -159,6 +161,18 @@ export interface NorziBridge {
 const api: NorziBridge = {
   windowControl: (action) => ipcRenderer.invoke('window:control', action),
   setZoom: (factor) => webFrame.setZoomFactor(Math.max(0.8, Math.min(1.25, factor))),
+  clearRendererCache: () => {
+    try {
+      webFrame.clearCache();
+    } catch {
+      // ignore
+    }
+  },
+  onTrimMemory: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('app:trim-memory', listener);
+    return () => ipcRenderer.removeListener('app:trim-memory', listener);
+  },
   getLibrary: () => ipcRenderer.invoke('library:getAll'),
   getOfflineTracks: () => ipcRenderer.invoke('library:getOffline'),
   getRecentTracks: () => ipcRenderer.invoke('library:getRecent'),

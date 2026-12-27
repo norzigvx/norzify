@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
 import { getMinimalPalette, isMinimalTheme } from '../utils/themeColors';
@@ -20,20 +20,23 @@ const CosmosShootingStars: React.FC = () => {
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
     let rafId = 0;
     let width = window.innerWidth;
     let height = window.innerHeight;
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, 1.25);
 
     const resize = () => {
       width = window.innerWidth;
       height = window.innerHeight;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
-    window.addEventListener('resize', resize);
+    window.addEventListener('resize', resize, { passive: true });
 
     const stars: ShootingStarItem[] = [];
     let nextSpawnAt = performance.now() + 450;
@@ -55,67 +58,75 @@ const CosmosShootingStars: React.FC = () => {
       });
     };
 
-    // Spawn one immediately so the cosmos feels alive right away
     spawnStar();
 
     const tick = (now: number) => {
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.save();
-        ctx.scale(dpr, dpr);
-        ctx.clearRect(0, 0, width, height);
+      rafId = 0;
+      if (document.hidden) return;
+      ctx.clearRect(0, 0, width, height);
 
-        if (now >= nextSpawnAt && stars.length < 6) {
-          spawnStar();
-          nextSpawnAt = now + 900 + Math.random() * 1700;
-        }
-
-        for (let i = stars.length - 1; i >= 0; i--) {
-          const s = stars[i];
-          s.x += s.vx;
-          s.y += s.vy;
-          s.life += 1;
-
-          const prog = s.life / s.maxLife;
-          if (prog >= 1 || s.x < -200 || s.y > height + 200) {
-            stars.splice(i, 1);
-            continue;
-          }
-
-          const alpha = prog < 0.16 ? prog / 0.16 : prog > 0.65 ? (1 - prog) / 0.35 : 1;
-          const speedMag = Math.hypot(s.vx, s.vy) || 1;
-          const tailX = s.x - (s.vx / speedMag) * s.len * Math.min(1, prog * 2.5);
-          const tailY = s.y - (s.vy / speedMag) * s.len * Math.min(1, prog * 2.5);
-
-          const grad = ctx.createLinearGradient(s.x, s.y, tailX, tailY);
-          grad.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * alpha).toFixed(3)})`);
-          grad.addColorStop(0.28, `rgba(220, 235, 255, ${(0.45 * alpha).toFixed(3)})`);
-          grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
-
-          ctx.beginPath();
-          ctx.moveTo(s.x, s.y);
-          ctx.lineTo(tailX, tailY);
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = s.width;
-          ctx.lineCap = 'round';
-          ctx.stroke();
-
-          // Soft glowing star head
-          ctx.beginPath();
-          ctx.arc(s.x, s.y, s.width * 1.15, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(255, 255, 255, ${(0.92 * alpha).toFixed(3)})`;
-          ctx.fill();
-        }
-
-        ctx.restore();
+      if (now >= nextSpawnAt && stars.length < 6) {
+        spawnStar();
+        nextSpawnAt = now + 900 + Math.random() * 1700;
       }
+
+      for (let i = stars.length - 1; i >= 0; i--) {
+        const s = stars[i];
+        s.x += s.vx;
+        s.y += s.vy;
+        s.life += 1;
+
+        const prog = s.life / s.maxLife;
+        if (prog >= 1 || s.x < -200 || s.y > height + 200) {
+          stars.splice(i, 1);
+          continue;
+        }
+
+        const alpha = prog < 0.16 ? prog / 0.16 : prog > 0.65 ? (1 - prog) / 0.35 : 1;
+        const speedMag = Math.hypot(s.vx, s.vy) || 1;
+        const tailX = s.x - (s.vx / speedMag) * s.len * Math.min(1, prog * 2.5);
+        const tailY = s.y - (s.vy / speedMag) * s.len * Math.min(1, prog * 2.5);
+
+        const grad = ctx.createLinearGradient(s.x, s.y, tailX, tailY);
+        grad.addColorStop(0, `rgba(255, 255, 255, ${(0.95 * alpha).toFixed(3)})`);
+        grad.addColorStop(0.28, `rgba(220, 235, 255, ${(0.45 * alpha).toFixed(3)})`);
+        grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.lineTo(tailX, tailY);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = s.width;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.width * 1.15, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 255, ${(0.92 * alpha).toFixed(3)})`;
+        ctx.fill();
+      }
+
       rafId = requestAnimationFrame(tick);
     };
 
-    rafId = requestAnimationFrame(tick);
+    const onVis = () => {
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else if (!rafId) {
+        nextSpawnAt = performance.now() + 300;
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    if (!document.hidden) rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
+      document.removeEventListener('visibilitychange', onVis);
     };
   }, []);
 
@@ -127,22 +138,41 @@ export const AnimatedBackground: React.FC = () => {
   const currentTrack = usePlayerStore((s) => s.currentTrack);
   const coverBloomColor = usePlayerStore((s) => s.coverBloomColor);
   const settings = usePlayerStore((s) => s.settings);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   const isMinimal = isMinimalTheme(settings.theme);
 
+  // Zero-re-render GPU parallax via CSS variables coalesced to animation frames
   useEffect(() => {
+    const el = rootRef.current;
     if (settings.gameMode || isMinimal) {
-      setOffset({ x: 0, y: 0 });
+      if (el) {
+        el.style.setProperty('--bg-ox', '0px');
+        el.style.setProperty('--bg-oy', '0px');
+      }
       return;
     }
+    let raf = 0;
+    let pendingX = 0;
+    let pendingY = 0;
     const onMove = (e: MouseEvent) => {
-      const nx = (e.clientX / window.innerWidth - 0.5) * 24;
-      const ny = (e.clientY / window.innerHeight - 0.5) * 18;
-      setOffset({ x: nx, y: ny });
+      pendingX = (e.clientX / window.innerWidth - 0.5) * 24;
+      pendingY = (e.clientY / window.innerHeight - 0.5) * 18;
+      if (!raf) {
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          const node = rootRef.current;
+          if (!node) return;
+          node.style.setProperty('--bg-ox', `${pendingX.toFixed(1)}px`);
+          node.style.setProperty('--bg-oy', `${pendingY.toFixed(1)}px`);
+        });
+      }
     };
     window.addEventListener('mousemove', onMove, { passive: true });
-    return () => window.removeEventListener('mousemove', onMove);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+      window.removeEventListener('mousemove', onMove);
+    };
   }, [settings.gameMode, isMinimal]);
 
   if (isMinimal) {
@@ -199,7 +229,12 @@ export const AnimatedBackground: React.FC = () => {
 
   return (
     <div
-      style={{ backgroundColor: 'var(--bg-base)' }}
+      ref={rootRef}
+      style={{
+        backgroundColor: 'var(--bg-base)',
+        ['--bg-ox' as any]: '0px',
+        ['--bg-oy' as any]: '0px'
+      }}
       className="fixed inset-0 pointer-events-none overflow-hidden z-0 transition-colors duration-[3000ms] ease-out"
     >
       {/* Custom Theme Background Image / GIF with Smooth Aspect-Preserving Parallax */}
@@ -209,7 +244,7 @@ export const AnimatedBackground: React.FC = () => {
             src={settings.customTheme.backgroundUrl}
             alt=""
             style={{
-              transform: `translate3d(${(-offset.x * 0.65).toFixed(1)}px, ${(-offset.y * 0.65).toFixed(1)}px, 0) scale(1.06)`
+              transform: 'translate3d(calc(var(--bg-ox) * -0.65), calc(var(--bg-oy) * -0.65), 0) scale(1.06)'
             }}
             className="w-full h-full object-cover opacity-80 transition-transform duration-300 ease-out"
           />
@@ -239,35 +274,35 @@ export const AnimatedBackground: React.FC = () => {
 
       {settings.animatedBg && bgPattern === 'grid' && (
         <div
-          style={{ transform: `translate3d(${-offset.x}px, ${-offset.y}px, 0) scale(1.06)` }}
+          style={{ transform: 'translate3d(calc(var(--bg-ox) * -1), calc(var(--bg-oy) * -1), 0) scale(1.06)' }}
           className="absolute -inset-12 mono-grid-bg transition-transform duration-300 ease-out opacity-90"
         />
       )}
 
       {settings.animatedBg && bgPattern === 'dots' && (
         <div
-          style={{ transform: `translate3d(${-offset.x}px, ${-offset.y}px, 0) scale(1.06)` }}
+          style={{ transform: 'translate3d(calc(var(--bg-ox) * -1), calc(var(--bg-oy) * -1), 0) scale(1.06)' }}
           className="absolute -inset-12 bg-pattern-dots transition-transform duration-300 ease-out opacity-95"
         />
       )}
 
       {settings.animatedBg && bgPattern === 'diagonal' && (
         <div
-          style={{ transform: `translate3d(${-offset.x}px, ${-offset.y}px, 0) scale(1.06)` }}
+          style={{ transform: 'translate3d(calc(var(--bg-ox) * -1), calc(var(--bg-oy) * -1), 0) scale(1.06)' }}
           className="absolute -inset-12 bg-pattern-diagonal transition-transform duration-300 ease-out opacity-85"
         />
       )}
 
       {settings.animatedBg && bgPattern === 'hex' && (
         <div
-          style={{ transform: `translate3d(${-offset.x}px, ${-offset.y}px, 0) scale(1.06)` }}
+          style={{ transform: 'translate3d(calc(var(--bg-ox) * -1), calc(var(--bg-oy) * -1), 0) scale(1.06)' }}
           className="absolute -inset-12 bg-pattern-hex transition-transform duration-300 ease-out opacity-75"
         />
       )}
 
       {settings.animatedBg && bgPattern === 'waves' && (
         <div
-          style={{ transform: `translate3d(${-offset.x * 0.7}px, ${-offset.y * 0.7}px, 0) scale(1.06)` }}
+          style={{ transform: 'translate3d(calc(var(--bg-ox) * -0.7), calc(var(--bg-oy) * -0.7), 0) scale(1.06)' }}
           className="absolute -inset-16 bg-pattern-waves transition-transform duration-300 ease-out opacity-85"
         />
       )}
@@ -275,7 +310,7 @@ export const AnimatedBackground: React.FC = () => {
       {settings.animatedBg && bgPattern === 'stars' && (
         <>
           <div
-            style={{ transform: `translate3d(${-offset.x * 0.5}px, ${-offset.y * 0.5}px, 0) scale(1.06)` }}
+            style={{ transform: 'translate3d(calc(var(--bg-ox) * -0.5), calc(var(--bg-oy) * -0.5), 0) scale(1.06)' }}
             className="absolute -inset-12 bg-pattern-stars transition-transform duration-300 ease-out opacity-95"
           />
           <CosmosShootingStars />
@@ -284,14 +319,14 @@ export const AnimatedBackground: React.FC = () => {
 
       {settings.animatedBg && bgPattern === 'crosshair' && (
         <div
-          style={{ transform: `translate3d(${-offset.x}px, ${-offset.y}px, 0) scale(1.06)` }}
+          style={{ transform: 'translate3d(calc(var(--bg-ox) * -1), calc(var(--bg-oy) * -1), 0) scale(1.06)' }}
           className="absolute -inset-12 bg-pattern-crosshair transition-transform duration-300 ease-out opacity-80"
         />
       )}
 
       {settings.animatedBg && bgPattern === 'scanlines' && (
         <div
-          style={{ transform: `translate3d(0, ${-offset.y * 0.4}px, 0) scale(1.04)` }}
+          style={{ transform: 'translate3d(0, calc(var(--bg-oy) * -0.4), 0) scale(1.04)' }}
           className="absolute -inset-12 bg-pattern-scanlines transition-transform duration-300 ease-out opacity-75"
         />
       )}
@@ -299,7 +334,7 @@ export const AnimatedBackground: React.FC = () => {
       {settings.animatedBg && !isNoBloomTheme && bgPattern === 'aurora' && (
         <div
           style={{
-            transform: `translate3d(${-offset.x * 0.6}px, ${-offset.y * 0.6}px, 0)`,
+            transform: 'translate3d(calc(var(--bg-ox) * -0.6), calc(var(--bg-oy) * -0.6), 0)',
             background:
               'conic-gradient(from 120deg at 50% 45%, var(--bloom-a), transparent 35%, var(--bloom-b), transparent 70%, var(--bloom-a))'
           }}
@@ -310,7 +345,7 @@ export const AnimatedBackground: React.FC = () => {
       {/* GTA 6 · Vice City Scenic Backdrop (Sunset Horizon, Neon "Welcome to Vice City" & Swaying Palms) */}
       {isGta6 && (
         <div
-          style={{ transform: `translate3d(${offset.x * 0.45}px, ${offset.y * 0.45}px, 0)` }}
+          style={{ transform: 'translate3d(calc(var(--bg-ox) * 0.45), calc(var(--bg-oy) * 0.45), 0)' }}
           className="absolute inset-0 pointer-events-none overflow-hidden transition-transform duration-300 ease-out"
         >
           {/* Warm Miami Dusk Sky Gradient */}
@@ -390,7 +425,7 @@ export const AnimatedBackground: React.FC = () => {
       {/* Theme Bloom Atmospheric Glow Orbs (extra lush & full-screen in Glow Theme) */}
       <div
         style={{
-          transform: `translate3d(${offset.x * 0.8}px, ${offset.y * 0.8}px, 0)`,
+          transform: 'translate3d(calc(var(--bg-ox) * 0.8), calc(var(--bg-oy) * 0.8), 0)',
           opacity: bloomOpacity
         }}
         className="absolute inset-0 transition-all duration-[3000ms] ease-out"

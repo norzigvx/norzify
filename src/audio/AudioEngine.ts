@@ -248,9 +248,10 @@ export class AudioEngine {
           enableWorker: true,
           lowLatencyMode: false,
           startFragPrefetch: true,
-          maxBufferLength: 12,
-          maxMaxBufferLength: 35,
-          backBufferLength: 30,
+          maxBufferLength: 14,
+          maxMaxBufferLength: 28,
+          backBufferLength: 10,
+          maxBufferSize: 18 * 1000 * 1000,
           abrEwmaDefaultEstimate: 5000000
         });
         deck.hls = hls;
@@ -357,6 +358,10 @@ export class AudioEngine {
       const otherDeck = this.decks![this.activeIdx === 0 ? 1 : 0];
       otherDeck.audio.pause();
       this.detachHls(otherDeck);
+      if (otherDeck.audio.getAttribute('src')) {
+        otherDeck.audio.removeAttribute('src');
+        otherDeck.audio.load();
+      }
       otherDeck.gain.gain.setValueAtTime(0, now);
 
       this.nearEndTriggered = false;

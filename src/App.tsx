@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from './store/usePlayerStore';
 import { getThemeBloomColor, isCoverDrivenTheme, isMinimalTheme } from './utils/themeColors';
@@ -8,34 +8,36 @@ import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
 import { PlayerBar } from './components/PlayerBar';
 import { HomeView } from './components/Views/HomeView';
-import { SearchView } from './components/Views/SearchView';
-import { TasteMapView } from './components/Views/TasteMapView';
-import { LibraryView } from './components/Views/LibraryView';
-import { OfflineVaultView } from './components/Views/OfflineVaultView';
-import { PlaylistView } from './components/Views/PlaylistView';
-import { PlaylistsHubView } from './components/Views/PlaylistsHubView';
-import { StatsView } from './components/Views/StatsView';
-import { SettingsView } from './components/Views/SettingsView';
-import { ArtistView } from './components/Views/ArtistView';
-import { ProfileView } from './components/Views/ProfileView';
-import { FriendsView } from './components/Views/FriendsView';
-import { FriendProfileView } from './components/Views/FriendProfileView';
-import { DiscoverView } from './components/Views/DiscoverView';
-import { EqualizerModal } from './components/Modals/EqualizerModal';
 import { QueueDrawer } from './components/Modals/QueueDrawer';
 import { LyricsDrawer } from './components/Modals/LyricsDrawer';
-import { TagEditorModal } from './components/Modals/TagEditorModal';
-import { PlaylistModal } from './components/Modals/PlaylistModal';
-import { SpotifyImportModal } from './components/Modals/SpotifyImportModal';
-import { AuthModal } from './components/Modals/AuthModal';
-import { CommandPaletteModal } from './components/Modals/CommandPaletteModal';
 import { UpdateBanner } from './components/UpdateBanner';
-import { ImmersiveMode } from './components/ImmersiveMode';
-import { AmbientScreensaver } from './components/AmbientScreensaver';
-import { LuffyEasterEgg } from './components/LuffyEasterEgg';
-import { MiniWidgetView } from './components/MiniWidgetView';
 import { addCloudRoomTimeTogether } from './services/cloudService';
 import { keyboardEventToCombo } from './utils/hotkeys';
+
+// Lazy-load secondary views, heavy 3D/profile views, modals & mini-widget to cut startup RAM
+const SearchView = lazy(() => import('./components/Views/SearchView').then((m) => ({ default: m.SearchView })));
+const TasteMapView = lazy(() => import('./components/Views/TasteMapView').then((m) => ({ default: m.TasteMapView })));
+const LibraryView = lazy(() => import('./components/Views/LibraryView').then((m) => ({ default: m.LibraryView })));
+const OfflineVaultView = lazy(() => import('./components/Views/OfflineVaultView').then((m) => ({ default: m.OfflineVaultView })));
+const PlaylistView = lazy(() => import('./components/Views/PlaylistView').then((m) => ({ default: m.PlaylistView })));
+const PlaylistsHubView = lazy(() => import('./components/Views/PlaylistsHubView').then((m) => ({ default: m.PlaylistsHubView })));
+const StatsView = lazy(() => import('./components/Views/StatsView').then((m) => ({ default: m.StatsView })));
+const SettingsView = lazy(() => import('./components/Views/SettingsView').then((m) => ({ default: m.SettingsView })));
+const ArtistView = lazy(() => import('./components/Views/ArtistView').then((m) => ({ default: m.ArtistView })));
+const ProfileView = lazy(() => import('./components/Views/ProfileView').then((m) => ({ default: m.ProfileView })));
+const FriendsView = lazy(() => import('./components/Views/FriendsView').then((m) => ({ default: m.FriendsView })));
+const FriendProfileView = lazy(() => import('./components/Views/FriendProfileView').then((m) => ({ default: m.FriendProfileView })));
+const DiscoverView = lazy(() => import('./components/Views/DiscoverView').then((m) => ({ default: m.DiscoverView })));
+const EqualizerModal = lazy(() => import('./components/Modals/EqualizerModal').then((m) => ({ default: m.EqualizerModal })));
+const TagEditorModal = lazy(() => import('./components/Modals/TagEditorModal').then((m) => ({ default: m.TagEditorModal })));
+const PlaylistModal = lazy(() => import('./components/Modals/PlaylistModal').then((m) => ({ default: m.PlaylistModal })));
+const SpotifyImportModal = lazy(() => import('./components/Modals/SpotifyImportModal').then((m) => ({ default: m.SpotifyImportModal })));
+const AuthModal = lazy(() => import('./components/Modals/AuthModal').then((m) => ({ default: m.AuthModal })));
+const CommandPaletteModal = lazy(() => import('./components/Modals/CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal })));
+const ImmersiveMode = lazy(() => import('./components/ImmersiveMode').then((m) => ({ default: m.ImmersiveMode })));
+const AmbientScreensaver = lazy(() => import('./components/AmbientScreensaver').then((m) => ({ default: m.AmbientScreensaver })));
+const LuffyEasterEgg = lazy(() => import('./components/LuffyEasterEgg').then((m) => ({ default: m.LuffyEasterEgg })));
+const MiniWidgetView = lazy(() => import('./components/MiniWidgetView').then((m) => ({ default: m.MiniWidgetView })));
 
 class ViewErrorBoundary extends React.Component<
   { viewKey: string; children: React.ReactNode },
@@ -75,36 +77,60 @@ class ViewErrorBoundary extends React.Component<
 export const App: React.FC = () => {
   if (typeof window !== 'undefined' && window.location.hash === '#mini-widget') {
     document.getElementById('boot-splash')?.remove();
-    return <MiniWidgetView />;
+    return (
+      <Suspense fallback={null}>
+        <MiniWidgetView />
+      </Suspense>
+    );
   }
 
-  const {
-    appReady,
-    activeView,
-    activePlaylistId,
-    activeFriendId,
-    activeArtistProfile,
-    activeRoom,
-    roomParticipants,
-    user,
-    currentTrack,
-    isPlaying,
-    currentTime,
-    duration,
-    coverBloomColor,
-    coverPalette,
-    sidebarWidth,
-    sidebarCollapsed,
-    settings,
-    toastMessage,
-    initApp,
-    setOnline,
-    togglePlay,
-    nextTrack,
-    prevTrack,
-    importDroppedFiles,
-    setActiveView
-  } = usePlayerStore();
+  // Granular Zustand selectors so App NEVER re-renders on 4x/sec currentTime/buffered ticks!
+  const appReady = usePlayerStore((s) => s.appReady);
+  const activeView = usePlayerStore((s) => s.activeView);
+  const activePlaylistId = usePlayerStore((s) => s.activePlaylistId);
+  const activeFriendId = usePlayerStore((s) => s.activeFriendId);
+  const activeArtistName = usePlayerStore((s) => s.activeArtistProfile?.name);
+  const activeRoomId = usePlayerStore((s) => s.activeRoom?.id);
+  const roomParticipants = usePlayerStore((s) => s.roomParticipants);
+  const userId = usePlayerStore((s) => s.user?.id);
+  const currentTrackId = usePlayerStore((s) => s.currentTrack?.id);
+  const hasCurrentTrack = Boolean(currentTrackId);
+  const coverBloomColor = usePlayerStore((s) => s.coverBloomColor);
+  const coverPalette = usePlayerStore((s) => s.coverPalette);
+  const sidebarWidth = usePlayerStore((s) => s.sidebarWidth);
+  const sidebarCollapsed = usePlayerStore((s) => s.sidebarCollapsed);
+  const settings = usePlayerStore((s) => s.settings);
+  const toastMessage = usePlayerStore((s) => s.toastMessage);
+  const initApp = usePlayerStore((s) => s.initApp);
+  const setOnline = usePlayerStore((s) => s.setOnline);
+  const importDroppedFiles = usePlayerStore((s) => s.importDroppedFiles);
+  const setActiveView = usePlayerStore((s) => s.setActiveView);
+
+  // Free Blink decoded image cache when hidden to tray or leaving image-heavy views
+  const prevViewRef = useRef(activeView);
+  useEffect(() => {
+    const prev = prevViewRef.current;
+    prevViewRef.current = activeView;
+    const heavy = new Set(['search', 'artist', 'friends', 'friend-profile', 'profile', 'discover']);
+    if (prev !== activeView && heavy.has(prev)) {
+      const t = window.setTimeout(() => window.norzi?.clearRendererCache?.(), 350);
+      return () => window.clearTimeout(t);
+    }
+  }, [activeView]);
+
+  useEffect(() => {
+    const unsub = window.norzi?.onTrimMemory?.(() => {
+      window.norzi?.clearRendererCache?.();
+    });
+    const onVis = () => {
+      if (document.hidden) window.norzi?.clearRendererCache?.();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      unsub?.();
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, []);
 
   const lastNonSettingsViewRef = useRef<typeof activeView>('home');
   if (activeView !== 'settings') {
@@ -127,20 +153,20 @@ export const App: React.FC = () => {
   const prevRoomIdsRef = useRef<Set<string>>(new Set());
   const roomSoundInitRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!activeRoom?.id) {
+    if (!activeRoomId) {
       prevRoomIdsRef.current = new Set();
       roomSoundInitRef.current = null;
       return;
     }
     const currentIds = new Set((roomParticipants || []).map((p) => p.id).filter(Boolean));
-    if (roomSoundInitRef.current !== activeRoom.id) {
-      roomSoundInitRef.current = activeRoom.id;
+    if (roomSoundInitRef.current !== activeRoomId) {
+      roomSoundInitRef.current = activeRoomId;
       prevRoomIdsRef.current = currentIds;
       return;
     }
     let hasNewGuest = false;
     for (const id of currentIds) {
-      if (id !== user?.id && !prevRoomIdsRef.current.has(id)) {
+      if (id !== userId && !prevRoomIdsRef.current.has(id)) {
         hasNewGuest = true;
         break;
       }
@@ -182,11 +208,11 @@ export const App: React.FC = () => {
         // ignore audio context errors
       }
     }
-  }, [activeRoom?.id, roomParticipants, user?.id, settings.notifications]);
+  }, [activeRoomId, roomParticipants, userId, settings.notifications]);
 
   // Track time spent together with friends in Listen Together rooms (every 30s -> Cloud)
   useEffect(() => {
-    if (!activeRoom?.id || !user?.id) return;
+    if (!activeRoomId || !userId) return;
     const iv = setInterval(() => {
       const st = usePlayerStore.getState();
       if (!st.activeRoom?.id || !st.user?.id) return;
@@ -198,7 +224,7 @@ export const App: React.FC = () => {
       }
     }, 30000);
     return () => clearInterval(iv);
-  }, [activeRoom?.id, user?.id]);
+  }, [activeRoomId, userId]);
 
   const [minSplashDone, setMinSplashDone] = useState(false);
 
@@ -354,7 +380,20 @@ export const App: React.FC = () => {
       el.style.setProperty('--t3d-ry', `${ry}deg`);
     };
 
+    let tiltRaf = 0;
+    let lastEvent: PointerEvent | null = null;
     const onPointerMove = (e: PointerEvent) => {
+      lastEvent = e;
+      if (tiltRaf) return;
+      tiltRaf = requestAnimationFrame(() => {
+        tiltRaf = 0;
+        const ev = lastEvent;
+        if (!ev) return;
+        processPointerMove(ev);
+      });
+    };
+
+    const processPointerMove = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) {
         clearAll();
@@ -439,6 +478,7 @@ export const App: React.FC = () => {
     window.addEventListener('blur', clearAll);
 
     return () => {
+      if (tiltRaf) cancelAnimationFrame(tiltRaf);
       clearAll();
       document.removeEventListener('pointermove', onPointerMove);
       document.removeEventListener('pointerleave', clearAll);
@@ -450,7 +490,7 @@ export const App: React.FC = () => {
   // Dynamic 3-second smooth Glow Theme color sync (falls back to pure OLED when no track is loaded)
   useEffect(() => {
     const root = document.documentElement.style;
-    if (settings.theme === 'glow' && currentTrack && coverPalette) {
+    if (settings.theme === 'glow' && hasCurrentTrack && coverPalette) {
       const [r1, g1, b1] = coverPalette.primary;
       const [r2, g2, b2] = coverPalette.secondary;
       const dr1 = Math.round(r1 * 0.12);
@@ -488,7 +528,7 @@ export const App: React.FC = () => {
       root.setProperty('--glow-bloom-b', 'rgba(212, 212, 216, 0.08)');
       root.setProperty('--glow-accent', 'rgba(255, 255, 255, 0.22)');
     }
-  }, [settings.theme, currentTrack?.id, coverPalette]);
+  }, [settings.theme, currentTrackId, coverPalette]);
 
   useEffect(() => {
     initApp();
@@ -605,7 +645,7 @@ export const App: React.FC = () => {
     renderedMainView === 'playlist'
       ? `playlist_${activePlaylistId}`
       : renderedMainView === 'artist'
-        ? `artist_${activeArtistProfile?.name || 'loading'}`
+        ? `artist_${activeArtistName || 'loading'}`
         : renderedMainView === 'friend-profile'
           ? `friend_${activeFriendId || 'none'}`
           : renderedMainView;
@@ -692,20 +732,22 @@ export const App: React.FC = () => {
             className="relative z-10 flex-1 min-h-0 h-full"
           >
             <ViewErrorBoundary viewKey={viewKey}>
-              {renderedMainView === 'home' && <HomeView />}
-              {renderedMainView === 'discover' && <DiscoverView />}
-              {renderedMainView === 'search' && <SearchView />}
-              {renderedMainView === 'taste-map' && <TasteMapView />}
-              {renderedMainView === 'library' && <LibraryView />}
-              {renderedMainView === 'offline' && <OfflineVaultView />}
-              {renderedMainView === 'playlist' && <PlaylistView />}
-              {renderedMainView === 'playlists-hub' && <PlaylistsHubView />}
-              {renderedMainView === 'stats' && <StatsView />}
-              {renderedMainView === 'settings' && <SettingsView />}
-              {renderedMainView === 'artist' && <ArtistView />}
-              {renderedMainView === 'profile' && <ProfileView />}
-              {renderedMainView === 'friends' && <FriendsView />}
-              {renderedMainView === 'friend-profile' && <FriendProfileView />}
+              <Suspense fallback={null}>
+                {renderedMainView === 'home' && <HomeView />}
+                {renderedMainView === 'discover' && <DiscoverView />}
+                {renderedMainView === 'search' && <SearchView />}
+                {renderedMainView === 'taste-map' && <TasteMapView />}
+                {renderedMainView === 'library' && <LibraryView />}
+                {renderedMainView === 'offline' && <OfflineVaultView />}
+                {renderedMainView === 'playlist' && <PlaylistView />}
+                {renderedMainView === 'playlists-hub' && <PlaylistsHubView />}
+                {renderedMainView === 'stats' && <StatsView />}
+                {renderedMainView === 'settings' && <SettingsView />}
+                {renderedMainView === 'artist' && <ArtistView />}
+                {renderedMainView === 'profile' && <ProfileView />}
+                {renderedMainView === 'friends' && <FriendsView />}
+                {renderedMainView === 'friend-profile' && <FriendProfileView />}
+              </Suspense>
             </ViewErrorBoundary>
           </motion.div>
         </motion.main>
@@ -713,7 +755,7 @@ export const App: React.FC = () => {
 
       {/* Hide bottom PlayerBar smoothly until a track is playing/loaded */}
       <AnimatePresence>
-        {currentTrack && (
+        {hasCurrentTrack && (
           <motion.div
             key="player-bar-wrap"
             initial={{ y: 96, opacity: 0 }}
@@ -728,26 +770,28 @@ export const App: React.FC = () => {
       </AnimatePresence>
 
       {/* Overlays, Drawers & Modals */}
-      <AnimatePresence>
-        {isSettingsModalOpen && (
-          <SettingsView
-            minimalModal
-            onClose={() => setActiveView(lastNonSettingsViewRef.current || 'home')}
-          />
-        )}
-      </AnimatePresence>
-      <QueueDrawer />
-      <LyricsDrawer />
-      <EqualizerModal />
-      <TagEditorModal />
-      <PlaylistModal />
-      <SpotifyImportModal />
-      <AuthModal />
-      <CommandPaletteModal />
-      <UpdateBanner />
-      <ImmersiveMode />
-      <AmbientScreensaver />
-      <LuffyEasterEgg />
+      <Suspense fallback={null}>
+        <AnimatePresence>
+          {isSettingsModalOpen && (
+            <SettingsView
+              minimalModal
+              onClose={() => setActiveView(lastNonSettingsViewRef.current || 'home')}
+            />
+          )}
+        </AnimatePresence>
+        <QueueDrawer />
+        <LyricsDrawer />
+        <EqualizerModal />
+        <TagEditorModal />
+        <PlaylistModal />
+        <SpotifyImportModal />
+        <AuthModal />
+        <CommandPaletteModal />
+        <UpdateBanner />
+        <ImmersiveMode />
+        <AmbientScreensaver />
+        <LuffyEasterEgg />
+      </Suspense>
 
       {/* Transparent Bloom Toast Notification */}
       <AnimatePresence>

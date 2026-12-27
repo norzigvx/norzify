@@ -787,6 +787,8 @@ export const AvatarFrameOverlay: React.FC<{ frameId?: AvatarFrameId | null }> = 
         <img
           src={png.src}
           alt=""
+          loading="lazy"
+          decoding="async"
           draggable={false}
           style={!png.animClass ? { filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.55))' } : undefined}
           className={`pointer-events-none select-none absolute ${png.scaleClass || '-inset-[20%] w-[140%] h-[140%]'} object-contain z-20 max-w-none ${png.animClass || ''}`}

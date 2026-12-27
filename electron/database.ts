@@ -65,6 +65,8 @@ export interface AccountStatsSnapshot {
 export class NorziDatabase {
   private db!: SqlJsDatabase;
   private dbPath: string;
+  private persistTimer: NodeJS.Timeout | null = null;
+  private dirty = false;
 
   constructor(userDataDir: string) {
     fs.mkdirSync(userDataDir, { recursive: true });
@@ -85,12 +87,32 @@ export class NorziDatabase {
     this.db.run('PRAGMA foreign_keys = ON;');
     this.initSchema();
     this.seedDefaults();
-    this.persist();
+    this.flush();
   }
 
   private persist(): void {
-    const data = this.db.export();
-    fs.writeFileSync(this.dbPath, Buffer.from(data));
+    this.dirty = true;
+    if (this.persistTimer) return;
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      this.flush();
+    }, 1500);
+  }
+
+  flush(): void {
+    if (this.persistTimer) {
+      clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+    }
+    if (!this.db) return;
+    if (!this.dirty && fs.existsSync(this.dbPath)) return;
+    this.dirty = false;
+    try {
+      const data = this.db.export();
+      fs.writeFileSync(this.dbPath, Buffer.from(data));
+    } catch {
+      // ignore write error
+    }
   }
 
   private queryAll(sql: string, params: any[] = []): any[] {
