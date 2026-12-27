@@ -198,37 +198,12 @@ export class SoundCloudService {
   private streamCache = new Map<string, { info: ResolvedStream; expiresAt: number }>();
   private inFlightResolve = new Map<string, Promise<ResolvedStream>>();
   private artistAvatarCache = new Map<string, { url: string | null; expiresAt: number }>();
-  private snippedArtists = new Set<string>();
   private trackPlaysByTitle = new Map<string, number>();
   private proxyService?: ProxyService;
-
-  isArtistSnipped(name: string): boolean {
-    const key = normArtistKey(name);
-    return Boolean(key && this.snippedArtists.has(key));
-  }
 
   getCachedPlaysByTitle(artist: string, title: string): number {
     const k = `${normArtistKey(artist)}::${normArtistKey(title)}`;
     return this.trackPlaysByTitle.get(k) || 0;
-  }
-
-  private convertSnippedToYoutube(t: DbTrack & { _snipped?: boolean; _true30sSnip?: boolean }): DbTrack {
-    const { _snipped, _true30sSnip, ...rest } = t;
-    // ONLY convert tracks that are genuinely locked to <=30s Go+ previews (Kanye West, The Weeknd, etc.)!
-    // Never touch full-length SoundCloud tracks (e.g. OG Buda, MIA BOYKA, etc.).
-    if (!_true30sSnip) return rest;
-    const ytPayload = encodeURIComponent(
-      JSON.stringify({
-        artist: rest.artist,
-        title: rest.title,
-        duration: rest.duration || 0
-      })
-    );
-    return {
-      ...rest,
-      source: 'youtube',
-      sourceUrl: `ytorig://${ytPayload}`
-    };
   }
 
   setProxyService(proxy: ProxyService): void {
@@ -735,18 +710,10 @@ export class SoundCloudService {
       if (tracksRes && tracksRes.ok) {
         const tj: any = await tracksRes.json();
         const col: any[] = Array.isArray(tj?.collection) ? tj.collection : [];
-        const mappedWithFlags = col
+        tracks = col
           .map((i) => this.mapScTrack(i))
-          .filter((t): t is DbTrack & { _snipped?: boolean; _true30sSnip?: boolean } => Boolean(t));
-        const true30sCnt = mappedWithFlags.filter((t) => t._true30sSnip).length;
-        if (mappedWithFlags.length > 0 && true30sCnt / mappedWithFlags.length >= 0.45) {
-          const k1 = normArtistKey(artistName);
-          const k2 = normArtistKey(String(user?.username || ''));
-          if (k1) this.snippedArtists.add(k1);
-          if (k2) this.snippedArtists.add(k2);
-        }
-        // Convert ONLY genuine <=30s Go+ preview tracks to YouTube Official Audio; keep full SC artists on SoundCloud!
-        tracks = mappedWithFlags.map((t) => this.convertSnippedToYoutube(t));
+          .filter((t): t is DbTrack & { _snipped?: boolean; _true30sSnip?: boolean } => Boolean(t))
+          .map(({ _snipped, _true30sSnip, ...rest }) => rest);
       }
 
       const rawSets: any[] = [];
@@ -794,7 +761,7 @@ export class SoundCloudService {
         const setTracks = rawTrackEntries
           .map((t: any) => this.mapScTrack(t?.title ? t : hydratedMap.get(Number(t?.id))))
           .filter((t): t is DbTrack & { _snipped?: boolean; _true30sSnip?: boolean } => Boolean(t))
-          .map((t) => this.convertSnippedToYoutube(t));
+          .map(({ _snipped, _true30sSnip, ...rest }) => rest);
 
         const rawCover = setItem.artwork_url || setTracks[0]?.coverUrl || null;
         const sumPlays = setTracks.reduce((acc, t) => acc + (t.playbackCount || 0), 0);

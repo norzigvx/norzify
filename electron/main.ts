@@ -1022,11 +1022,9 @@ function registerIpcHandlers(): void {
       }
     };
 
-    // Include local/library tracks AND featured/collab tracks (skip unofficial SC featSearch for Go+ 30s-preview artists)
+    // Include local/library tracks AND clean featured/collab tracks (filter out remixes/mashups)
     appendUnique(db.getTracksByArtist(cleanName));
-    if (!soundcloud.isArtistSnipped(cleanName)) {
-      appendUnique(featSearch.filter((t) => !isDerivativeOrMashup(t.title, '', cleanName)));
-    }
+    appendUnique(featSearch.filter((t) => !isDerivativeOrMashup(t.title, '', cleanName)));
 
     // Sort all tracks with popular tracks first and deduplicate by normalized title
     profile.tracks.sort(
