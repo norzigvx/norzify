@@ -114,7 +114,7 @@ export async function runInstallation(
     shell.writeShortcutLink(desktopLink, 'create', {
       target: installedExe,
       cwd: targetDir,
-      description: 'Norzify — OLED Music Player',
+      description: 'Norzify',
       icon: installedExe,
       iconIndex: 0
     });
@@ -134,7 +134,7 @@ export async function runInstallation(
     shell.writeShortcutLink(startLink, 'create', {
       target: installedExe,
       cwd: targetDir,
-      description: 'Norzify — OLED Music Player',
+      description: 'Norzify',
       icon: installedExe,
       iconIndex: 0
     });

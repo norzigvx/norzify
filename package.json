@@ -1,8 +1,8 @@
 {
   "name": "norzify",
-  "version": "1.5.25",
-  "norziBuild": 125,
-  "description": "Norzify — Hybrid local & streaming OLED desktop music player (YouTube Audio, SoundCloud, Local Hi-Res)",
+  "version": "1.5.26",
+  "norziBuild": 126,
+  "description": "Norzify",
   "author": "norzi (@programstool)",
   "main": "dist-electron/main.js",
   "scripts": {
