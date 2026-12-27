@@ -312,14 +312,15 @@ export const PlayerBar: React.FC = () => {
     }
   };
 
+  // Only query mediaDevices when Output menu is open so Chromium does not spawn VideoCaptureService (~66-120 MB) on startup
   useEffect(() => {
-    loadOutputDevices();
+    if (!outputMenuOpen) return;
     const handler = () => loadOutputDevices();
     navigator.mediaDevices?.addEventListener?.('devicechange', handler);
     return () => {
       navigator.mediaDevices?.removeEventListener?.('devicechange', handler);
     };
-  }, []);
+  }, [outputMenuOpen]);
 
   const activeOutputDevice =
     outputDevices.find((d) => d.deviceId === outputDeviceId) || outputDevices[0] || null;

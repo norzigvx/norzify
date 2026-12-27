@@ -422,53 +422,65 @@ export const AnimatedBackground: React.FC = () => {
         </div>
       )}
 
-      {/* Theme Bloom Atmospheric Glow Orbs (extra lush & full-screen in Glow Theme) */}
-      <div
-        style={{
-          transform: 'translate3d(calc(var(--bg-ox) * 0.8), calc(var(--bg-oy) * 0.8), 0)',
-          opacity: bloomOpacity
-        }}
-        className="absolute inset-0 transition-all duration-[3000ms] ease-out"
-      >
+      {/* Theme Bloom Atmospheric Glow Orbs (pure radial-gradient, visually identical to blurred circles with 0 GPU blur textures) */}
+      {bloomOpacity > 0.001 && (
         <div
-          style={{ backgroundColor: 'var(--bloom-a)' }}
-          className={`absolute rounded-full animate-orb-a transition-all duration-[3000ms] ${
-            isGlowActive
-              ? '-top-24 -left-16 w-[780px] h-[780px] blur-[150px]'
-              : '-top-36 left-[14%] w-[580px] h-[580px] blur-[135px]'
-          }`}
-        />
-        <div
-          style={{ backgroundColor: 'var(--bloom-b)' }}
-          className={`absolute rounded-full animate-orb-b transition-all duration-[3000ms] ${
-            isGlowActive
-              ? '-bottom-32 -right-16 w-[760px] h-[760px] blur-[160px]'
-              : 'bottom-[-160px] right-[10%] w-[520px] h-[520px] blur-[145px]'
-          }`}
-        />
-        {isGlowActive && (
+          style={{
+            transform: 'translate3d(calc(var(--bg-ox) * 0.8), calc(var(--bg-oy) * 0.8), 0)',
+            opacity: bloomOpacity
+          }}
+          className="absolute inset-0 transition-opacity duration-[3000ms] ease-out"
+        >
           <div
-            style={{ backgroundColor: 'var(--bloom-a)' }}
-            className="absolute top-1/3 left-1/2 -translate-x-1/2 w-[620px] h-[440px] rounded-full blur-[165px] opacity-65 transition-all duration-[3000ms]"
+            style={{
+              background: 'radial-gradient(circle at 50% 50%, var(--bloom-a) 0%, transparent 70%)'
+            }}
+            className={`absolute rounded-full animate-orb-a ${
+              isGlowActive
+                ? '-top-48 -left-40 w-[1060px] h-[1060px]'
+                : '-top-56 left-[6%] w-[840px] h-[840px]'
+            }`}
           />
-        )}
-      </div>
+          <div
+            style={{
+              background: 'radial-gradient(circle at 50% 50%, var(--bloom-b) 0%, transparent 70%)'
+            }}
+            className={`absolute rounded-full animate-orb-b ${
+              isGlowActive
+                ? '-bottom-56 -right-40 w-[1040px] h-[1040px]'
+                : 'bottom-[-240px] right-[2%] w-[780px] h-[780px]'
+            }`}
+          />
+          {isGlowActive && (
+            <div
+              style={{
+                background: 'radial-gradient(ellipse 50% 50% at 50% 50%, var(--bloom-a) 0%, transparent 70%)'
+              }}
+              className="absolute top-[18%] left-1/2 -translate-x-1/2 w-[920px] h-[720px] rounded-full opacity-65"
+            />
+          )}
+        </div>
+      )}
 
-      {/* Rich Cover-Color Bloom for OLED & all non-Glow themes */}
-      <div
-        style={{
-          opacity: coverBloomBaseOpacity,
-          background: `radial-gradient(ellipse 82% 92% at 50% 102%, ${coverBloomColor} 0%, transparent 72%)`
-        }}
-        className="absolute inset-x-0 bottom-0 h-[66vh] blur-[110px] saturate-[1.35] transition-all duration-[2200ms] ease-out pointer-events-none"
-      />
-      <div
-        style={{
-          opacity: coverBloomBaseOpacity * 0.48,
-          background: `radial-gradient(circle at 22% 18%, ${coverBloomColor} 0%, transparent 58%), radial-gradient(circle at 82% 28%, ${coverBloomColor} 0%, transparent 56%)`
-        }}
-        className="absolute inset-0 blur-[140px] saturate-[1.3] transition-all duration-[2200ms] ease-out pointer-events-none"
-      />
+      {/* Rich Cover-Color Bloom for OLED & all non-Glow themes (pure radial-gradient, zero offscreen GPU blur pass) */}
+      {coverBloomBaseOpacity > 0.001 && (
+        <>
+          <div
+            style={{
+              opacity: coverBloomBaseOpacity,
+              background: `radial-gradient(ellipse 86% 96% at 50% 104%, ${coverBloomColor} 0%, transparent 74%)`
+            }}
+            className="absolute inset-x-0 bottom-0 h-[72vh] transition-opacity duration-[2200ms] ease-out pointer-events-none"
+          />
+          <div
+            style={{
+              opacity: coverBloomBaseOpacity * 0.48,
+              background: `radial-gradient(circle at 22% 18%, ${coverBloomColor} 0%, transparent 62%), radial-gradient(circle at 82% 28%, ${coverBloomColor} 0%, transparent 60%)`
+            }}
+            className="absolute inset-0 transition-opacity duration-[2200ms] ease-out pointer-events-none"
+          />
+        </>
+      )}
 
       {/* Subtle Vignette for Dark Themes (softer in Glow so color breathes edge-to-edge) */}
       {settings.theme !== 'pure-white' && !settings.theme.startsWith('white-') && (
