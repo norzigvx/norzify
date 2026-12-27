@@ -192,6 +192,7 @@ export class SoundCloudService {
   private clientIdPromise: Promise<string | null> | null = null;
   private transcodingCache = new Map<string, { items: ScTranscoding[]; expiresAt: number }>();
   private snippedCache = new Map<string, boolean>();
+  private true30sSnipCache = new Map<string, boolean>();
   private trackScIdCache = new Map<string, number>();
   private trackMetaCache = new Map<string, { title: string; artist: string; fullDurSec?: number }>();
   private streamCache = new Map<string, { info: ResolvedStream; expiresAt: number }>();
@@ -211,9 +212,11 @@ export class SoundCloudService {
     return this.trackPlaysByTitle.get(k) || 0;
   }
 
-  private convertSnippedToYoutube(t: DbTrack & { _snipped?: boolean }): DbTrack {
-    const { _snipped, ...rest } = t;
-    if (!_snipped) return rest;
+  private convertSnippedToYoutube(t: DbTrack & { _snipped?: boolean; _true30sSnip?: boolean }): DbTrack {
+    const { _snipped, _true30sSnip, ...rest } = t;
+    // ONLY convert tracks that are genuinely locked to <=30s Go+ previews (Kanye West, The Weeknd, etc.)!
+    // Never touch full-length SoundCloud tracks (e.g. OG Buda, MIA BOYKA, etc.).
+    if (!_true30sSnip) return rest;
     const ytPayload = encodeURIComponent(
       JSON.stringify({
         artist: rest.artist,
@@ -328,6 +331,18 @@ export class SoundCloudService {
     return true;
   }
 
+  /**
+   * True ONLY when SoundCloud literally restricts the track to a <=30s Go+ preview
+   * (e.g. Kanye West, The Weeknd, Drake, Travis Scott) — NOT for full-length tracks
+   * like OG Buda / MIA BOYKA that merely use encrypted-hls on the official upload.
+   */
+  private isItemTrue30sSnip(item: any): boolean {
+    const dur = Number(item?.duration) || 0;
+    const fullDur = Number(item?.full_duration) || 0;
+    const policy = String(item?.policy || '').toUpperCase();
+    return policy === 'SNIP' || (fullDur > 45000 && dur > 0 && dur <= 32500);
+  }
+
   private isItemSnipped(item: any): boolean {
     const transcodings: ScTranscoding[] = item?.media?.transcodings || [];
     const dur = Number(item?.duration) || 0;
@@ -337,10 +352,6 @@ export class SoundCloudService {
     const allTranscodingsSnipped =
       transcodings.length > 0 && !hasFullPlayableTranscoding;
 
-    // Official label tracks often have monetization_model = HIGH_TIER / MID_TIER / BLACKBOX
-    // even when policy is ALLOW/MONETIZE and full non-snipped streams are directly playable!
-    // Only mark as snipped/unplayable if SoundCloud actually enforces SNIP/BLOCK, returns only
-    // /preview/ or DRM-encrypted streams, or truncates duration to ~30s compared to full_duration.
     return (
       policy === 'SNIP' ||
       policy === 'BLOCK' ||
@@ -354,13 +365,19 @@ export class SoundCloudService {
     return this.snippedCache.get(sourceUrl) === true;
   }
 
-  private mapScTrack(item: any): (DbTrack & { _snipped?: boolean }) | null {
+  isUrlTrue30sSnip(sourceUrl: string): boolean {
+    return this.true30sSnipCache.get(sourceUrl) === true;
+  }
+
+  private mapScTrack(item: any): (DbTrack & { _snipped?: boolean; _true30sSnip?: boolean }) | null {
     const permalink: string = item?.permalink_url || '';
     if (!permalink) return null;
 
     const transcodings: ScTranscoding[] = item?.media?.transcodings || [];
     const snipped = this.isItemSnipped(item);
+    const true30s = this.isItemTrue30sSnip(item);
     this.snippedCache.set(permalink, snipped);
+    this.true30sSnipCache.set(permalink, true30s);
 
     if (transcodings.length > 0) {
       this.setCachedTranscodings(permalink, transcodings);
@@ -412,7 +429,8 @@ export class SoundCloudService {
       popularity,
       isExplicit,
       releaseDate,
-      _snipped: snipped
+      _snipped: snipped,
+      _true30sSnip: this.isItemTrue30sSnip(item)
     };
   }
 
@@ -719,16 +737,15 @@ export class SoundCloudService {
         const col: any[] = Array.isArray(tj?.collection) ? tj.collection : [];
         const mappedWithFlags = col
           .map((i) => this.mapScTrack(i))
-          .filter((t): t is DbTrack & { _snipped?: boolean } => Boolean(t));
-        const snippedCnt = mappedWithFlags.filter((t) => t._snipped).length;
-        if (mappedWithFlags.length > 0 && snippedCnt / mappedWithFlags.length >= 0.35) {
+          .filter((t): t is DbTrack & { _snipped?: boolean; _true30sSnip?: boolean } => Boolean(t));
+        const true30sCnt = mappedWithFlags.filter((t) => t._true30sSnip).length;
+        if (mappedWithFlags.length > 0 && true30sCnt / mappedWithFlags.length >= 0.45) {
           const k1 = normArtistKey(artistName);
           const k2 = normArtistKey(String(user?.username || ''));
           if (k1) this.snippedArtists.add(k1);
           if (k2) this.snippedArtists.add(k2);
         }
-        // Convert any 30s Go+ snipped tracks directly into clean YouTube Official Audio tracks
-        // while keeping the official cover art, title, artist, full duration & source playbackCount!
+        // Convert ONLY genuine <=30s Go+ preview tracks to YouTube Official Audio; keep full SC artists on SoundCloud!
         tracks = mappedWithFlags.map((t) => this.convertSnippedToYoutube(t));
       }
 
@@ -776,7 +793,7 @@ export class SoundCloudService {
 
         const setTracks = rawTrackEntries
           .map((t: any) => this.mapScTrack(t?.title ? t : hydratedMap.get(Number(t?.id))))
-          .filter((t): t is DbTrack & { _snipped?: boolean } => Boolean(t))
+          .filter((t): t is DbTrack & { _snipped?: boolean; _true30sSnip?: boolean } => Boolean(t))
           .map((t) => this.convertSnippedToYoutube(t));
 
         const rawCover = setItem.artwork_url || setTracks[0]?.coverUrl || null;

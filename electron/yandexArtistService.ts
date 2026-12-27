@@ -309,8 +309,8 @@ export async function resolveYandexAlbumViaSoundCloud(
 
       const isStrictOriginalSc = (c: DbTrack): boolean => {
         if (!c?.sourceUrl) return false;
-        // Never bind 30s Go+ previews
-        if (sc.isUrlKnownSnipped(c.sourceUrl)) return false;
+        // Never bind genuine <=30s Go+ previews (but allow full-length SC tracks like OG Buda!)
+        if (sc.isUrlTrue30sSnip(c.sourceUrl)) return false;
         if (c.duration > 0 && c.duration < 45 && targetDurationSec > 55) return false;
         // Strictly reject remixes, mashups, mixes, slowed/reverb, sped up, edits, covers, "Track A x Track B"
         if (!origHasVariantWord && isDerivativeOrMashup(c.title, fullTitle, fullArtistDisplay)) {
