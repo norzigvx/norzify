@@ -1,5 +1,4 @@
 import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Users,
@@ -15,8 +14,6 @@ import {
   User,
   Loader2,
   Trash2,
-  Globe,
-  Lock,
   Shield,
   Send,
   Crown,
@@ -39,6 +36,8 @@ import {
   getMyRoomRequests,
   getPublicListeningRooms,
   hasCloudSession,
+  isRoomCollaborative,
+  isRoomPlayableTrack,
   ListeningRoom,
   PlaylistShareItem,
   removeFriendship,
@@ -59,21 +58,13 @@ import {
 } from '../ProfileFrames';
 import { getNickGradientStyle } from '../NickGradients';
 import { ConfirmModal } from '../Modals/ConfirmModal';
+import { CreateRoomModal } from '../Modals/CreateRoomModal';
 import { TiltCard3D } from '../TiltCard3D';
 
 function isRecentlyOnline(lastSeen: string | null | undefined): boolean {
   if (!lastSeen) return false;
   return Date.now() - new Date(lastSeen).getTime() < 95 * 1000;
 }
-
-const MAX_MEMBERS_OPTIONS = [
-  { label: '2', value: 2 },
-  { label: '4', value: 4 },
-  { label: '6', value: 6 },
-  { label: '10', value: 10 },
-  { label: '25', value: 25 },
-  { label: '∞', value: 999 }
-];
 
 type SocialTab = 'friends' | 'rooms';
 
@@ -88,6 +79,7 @@ export const FriendsView: React.FC = () => {
     openAuthModal,
     playTrack,
     hostListeningRoom,
+    setRoomAllowGuestControl,
     joinListeningRoom,
     leaveListeningRoom,
     restoreHostedRoom,
@@ -124,6 +116,7 @@ export const FriendsView: React.FC = () => {
   const [newRoomMaxMembers, setNewRoomMaxMembers] = useState<number>(10);
   const [newRoomIsPublic, setNewRoomIsPublic] = useState<boolean>(true);
   const [newRoomRequireApproval, setNewRoomRequireApproval] = useState<boolean>(false);
+  const [newRoomAllowGuestControl, setNewRoomAllowGuestControl] = useState<boolean>(false);
   const [pendingConfirm, setPendingConfirm] = useState<
     | { kind: 'remove'; item: FriendshipItem }
     | { kind: 'invite'; friendId: string; friendName: string; accent: string }
@@ -273,7 +266,8 @@ export const FriendsView: React.FC = () => {
         title: newRoomTitle.trim() || `Комната ${user?.displayName || 'Norzify'}`,
         maxMembers: newRoomMaxMembers,
         isPublic: newRoomIsPublic,
-        requireApproval: newRoomRequireApproval
+        requireApproval: newRoomRequireApproval,
+        allowGuestControl: newRoomAllowGuestControl
       });
       if (created) {
         setCreateModalOpen(false);
@@ -1227,6 +1221,58 @@ export const FriendsView: React.FC = () => {
                         <span>Код: {activeRoom.id}</span>
                         <Copy className="w-3 h-3" />
                       </button>
+                      {isRoomHost ? (
+                        <button
+                          type="button"
+                          onClick={() => setRoomAllowGuestControl(!isRoomCollaborative(activeRoom))}
+                          title={
+                            isRoomCollaborative(activeRoom)
+                              ? 'Нажмите, чтобы переключить на «Только хост»'
+                              : 'Нажмите, чтобы разрешить управление всем участникам'
+                          }
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                            isRoomCollaborative(activeRoom)
+                              ? isLightTheme
+                                ? 'bg-emerald-600/12 hover:bg-emerald-600/20 border-emerald-600/30 text-emerald-700'
+                                : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300'
+                              : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.10] text-zinc-200'
+                          }`}
+                        >
+                          {isRoomCollaborative(activeRoom) ? (
+                            <>
+                              <Users className="w-3 h-3" />
+                              <span>Общее управление</span>
+                            </>
+                          ) : (
+                            <>
+                              <Crown className="w-3 h-3 text-amber-400" />
+                              <span>Только хост</span>
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
+                            isRoomCollaborative(activeRoom)
+                              ? isLightTheme
+                                ? 'bg-emerald-600/12 border-emerald-600/30 text-emerald-700'
+                                : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                              : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
+                          }`}
+                        >
+                          {isRoomCollaborative(activeRoom) ? (
+                            <>
+                              <Users className="w-3 h-3" />
+                              <span>Общее управление · вы можете менять треки</span>
+                            </>
+                          ) : (
+                            <>
+                              <Crown className="w-3 h-3 text-amber-400" />
+                              <span>Управляет только хост</span>
+                            </>
+                          )}
+                        </span>
+                      )}
                       <span>· {activeRoom.is_public ? 'Публичная' : 'По коду'}</span>
                       <span>
                         · {Math.max(1, roomParticipants.length)}/
@@ -1237,14 +1283,18 @@ export const FriendsView: React.FC = () => {
 
                   <button
                     onClick={() => leaveListeningRoom()}
-                    className="px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/25 text-rose-300 text-xs font-semibold flex items-center gap-2 transition-colors"
+                    className={`px-4 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors ${
+                      isLightTheme
+                        ? 'bg-rose-600/10 hover:bg-rose-600/18 border-rose-600/25 text-rose-700'
+                        : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/25 text-rose-300'
+                    }`}
                   >
                     <LogOut className="w-3.5 h-3.5" />
                     <span>{isRoomHost ? 'Закрыть комнату' : 'Покинуть'}</span>
                   </button>
                 </div>
 
-                {guestLocalPaused && !isRoomHost && (
+                {guestLocalPaused && !isRoomHost && !isRoomCollaborative(activeRoom) && (
                   <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300">
                     <PauseCircle className="w-4 h-4 shrink-0" />
                     <span>Вы поставили локальную паузу — нажмите Play для синхронизации</span>
@@ -1282,11 +1332,7 @@ export const FriendsView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setCreateModalOpen(true)}
-                  className={`h-12 px-5 rounded-2xl text-xs font-semibold flex items-center justify-center gap-2 shrink-0 transition-all ${
-                    isLightTheme
-                      ? 'bg-black text-white hover:bg-zinc-800'
-                      : 'bg-white text-black hover:bg-zinc-200'
-                  }`}
+                  className="h-12 px-5 rounded-2xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold flex items-center justify-center gap-2 shrink-0 transition-all"
                 >
                   <Plus className="w-4 h-4" />
                   <span>Создать комнату</span>
@@ -1395,9 +1441,21 @@ export const FriendsView: React.FC = () => {
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <div className="text-sm font-bold text-white truncate">{room.title || `Комната ${room.host_name}`}</div>
-                            <div className="text-[11px] text-zinc-400 mt-0.5 flex items-center gap-1.5">
+                            <div className="text-[11px] text-zinc-400 mt-0.5 flex flex-wrap items-center gap-1.5">
                               <Crown className="w-3 h-3 text-amber-400 shrink-0" />
                               <span className="truncate">{room.host_name || 'Хост'}</span>
+                              {isRoomCollaborative(room) && (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
+                                    isLightTheme
+                                      ? 'bg-emerald-600/12 text-emerald-700'
+                                      : 'bg-emerald-500/15 text-emerald-400'
+                                  }`}
+                                >
+                                  <Users className="w-2.5 h-2.5" />
+                                  Общее
+                                </span>
+                              )}
                               {room.require_approval && <Shield className="w-3 h-3 text-zinc-400" />}
                             </div>
                           </div>
@@ -1426,7 +1484,7 @@ export const FriendsView: React.FC = () => {
                           </div>
                         </div>
 
-                        {room.track_json && (
+                        {isRoomPlayableTrack(room.track_json) && (
                           <div className="flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.04] border border-white/[0.06]">
                             <div className="w-8 h-8 rounded-lg overflow-hidden bg-zinc-900 shrink-0">
                               {room.track_json.coverUrl ? (
@@ -1447,10 +1505,10 @@ export const FriendsView: React.FC = () => {
                           onClick={() => handleJoinRoom(room.id)}
                           className={`w-full py-2 rounded-xl text-xs font-semibold transition-all ${
                             isMine
-                              ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 cursor-default'
-                              : isLightTheme
-                                ? 'bg-black text-white hover:bg-zinc-800'
-                                : 'bg-white text-black hover:bg-zinc-200'
+                              ? isLightTheme
+                                ? 'bg-emerald-600/12 text-emerald-700 border border-emerald-600/30 cursor-default'
+                                : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 cursor-default'
+                              : 'bg-white text-black hover:bg-zinc-200'
                           }`}
                         >
                           {isMine ? 'Вы в этой комнате' : room.require_approval ? 'Запросить вход' : 'Войти'}
@@ -1466,112 +1524,24 @@ export const FriendsView: React.FC = () => {
       </div>
 
       {/* ==================== CREATE ROOM MODAL ==================== */}
-      {createModalOpen &&
-        createPortal(
-          <div
-            onClick={() => setCreateModalOpen(false)}
-            className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-md flex items-center justify-center p-4"
-          >
-            <motion.form
-              initial={{ opacity: 0, scale: 0.95, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              onClick={(e) => e.stopPropagation()}
-              onSubmit={handleCreateRoomSubmit}
-              className="w-full max-w-md rounded-3xl mono-surface border border-white/15 p-6 space-y-5 shadow-2xl"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-lg font-bold text-white">Создать комнату</h3>
-                <button
-                  type="button"
-                  onClick={() => setCreateModalOpen(false)}
-                  className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-zinc-400">Название комнаты</label>
-                <input
-                  type="text"
-                  value={newRoomTitle}
-                  onChange={(e) => setNewRoomTitle(e.target.value)}
-                  placeholder={`Комната ${user.displayName}`}
-                  className="w-full h-11 px-3.5 rounded-xl bg-white/[0.06] border border-white/[0.12] text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-white/35"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-zinc-400">Максимум участников</label>
-                <div className="grid grid-cols-6 gap-1.5">
-                  {MAX_MEMBERS_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => setNewRoomMaxMembers(opt.value)}
-                      className={`py-2 rounded-xl text-xs font-semibold border transition-all ${
-                        newRoomMaxMembers === opt.value
-                          ? 'bg-white text-black border-white'
-                          : 'bg-white/[0.04] text-zinc-300 border-white/[0.10] hover:bg-white/[0.08]'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setNewRoomIsPublic(true)}
-                  className={`p-3 rounded-xl border text-left transition-all ${
-                    newRoomIsPublic
-                      ? 'bg-white text-black border-white'
-                      : 'bg-white/[0.04] text-zinc-300 border-white/[0.10]'
-                  }`}
-                >
-                  <Globe className="w-4 h-4 mb-1" />
-                  <div className="text-xs font-semibold">Публичная</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setNewRoomIsPublic(false)}
-                  className={`p-3 rounded-xl border text-left transition-all ${
-                    !newRoomIsPublic
-                      ? 'bg-white text-black border-white'
-                      : 'bg-white/[0.04] text-zinc-300 border-white/[0.10]'
-                  }`}
-                >
-                  <Lock className="w-4 h-4 mb-1" />
-                  <div className="text-xs font-semibold">По коду</div>
-                </button>
-              </div>
-
-              <label className="flex items-center justify-between p-3 rounded-xl bg-white/[0.04] border border-white/[0.08] cursor-pointer">
-                <div className="flex items-center gap-2 text-xs text-zinc-200">
-                  <Shield className="w-4 h-4 text-zinc-400" />
-                  <span>Вход только по одобрению</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={newRoomRequireApproval}
-                  onChange={(e) => setNewRoomRequireApproval(e.target.checked)}
-                  className="accent-white w-4 h-4"
-                />
-              </label>
-
-              <button
-                type="submit"
-                disabled={roomBusy}
-                className="w-full h-11 rounded-xl bg-white text-black hover:bg-zinc-200 font-semibold text-xs flex items-center justify-center gap-2 transition-colors"
-              >
-                {roomBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Создать и запустить'}
-              </button>
-            </motion.form>
-          </div>,
-          document.body
-        )}
+      <CreateRoomModal
+        open={createModalOpen}
+        isLightTheme={isLightTheme}
+        defaultTitlePlaceholder={`Комната ${user.displayName}`}
+        title={newRoomTitle}
+        onTitleChange={setNewRoomTitle}
+        maxMembers={newRoomMaxMembers}
+        onMaxMembersChange={setNewRoomMaxMembers}
+        isPublic={newRoomIsPublic}
+        onIsPublicChange={setNewRoomIsPublic}
+        allowGuestControl={newRoomAllowGuestControl}
+        onAllowGuestControlChange={setNewRoomAllowGuestControl}
+        requireApproval={newRoomRequireApproval}
+        onRequireApprovalChange={setNewRoomRequireApproval}
+        busy={roomBusy}
+        onClose={() => setCreateModalOpen(false)}
+        onSubmit={handleCreateRoomSubmit}
+      />
       {/* Confirmation Modal for Removing Friend / Inviting to Room */}
       <ConfirmModal
         open={Boolean(pendingConfirm)}

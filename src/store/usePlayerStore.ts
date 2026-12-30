@@ -31,7 +31,10 @@ import {
   getAcceptedSharedPlaylists,
   getCloudCurrentUser,
   getMyHostedRoom,
+  getRoomMeta,
   getRoomParticipants,
+  isRoomCollaborative,
+  isRoomPlayableTrack,
   ListeningRoom,
   logoutCloud,
   markCloudOfflineBeacon,
@@ -42,6 +45,9 @@ import {
   pushCloudFollowedArtists,
   pushCloudHistory,
   pushCloudLikes,
+  RoomChannelHandle,
+  RoomControlEvent,
+  RoomMeta,
   saveCloudArtistExploration,
   saveCurrentAccountSession,
   SavedAccountEntry,
@@ -233,7 +239,9 @@ interface PlayerState {
     maxMembers?: number;
     isPublic?: boolean;
     requireApproval?: boolean;
+    allowGuestControl?: boolean;
   }) => Promise<ListeningRoom | null>;
+  setRoomAllowGuestControl: (allow: boolean) => Promise<void>;
   joinListeningRoom: (roomId: string, bypassApproval?: boolean) => Promise<void>;
   leaveListeningRoom: () => Promise<void>;
   restoreHostedRoom: () => Promise<void>;
@@ -296,21 +304,43 @@ let activeTrackRecordedPlay = false;
 let activeTrackUnlockedTasteMap = false;
 let liveStatsTickCounter = 0;
 let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
-let roomUnsub: (() => void) | null = null;
+let roomHandle: RoomChannelHandle | null = null;
 let hostHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let hostSuppressHeartbeatUntil = 0;
 let guestApplyFn: ((r: ListeningRoom | null, forceReload?: boolean) => Promise<void>) | null = null;
 let sharedPlUnsub: (() => void) | null = null;
 let applyingRemoteRoomDepth = 0;
 const isApplyingRemoteRoom = () => applyingRemoteRoomDepth > 0;
+const seenRoomControlIds = new Set<string>();
 let restoredPendingLoad = false;
 let restoredSeekSec = 0;
 let artistProfileSeq = 0;
+
+function rememberControlId(id: string): void {
+  if (!id) return;
+  seenRoomControlIds.add(id);
+  if (seenRoomControlIds.size > 100) {
+    const first = seenRoomControlIds.values().next().value;
+    if (first) seenRoomControlIds.delete(first);
+  }
+}
+
+function makeControlId(): string {
+  return `ctrl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
 
 function stopHostHeartbeat(): void {
   if (hostHeartbeatTimer) {
     clearInterval(hostHeartbeatTimer);
     hostHeartbeatTimer = null;
   }
+}
+
+function canControlRoom(s: Pick<PlayerState, 'activeRoom' | 'isRoomHost'>): boolean {
+  if (!s.activeRoom) return true;
+  if (isApplyingRemoteRoom()) return true;
+  if (s.isRoomHost) return true;
+  return isRoomCollaborative(s.activeRoom);
 }
 
 function resolveLocalLikeState(library: Track[], track: Track, trustIncomingLike: boolean): boolean {
@@ -327,16 +357,30 @@ function buildRoomBroadcastTrack(
   track: Track | null,
   audioFx: PlayerState['audioFx'],
   playbackRate: number,
-  preservePitch: boolean
+  preservePitch: boolean,
+  meta?: RoomMeta
 ): Track | null {
-  if (!track) return null;
-  // If host plays a local-only file, give guests a playable stream query so it still plays for everyone!
+  const roomMeta: RoomMeta = {
+    allowGuestControl: Boolean(meta?.allowGuestControl),
+    ...(meta?.lastControlId ? { lastControlId: meta.lastControlId } : {}),
+    ...(meta?.lastActorId ? { lastActorId: meta.lastActorId } : {}),
+    ...(meta?.lastActorName ? { lastActorName: meta.lastActorName } : {})
+  };
+  if (!track || (track as any)._metaOnly) {
+    // Sentinel metadata object so allowGuestControl is preserved even before a track is playing
+    return {
+      _metaOnly: true,
+      _roomMeta: roomMeta,
+      _roomFx: { audioFx, playbackRate, preservePitch }
+    } as any;
+  }
+  // If host/guest plays a local-only file, give others a playable stream query so it still plays for everyone!
   const needsRemoteFallback = !track.sourceUrl || track.source === 'local';
   const safeSource: Track['source'] = needsRemoteFallback ? 'soundcloud' : track.source;
   const safeSourceUrl = needsRemoteFallback
     ? `chart://${`${track.artist || ''} ${track.title || ''}`.trim()}`
     : track.sourceUrl;
-  // Never leak host's personal like/local-file flags into shared Listen Together room state
+  // Never leak personal like/local-file flags into shared Listen Together room state
   return {
     ...track,
     source: safeSource,
@@ -344,6 +388,7 @@ function buildRoomBroadcastTrack(
     isLiked: false,
     localPath: null,
     isOfflineReady: false,
+    _roomMeta: roomMeta,
     _roomFx: { audioFx, playbackRate, preservePitch }
   } as any;
 }
@@ -355,7 +400,7 @@ function computeLiveRoomPosition(r: ListeningRoom): number {
   if (!Number.isFinite(updatedMs)) return basePos;
   const elapsedSec = Math.max(0, (Date.now() - updatedMs) / 1000);
   const rawPos = basePos + Math.min(elapsedSec, 600);
-  const dur = Number(r.track_json?.duration) || 0;
+  const dur = isRoomPlayableTrack(r.track_json) ? Number(r.track_json.duration) || 0 : 0;
   return dur > 5 ? Math.min(Math.max(0, dur - 1), rawPos) : rawPos;
 }
 
@@ -622,11 +667,21 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
     },
     onEnded: () => {
-      const { repeat, currentTrack, sleepTimerTrackEnd, activeRoom, isRoomHost } = get();
-      // Guest in a Listen Together room waits for host's next track instead of triggering guest-blocked nextTrack toast
-      if (activeRoom && !isRoomHost) {
-        set({ isPlaying: false });
-        return;
+      const { repeat, currentTrack, sleepTimerTrackEnd, activeRoom, isRoomHost, user } = get();
+      // In a Listen Together room, only the single queue owner auto-advances on track end
+      // (Host in host-only mode, or the participant who started the current track/queue in collaborative mode)
+      if (activeRoom) {
+        const meta = getRoomMeta(activeRoom);
+        const collab = Boolean(meta.allowGuestControl);
+        const isQueueOwner = collab
+          ? meta.lastActorId
+            ? meta.lastActorId === user?.id
+            : isRoomHost
+          : isRoomHost;
+        if (!isQueueOwner) {
+          set({ isPlaying: false });
+          return;
+        }
       }
       if (sleepTimerTrackEnd) {
         audioEngine.pause();
@@ -640,13 +695,25 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         activeTrackUnlockedTasteMap = false;
         audioEngine.seek(0);
         audioEngine.resume().catch(() => {});
+        if (activeRoom && canControlRoom({ activeRoom, isRoomHost }) && !isApplyingRemoteRoom()) {
+          emitRoomControl('seek', currentTrack, true, 0);
+        }
       } else {
         get().nextTrack(false);
       }
     },
     onNearEnd: () => {
-      const { repeat, activeRoom, isRoomHost } = get();
-      if (activeRoom && !isRoomHost) return;
+      const { repeat, activeRoom, isRoomHost, user } = get();
+      if (activeRoom) {
+        const meta = getRoomMeta(activeRoom);
+        const collab = Boolean(meta.allowGuestControl);
+        const isQueueOwner = collab
+          ? meta.lastActorId
+            ? meta.lastActorId === user?.id
+            : isRoomHost
+          : isRoomHost;
+        if (!isQueueOwner) return;
+      }
       if (repeat !== 'one') {
         get().nextTrack(true);
       }
@@ -674,6 +741,400 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
     onError: (msg) => set({ toastMessage: msg, isLoadingTrack: false })
   });
+
+  // Unified Listen Together broadcaster: works for Host (instant Broadcast + DB persist)
+  // AND for Guests in collaborative mode (`allowGuestControl = true` -> instant Broadcast relayed & persisted by Host).
+  const emitRoomControl = (
+    action: RoomControlEvent['action'],
+    track: Track | null,
+    isPlaying: boolean,
+    posSec: number,
+    overrides?: {
+      audioFx?: PlayerState['audioFx'];
+      playbackRate?: number;
+      preservePitch?: boolean;
+      allowGuestControl?: boolean;
+    }
+  ) => {
+    const s = get();
+    const rm = s.activeRoom;
+    const u = s.user;
+    if (!rm || !u || isApplyingRemoteRoom()) return;
+    if (!s.isRoomHost && !isRoomCollaborative(rm)) return;
+
+    const allowGuestControl =
+      overrides?.allowGuestControl !== undefined
+        ? overrides.allowGuestControl
+        : isRoomCollaborative(rm);
+    const controlId = makeControlId();
+    rememberControlId(controlId);
+
+    const effFx = overrides?.audioFx ?? s.audioFx;
+    const effRate = overrides?.playbackRate ?? s.playbackRate;
+    const effPitch = overrides?.preservePitch ?? s.preservePitch;
+    const senderName = u.displayName || u.username || 'Участник';
+    const payloadTrack = buildRoomBroadcastTrack(track, effFx, effRate, effPitch, {
+      allowGuestControl,
+      lastControlId: controlId,
+      lastActorId: u.id,
+      lastActorName: senderName
+    });
+
+    const safePos = Number.isFinite(posSec) && posSec >= 0 ? posSec : 0;
+    const ev: RoomControlEvent = {
+      controlId,
+      roomId: rm.id,
+      senderId: u.id,
+      senderName,
+      action,
+      track: payloadTrack,
+      isPlaying,
+      posSec: safePos,
+      sentAt: Date.now(),
+      allowGuestControl
+    };
+
+    // Keep local activeRoom metadata immediately in sync
+    set((cur) => ({
+      activeRoom: cur.activeRoom
+        ? {
+            ...cur.activeRoom,
+            track_json: payloadTrack,
+            is_playing: isPlaying,
+            position_sec: safePos,
+            updated_at: new Date().toISOString()
+          }
+        : null
+    }));
+
+    // 1. Instant <40ms Realtime Broadcast to everyone in the room
+    roomHandle?.sendControl(ev).catch(() => {});
+
+    // 2. Host persists to Supabase DB with 3x retry (for late joiners + 3.5s safety-net polling)
+    if (s.isRoomHost) {
+      updateListeningRoom(rm.id, payloadTrack, isPlaying, safePos).catch(() => {});
+    }
+  };
+
+  // Unified Listen Together session binder (shared by hostListeningRoom, restoreHostedRoom & joinListeningRoom)
+  const attachRoomSession = async (initialRoom: ListeningRoom, isHost: boolean) => {
+    stopHostHeartbeat();
+    guestApplyFn = null;
+    if (roomHandle) {
+      roomHandle.unsubscribe();
+      roomHandle = null;
+    }
+
+    let syncSeq = 0;
+    let syncRunning = false;
+    let pendingRoom: { r: ListeningRoom | null; forceReload: boolean; actorToast?: string } | null = null;
+    let lastLoadedTrackKey = '';
+
+    const runApplySingle = async (
+      r: ListeningRoom | null,
+      forceReload = false,
+      actorToast?: string
+    ) => {
+      const mySeq = ++syncSeq;
+      if (!r) {
+        get().setToast('Хост закрыл комнату');
+        await get().leaveListeningRoom();
+        return;
+      }
+      if (get().activeRoom?.id !== r.id) return;
+
+      const incomingMeta = getRoomMeta(r);
+      const prevCollab = isRoomCollaborative(get().activeRoom);
+      const nextCollab = Boolean(incomingMeta.allowGuestControl);
+
+      set((s) => ({
+        activeRoom: {
+          ...r,
+          members_count: Math.max(1, s.roomParticipants.length || r.members_count || 1)
+        }
+      }));
+
+      // Notify guests if host switched control mode live
+      if (!isHost && prevCollab !== nextCollab && !forceReload) {
+        if (nextCollab && get().guestLocalPaused) {
+          set({ guestLocalPaused: false });
+        }
+        get().setToast(
+          nextCollab
+            ? 'Хост включил общее управление — теперь любой участник может включать треки'
+            : 'Хост переключил комнату в режим «Только хост»'
+        );
+      }
+
+      // In host-only mode, if guest intentionally paused locally, keep their local pause until they hit Play
+      if (!isHost && !nextCollab && get().guestLocalPaused) return;
+
+      applyingRemoteRoomDepth++;
+      try {
+        const rFx = (r.track_json as any)?._roomFx;
+        if (rFx && rFx.audioFx) {
+          const rate = Number(rFx.playbackRate) || 1.0;
+          const pitch = rFx.preservePitch !== undefined ? Boolean(rFx.preservePitch) : true;
+          audioEngine.setPlaybackRate(rate, pitch);
+          audioEngine.setAudioFx({
+            reverb: Boolean(rFx.audioFx.reverb),
+            reverbAmount: Number(rFx.audioFx.reverbAmount) || 0.48,
+            bassBoost: Boolean(rFx.audioFx.bassBoost),
+            bassDb: Number(rFx.audioFx.bassDb) || 8.5,
+            audio8D: Boolean(rFx.audioFx.audio8D),
+            speed8D: Number(rFx.audioFx.speed8D) || 0.16
+          });
+          set({ audioFx: rFx.audioFx, playbackRate: rate, preservePitch: pitch });
+        }
+
+        if (isRoomPlayableTrack(r.track_json)) {
+          // Local-only files on another user's PC cannot be streamed remotely
+          if (r.track_json.source === 'local' && !r.track_json.sourceUrl) {
+            if (actorToast) {
+              get().setToast(`${actorToast} (локальный файл недоступен для стриминга)`);
+            }
+            return;
+          }
+
+          const incomingTrack: Track = {
+            ...r.track_json,
+            isLiked: resolveLocalLikeState(get().library, r.track_json, false),
+            localPath: null,
+            isOfflineReady: false
+          };
+          const cur = get().currentTrack;
+          const incomingKey = `${incomingTrack.id}::${incomingTrack.sourceUrl || ''}`;
+          const curKey = cur ? `${cur.id}::${cur.sourceUrl || ''}` : '';
+          const isSameTrack = Boolean(cur && curKey === incomingKey && !restoredPendingLoad);
+          const needsInitialLoad =
+            forceReload &&
+            r.is_playing &&
+            audioEngine.isPaused() &&
+            audioEngine.getCurrentTime() < 0.2 &&
+            !get().isLoadingTrack;
+          const trackChanged = !isSameTrack || (lastLoadedTrackKey === '' && needsInitialLoad) || needsInitialLoad;
+
+          if (trackChanged) {
+            lastLoadedTrackKey = incomingKey;
+            restoredPendingLoad = false;
+            restoredSeekSec = 0;
+            if (actorToast) get().setToast(actorToast);
+            await get().playTrack(incomingTrack, [incomingTrack]);
+            if (pendingRoom || mySeq !== syncSeq || get().activeRoom?.id !== r.id) return;
+            if (!isHost && !nextCollab && get().guestLocalPaused) return;
+          } else {
+            lastLoadedTrackKey = incomingKey;
+            if (actorToast) get().setToast(actorToast);
+          }
+
+          const targetPos = computeLiveRoomPosition(r);
+          const curTime = audioEngine.getCurrentTime();
+          const drift = Math.abs(curTime - targetPos);
+          if (drift > 2.2) {
+            audioEngine.seek(targetPos);
+            set({ currentTime: targetPos });
+          }
+
+          if (r.is_playing && (audioEngine.isPaused() || !get().isPlaying)) {
+            await audioEngine.resume().catch(() => {});
+          } else if (!r.is_playing && (!audioEngine.isPaused() || get().isPlaying)) {
+            audioEngine.pause();
+          }
+        }
+      } finally {
+        applyingRemoteRoomDepth = Math.max(0, applyingRemoteRoomDepth - 1);
+      }
+    };
+
+    const applyRoomState = async (
+      r: ListeningRoom | null,
+      forceReload = false,
+      actorToast?: string
+    ) => {
+      pendingRoom = { r, forceReload, actorToast };
+      if (syncRunning) return;
+      syncRunning = true;
+      try {
+        while (pendingRoom) {
+          const next = pendingRoom;
+          pendingRoom = null;
+          await runApplySingle(next.r, next.forceReload, next.actorToast);
+        }
+      } finally {
+        syncRunning = false;
+      }
+    };
+
+    guestApplyFn = (r, forceReload) => applyRoomState(r, Boolean(forceReload));
+
+    const handleControlEvent = async (ev: RoomControlEvent) => {
+      const curState = get();
+      const curRoom = curState.activeRoom;
+      if (!curRoom || curRoom.id !== ev.roomId) return;
+      if (ev.senderId === curState.user?.id) return;
+      if (seenRoomControlIds.has(ev.controlId)) return;
+      rememberControlId(ev.controlId);
+
+      const isFromHost = ev.senderId === curRoom.host_id;
+      const collaborativeNow = isRoomCollaborative(curRoom);
+
+      // Security & permission check: in host-only mode, ONLY accept control events from the room's host!
+      if (!isFromHost && !collaborativeNow) return;
+
+      // Mode change from host
+      if (ev.action === 'mode' && isFromHost && ev.allowGuestControl !== undefined) {
+        const nextAllow = Boolean(ev.allowGuestControl);
+        set((s) => ({
+          guestLocalPaused: nextAllow ? false : s.guestLocalPaused,
+          activeRoom: s.activeRoom
+            ? {
+                ...s.activeRoom,
+                track_json: buildRoomBroadcastTrack(
+                  isRoomPlayableTrack(s.activeRoom.track_json) ? s.activeRoom.track_json : s.currentTrack,
+                  s.audioFx,
+                  s.playbackRate,
+                  s.preservePitch,
+                  { allowGuestControl: nextAllow, lastControlId: ev.controlId }
+                )
+              }
+            : null
+        }));
+        get().setToast(
+          nextAllow
+            ? 'Хост включил общее управление — теперь любой участник может включать треки'
+            : 'Хост переключил комнату в режим «Только хост»'
+        );
+        return;
+      }
+
+      // If we are the Host receiving a collaborative guest action, verify sender is a room participant
+      // and immediately persist to Supabase DB so late joiners + 3.5s pollers stay in sync!
+      if (isHost && !isFromHost) {
+        let participants = get().roomParticipants;
+        if (!participants.some((p) => p.id === ev.senderId)) {
+          participants = await getRoomParticipants(curRoom.id).catch(() => participants);
+          set({ roomParticipants: participants });
+        }
+        if (participants.length > 0 && !participants.some((p) => p.id === ev.senderId)) {
+          return;
+        }
+        hostSuppressHeartbeatUntil = Date.now() + 8000;
+        const persistTrack = ev.track
+          ? ({
+              ...ev.track,
+              _roomMeta: {
+                ...((ev.track as any)._roomMeta || {}),
+                allowGuestControl: true,
+                lastControlId: ev.controlId,
+                lastActorId: ev.senderId,
+                lastActorName: ev.senderName
+              }
+            } as any)
+          : curRoom.track_json;
+        updateListeningRoom(curRoom.id, persistTrack, ev.isPlaying, ev.posSec).catch(() => {});
+      }
+
+      const synthRoom: ListeningRoom = {
+        ...curRoom,
+        track_json: ev.track || curRoom.track_json,
+        is_playing: ev.isPlaying,
+        position_sec: ev.posSec,
+        updated_at: new Date(ev.sentAt || Date.now()).toISOString()
+      };
+
+      const actorToast =
+        ev.action === 'play' && isRoomPlayableTrack(ev.track)
+          ? `${ev.senderName} включил: ${ev.track.title}`
+          : ev.action === 'toggle'
+            ? ev.isPlaying
+              ? `${ev.senderName} возобновил воспроизведение`
+              : `${ev.senderName} поставил на паузу`
+            : ev.action === 'seek'
+              ? `${ev.senderName} перемотал трек`
+              : undefined;
+
+      // In collaborative mode, a remote action clears guestLocalPaused so everyone stays synced
+      if (collaborativeNow && get().guestLocalPaused) {
+        set({ guestLocalPaused: false });
+      }
+
+      void applyRoomState(synthRoom, ev.action === 'play', actorToast);
+    };
+
+    if (!isHost) {
+      await applyRoomState(initialRoom, true);
+    }
+
+    roomHandle = subscribeToListeningRoom(
+      initialRoom.id,
+      (updated) => {
+        if (!updated) {
+          stopHostHeartbeat();
+          if (isHost) {
+            set({ activeRoom: null, roomParticipants: [], isRoomHost: false, guestLocalPaused: false });
+            setMyActiveRoom(null);
+          } else {
+            void applyRoomState(null, false);
+          }
+          return;
+        }
+        if (isHost) {
+          // Host keeps its own playback authoritative unless a guest sent a broadcast control event
+          set((s) => ({
+            activeRoom: s.activeRoom
+              ? {
+                  ...s.activeRoom,
+                  members_count: Math.max(1, s.roomParticipants.length || updated.members_count || 1)
+                }
+              : updated
+          }));
+          return;
+        }
+        // Guest safety-net DB sync: skip if we already applied this exact controlId via instant broadcast!
+        const meta = getRoomMeta(updated);
+        if (meta.lastControlId && seenRoomControlIds.has(meta.lastControlId)) {
+          set((s) => ({
+            activeRoom: {
+              ...updated,
+              members_count: Math.max(1, s.roomParticipants.length || updated.members_count || 1)
+            }
+          }));
+          return;
+        }
+        if (meta.lastControlId) rememberControlId(meta.lastControlId);
+        void applyRoomState(updated, false);
+      },
+      (ev) => {
+        void handleControlEvent(ev);
+      }
+    );
+
+    if (isHost) {
+      hostHeartbeatTimer = setInterval(() => {
+        const st = get();
+        if (!st.activeRoom || !st.isRoomHost || st.activeRoom.id !== initialRoom.id) {
+          stopHostHeartbeat();
+          return;
+        }
+        if (isApplyingRemoteRoom() || st.isLoadingTrack || Date.now() < hostSuppressHeartbeatUntil) return;
+        const curMeta = getRoomMeta(st.activeRoom);
+        const allowGuestControl = Boolean(curMeta.allowGuestControl);
+        const fxTrack = buildRoomBroadcastTrack(
+          st.currentTrack,
+          st.audioFx,
+          st.playbackRate,
+          st.preservePitch,
+          {
+            allowGuestControl,
+            lastControlId: curMeta.lastControlId,
+            lastActorId: curMeta.lastActorId,
+            lastActorName: curMeta.lastActorName
+          }
+        );
+        updateListeningRoom(initialRoom.id, fxTrack, st.isPlaying, audioEngine.getCurrentTime()).catch(() => {});
+      }, 15000);
+    }
+  };
 
   return {
     appReady: false,
@@ -1104,6 +1565,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     startWave: async (mood) => {
+      if (!canControlRoom(get())) {
+        get().setToast('Вы в комнате — треками управляет только хост');
+        return;
+      }
       const targetMood = mood ?? get().waveMood;
       const targetLang = get().waveLanguage || 'auto';
       if (!window.norzi) return;
@@ -1125,6 +1590,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     startWaveByTrack: async (seedTrack) => {
+      if (!canControlRoom(get())) {
+        get().setToast('Вы в комнате — треками управляет только хост');
+        return;
+      }
       if (!window.norzi) return;
       set({ isWaveLoading: true, isWaveActive: true, waveSeedTrack: seedTrack, activeView: 'home' });
       get().setToast(`Запускаем волну по треку «${seedTrack.title}»...`);
@@ -1203,7 +1672,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       restoredPendingLoad = false;
       restoredSeekSec = 0;
       const { isOnline, crossfadeSec, activeRoom, isRoomHost } = get();
-      if (activeRoom && !isRoomHost && !isApplyingRemoteRoom()) {
+      if (!canControlRoom({ activeRoom, isRoomHost })) {
         get().setToast('Только хост может менять треки в комнате. Выйдите из комнаты, чтобы включить свой трек.');
         return;
       }
@@ -1255,11 +1724,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
 
       syncMediaSessionMetadata(resolvedTrack);
-      // Host broadcasts immediately on track selection so guests begin loading in parallel without lag
-      if (activeRoom && isRoomHost && !isApplyingRemoteRoom()) {
-        const s0 = get();
-        const earlyFxTrack = buildRoomBroadcastTrack(resolvedTrack, s0.audioFx, s0.playbackRate, s0.preservePitch);
-        updateListeningRoom(activeRoom.id, earlyFxTrack, true, 0).catch(() => {});
+      // Broadcast immediately on track selection (Host OR Guest in collaborative mode) so everyone loads in parallel
+      if (activeRoom && canControlRoom({ activeRoom, isRoomHost }) && !isApplyingRemoteRoom()) {
+        emitRoomControl('play', resolvedTrack, true, 0);
       }
       extractCoverPalette(resolvedTrack.coverUrl).then((coverPalette) => {
         if (playSeq === myPlaySeq) {
@@ -1309,7 +1776,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             updateCloudPresence(track, true, room?.id).catch(() => {});
             if (room && get().isRoomHost && !isApplyingRemoteRoom()) {
               const s = get();
-              const fxTrack = buildRoomBroadcastTrack(resolvedTrack, s.audioFx, s.playbackRate, s.preservePitch);
+              const fxTrack = buildRoomBroadcastTrack(resolvedTrack, s.audioFx, s.playbackRate, s.preservePitch, {
+                allowGuestControl: isRoomCollaborative(room),
+                lastControlId: getRoomMeta(room).lastControlId,
+                lastActorId: curUser.id,
+                lastActorName: curUser.displayName || curUser.username
+              });
               updateListeningRoom(room.id, fxTrack, true, 0).catch(() => {});
             }
           }
@@ -1392,8 +1864,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     togglePlay: async () => {
       const { currentTrack, library, activeRoom, isRoomHost, guestLocalPaused } = get();
 
-      // In a Listen Together room, a Guest can ONLY pause/resume locally for themselves!
-      if (activeRoom && !isRoomHost && !isApplyingRemoteRoom()) {
+      // In a Host-Only room, a Guest can ONLY pause/resume locally for themselves!
+      // In a Collaborative room (`allowGuestControl = true`), pause/resume toggles playback for EVERYONE!
+      if (activeRoom && !isRoomHost && !isRoomCollaborative(activeRoom) && !isApplyingRemoteRoom()) {
         if (!guestLocalPaused && get().isPlaying) {
           audioEngine.pause();
           set({ guestLocalPaused: true });
@@ -1430,6 +1903,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         if (resumeAt > 0.5) {
           audioEngine.seek(resumeAt);
           set({ currentTime: resumeAt });
+          const { activeRoom: rmNow, isRoomHost: hostNow } = get();
+          if (rmNow && canControlRoom({ activeRoom: rmNow, isRoomHost: hostNow }) && !isApplyingRemoteRoom()) {
+            emitRoomControl('seek', currentTrack, true, resumeAt);
+          }
         }
         return;
       }
@@ -1446,10 +1923,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const { user: u, activeRoom: rm, isRoomHost: host, currentTrack: ct } = get();
       if (u && ct) {
         updateCloudPresence(ct, targetPlaying, rm?.id).catch(() => {});
-        if (rm && host && !isApplyingRemoteRoom()) {
-          const s = get();
-          const fxTrack = buildRoomBroadcastTrack(ct, s.audioFx, s.playbackRate, s.preservePitch);
-          updateListeningRoom(rm.id, fxTrack, targetPlaying, audioEngine.getCurrentTime()).catch(() => {});
+        if (rm && canControlRoom({ activeRoom: rm, isRoomHost: host }) && !isApplyingRemoteRoom()) {
+          emitRoomControl('toggle', ct, targetPlaying, audioEngine.getCurrentTime());
         }
       }
     },
@@ -1457,7 +1932,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     nextTrack: async (fromCrossfade = false) => {
       const { queue, queueIndex, shuffle, repeat, isOnline, currentTrack, currentTime, duration, isWaveActive, activeRoom, isRoomHost } =
         get();
-      if (activeRoom && !isRoomHost && !isApplyingRemoteRoom()) {
+      if (!canControlRoom({ activeRoom, isRoomHost })) {
         get().setToast('Только хост может переключать треки в комнате');
         return;
       }
@@ -1498,7 +1973,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     prevTrack: async () => {
       const { currentTime, queue, queueIndex, isWaveActive, activeRoom, isRoomHost } = get();
-      if (activeRoom && !isRoomHost && !isApplyingRemoteRoom()) {
+      if (!canControlRoom({ activeRoom, isRoomHost })) {
         get().setToast('Только хост может переключать треки в комнате');
         return;
       }
@@ -1514,7 +1989,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     seek: (sec) => {
       const { activeRoom: rmCheck, isRoomHost: hostCheck } = get();
-      if (rmCheck && !hostCheck && !isApplyingRemoteRoom()) {
+      if (!canControlRoom({ activeRoom: rmCheck, isRoomHost: hostCheck })) {
         get().setToast('Перемоткой в комнате управляет только хост');
         return;
       }
@@ -1530,10 +2005,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       lastSmtcPosUpdate = 0;
       syncMediaSessionPosition(sec, get().duration);
       const { currentTrack, isPlaying, duration, user: u, activeRoom: rm, isRoomHost: host } = get();
-      if (u && rm && host && !isApplyingRemoteRoom()) {
-        const s = get();
-        const fxTrack = buildRoomBroadcastTrack(currentTrack, s.audioFx, s.playbackRate, s.preservePitch);
-        updateListeningRoom(rm.id, fxTrack, isPlaying, sec).catch(() => {});
+      if (u && rm && canControlRoom({ activeRoom: rm, isRoomHost: host }) && !isApplyingRemoteRoom()) {
+        emitRoomControl('seek', currentTrack, isPlaying, sec);
       }
       if (currentTrack && window.norzi) {
         window.norzi.discordUpdatePresence({
@@ -1721,10 +2194,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
               : `Скорость ${clamped}x`;
       get().setToast(label);
       const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
-      if (rm && host && !isApplyingRemoteRoom()) {
-        const s = get();
-        const fxTrack = buildRoomBroadcastTrack(ct, s.audioFx, s.playbackRate, s.preservePitch);
-        updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
+      if (rm && canControlRoom({ activeRoom: rm, isRoomHost: host }) && !isApplyingRemoteRoom()) {
+        emitRoomControl('fx', ct, playing, audioEngine.getCurrentTime());
       }
     },
 
@@ -1754,9 +2225,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
       set({ audioFx: next, playbackRate: rate, preservePitch: pitch });
       const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
-      if (rm && host && !isApplyingRemoteRoom()) {
-        const fxTrack = buildRoomBroadcastTrack(ct, next, rate, pitch);
-        updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
+      if (rm && canControlRoom({ activeRoom: rm, isRoomHost: host }) && !isApplyingRemoteRoom()) {
+        emitRoomControl('fx', ct, playing, audioEngine.getCurrentTime(), {
+          audioFx: next,
+          playbackRate: rate,
+          preservePitch: pitch
+        });
       }
     },
 
@@ -1779,9 +2253,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       });
       set({ audioFx: next, playbackRate: rate, preservePitch: pitch });
       const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
-      if (rm && host && !isApplyingRemoteRoom()) {
-        const fxTrack = buildRoomBroadcastTrack(ct, next, rate, pitch);
-        updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
+      if (rm && canControlRoom({ activeRoom: rm, isRoomHost: host }) && !isApplyingRemoteRoom()) {
+        emitRoomControl('fx', ct, playing, audioEngine.getCurrentTime(), {
+          audioFx: next,
+          playbackRate: rate,
+          preservePitch: pitch
+        });
       }
     },
 
@@ -1808,9 +2285,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ audioFx: clean, playbackRate: 1.0, preservePitch: true });
       get().setToast('Аудио-эффекты сброшены');
       const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
-      if (rm && host && !isApplyingRemoteRoom()) {
-        const fxTrack = buildRoomBroadcastTrack(ct, clean, 1.0, true);
-        updateListeningRoom(rm.id, fxTrack, playing, audioEngine.getCurrentTime()).catch(() => {});
+      if (rm && canControlRoom({ activeRoom: rm, isRoomHost: host }) && !isApplyingRemoteRoom()) {
+        emitRoomControl('fx', ct, playing, audioEngine.getCurrentTime(), {
+          audioFx: clean,
+          playbackRate: 1.0,
+          preservePitch: true
+        });
       }
     },
 
@@ -2081,36 +2561,43 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
       await get().leaveListeningRoom();
       const s = get();
+      const allowGuestControl = Boolean(opts?.allowGuestControl);
       const room = await createListeningRoom({
         hostName: user.displayName || user.username,
         title: opts?.title || `Комната ${user.displayName || user.username}`,
         maxMembers: opts?.maxMembers ?? 10,
         isPublic: opts?.isPublic ?? true,
         requireApproval: opts?.requireApproval ?? false,
-        track: buildRoomBroadcastTrack(currentTrack, s.audioFx, s.playbackRate, s.preservePitch),
+        allowGuestControl,
+        track: buildRoomBroadcastTrack(currentTrack, s.audioFx, s.playbackRate, s.preservePitch, {
+          allowGuestControl,
+          lastActorId: user.id,
+          lastActorName: user.displayName || user.username
+        }),
         isPlaying,
         posSec: audioEngine.getCurrentTime()
       });
       set({ activeRoom: room, isRoomHost: true, guestLocalPaused: false });
       await setMyActiveRoom(room.id);
       await get().refreshRoomParticipants();
-
-      // Keep room position & active track synced every 15s so late-joining or reconnecting guests never drift or miss updates
-      stopHostHeartbeat();
-      hostHeartbeatTimer = setInterval(() => {
-        const st = get();
-        if (!st.activeRoom || !st.isRoomHost || st.activeRoom.id !== room.id) {
-          stopHostHeartbeat();
-          return;
-        }
-        if (st.currentTrack) {
-          const fxTrack = buildRoomBroadcastTrack(st.currentTrack, st.audioFx, st.playbackRate, st.preservePitch);
-          updateListeningRoom(room.id, fxTrack, st.isPlaying, audioEngine.getCurrentTime()).catch(() => {});
-        }
-      }, 15000);
-
-      get().setToast(`Комната «${room.title || room.id}» создана! Код: ${room.id}`);
+      await attachRoomSession(room, true);
+      get().setToast(
+        `Комната «${room.title || room.id}» создана (${allowGuestControl ? 'общее управление' : 'только хост'}) · Код: ${room.id}`
+      );
       return room;
+    },
+
+    setRoomAllowGuestControl: async (allow: boolean) => {
+      const s = get();
+      if (!s.activeRoom || !s.isRoomHost) return;
+      emitRoomControl('mode', s.currentTrack, s.isPlaying, audioEngine.getCurrentTime(), {
+        allowGuestControl: allow
+      });
+      get().setToast(
+        allow
+          ? 'Включено общее управление — любой участник может менять треки'
+          : 'Включён режим «Только хост»'
+      );
     },
 
     refreshRoomParticipants: async () => {
@@ -2132,41 +2619,16 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (get().activeRoom) return;
       const room = await getMyHostedRoom();
       if (!room) return;
-      if (roomUnsub) {
-        roomUnsub();
-        roomUnsub = null;
-      }
-      stopHostHeartbeat();
       await setMyActiveRoom(room.id);
       const participants = await getRoomParticipants(room.id);
+      const synced = { ...room, members_count: Math.max(1, participants.length) };
       set({
-        activeRoom: { ...room, members_count: Math.max(1, participants.length) },
+        activeRoom: synced,
         roomParticipants: participants,
         isRoomHost: true,
         guestLocalPaused: false
       });
-      hostHeartbeatTimer = setInterval(() => {
-        const st = get();
-        if (!st.activeRoom || !st.isRoomHost || st.activeRoom.id !== room.id) {
-          stopHostHeartbeat();
-          return;
-        }
-        if (st.currentTrack) {
-          const fxTrack = buildRoomBroadcastTrack(st.currentTrack, st.audioFx, st.playbackRate, st.preservePitch);
-          updateListeningRoom(room.id, fxTrack, st.isPlaying, audioEngine.getCurrentTime()).catch(() => {});
-        }
-      }, 15000);
-      roomUnsub = subscribeToListeningRoom(room.id, (updated) => {
-        if (!updated) {
-          stopHostHeartbeat();
-          set({ activeRoom: null, roomParticipants: [], isRoomHost: false, guestLocalPaused: false });
-          setMyActiveRoom(null);
-        } else {
-          set((s) => ({
-            activeRoom: { ...updated, members_count: Math.max(1, s.roomParticipants.length || updated.members_count || 1) }
-          }));
-        }
-      });
+      await attachRoomSession(synced, true);
     },
 
     joinListeningRoom: async (roomId, bypassApproval = false) => {
@@ -2206,123 +2668,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         adjustRoomMembers(room.id, 1).catch(() => {});
       }
 
-      // Serialized latest-wins guest sync controller (eliminates overlapping race conditions & dropped track switches!)
-      let syncSeq = 0;
-      let syncRunning = false;
-      let pendingRoom: { r: ListeningRoom | null; forceReload: boolean } | null = null;
-      let lastLoadedTrackKey = '';
-
-      const runApplySingle = async (r: ListeningRoom | null, forceReload = false) => {
-        const mySeq = ++syncSeq;
-        if (!r) {
-          get().setToast('Хост закрыл комнату');
-          await get().leaveListeningRoom();
-          return;
-        }
-        // Ignore stale callbacks after guest left this room
-        if (get().activeRoom?.id !== r.id) return;
-
-        set((s) => ({
-          activeRoom: {
-            ...r,
-            members_count: Math.max(1, s.roomParticipants.length || r.members_count || 1)
-          }
-        }));
-        if (get().isRoomHost) return;
-
-        // If guest intentionally paused locally, keep their local pause until they hit Play
-        if (get().guestLocalPaused) return;
-
-        applyingRemoteRoomDepth++;
-        try {
-          const rFx = (r.track_json as any)?._roomFx;
-          if (rFx && rFx.audioFx) {
-            const rate = Number(rFx.playbackRate) || 1.0;
-            const pitch = rFx.preservePitch !== undefined ? Boolean(rFx.preservePitch) : true;
-            audioEngine.setPlaybackRate(rate, pitch);
-            audioEngine.setAudioFx({
-              reverb: Boolean(rFx.audioFx.reverb),
-              reverbAmount: Number(rFx.audioFx.reverbAmount) || 0.48,
-              bassBoost: Boolean(rFx.audioFx.bassBoost),
-              bassDb: Number(rFx.audioFx.bassDb) || 8.5,
-              audio8D: Boolean(rFx.audioFx.audio8D),
-              speed8D: Number(rFx.audioFx.speed8D) || 0.16
-            });
-            set({ audioFx: rFx.audioFx, playbackRate: rate, preservePitch: pitch });
-          }
-
-          if (r.track_json) {
-            const incomingTrack: Track = {
-              ...r.track_json,
-              isLiked: resolveLocalLikeState(get().library, r.track_json, false),
-              localPath: null,
-              isOfflineReady: false
-            };
-            const cur = get().currentTrack;
-            const incomingKey = `${incomingTrack.id}::${incomingTrack.sourceUrl || ''}`;
-            const curKey = cur ? `${cur.id}::${cur.sourceUrl || ''}` : '';
-            const trackChanged =
-              !cur ||
-              curKey !== incomingKey ||
-              lastLoadedTrackKey !== incomingKey ||
-              (forceReload && r.is_playing && audioEngine.isPaused() && audioEngine.getCurrentTime() < 0.2);
-
-            if (trackChanged) {
-              lastLoadedTrackKey = incomingKey;
-              await get().playTrack(incomingTrack, [incomingTrack]);
-              // If a newer room update arrived while playTrack was loading, abort stale seek/pause!
-              if (pendingRoom || mySeq !== syncSeq || get().activeRoom?.id !== r.id || get().guestLocalPaused) return;
-            }
-
-            const targetPos = computeLiveRoomPosition(r);
-            const curTime = audioEngine.getCurrentTime();
-            const drift = Math.abs(curTime - targetPos);
-            if (drift > 2.2) {
-              audioEngine.seek(targetPos);
-              set({ currentTime: targetPos });
-            }
-
-            if (r.is_playing && (audioEngine.isPaused() || !get().isPlaying)) {
-              await audioEngine.resume().catch(() => {});
-            } else if (!r.is_playing && (!audioEngine.isPaused() || get().isPlaying)) {
-              audioEngine.pause();
-            }
-          }
-        } finally {
-          applyingRemoteRoomDepth = Math.max(0, applyingRemoteRoomDepth - 1);
-        }
-      };
-
-      const applyRoomState = async (r: ListeningRoom | null, forceReload = false) => {
-        pendingRoom = { r, forceReload };
-        if (syncRunning) return;
-        syncRunning = true;
-        try {
-          while (pendingRoom) {
-            const next = pendingRoom;
-            pendingRoom = null;
-            await runApplySingle(next.r, next.forceReload);
-          }
-        } finally {
-          syncRunning = false;
-        }
-      };
-
-      guestApplyFn = applyRoomState;
-      await applyRoomState(room, true);
-      roomUnsub = subscribeToListeningRoom(room.id, (updated) => {
-        void applyRoomState(updated, false);
-      });
-      get().setToast(`Подключено к «${room.title || room.id}» (хост: ${room.host_name})`);
+      await attachRoomSession(syncedRoom, isHost);
+      const modeLabel = isRoomCollaborative(syncedRoom) ? ' · общее управление' : '';
+      get().setToast(`Подключено к «${room.title || room.id}» (хост: ${room.host_name}${modeLabel})`);
     },
 
     leaveListeningRoom: async () => {
       const { activeRoom, isRoomHost } = get();
       stopHostHeartbeat();
       guestApplyFn = null;
-      if (roomUnsub) {
-        roomUnsub();
-        roomUnsub = null;
+      seenRoomControlIds.clear();
+      if (roomHandle) {
+        roomHandle.unsubscribe();
+        roomHandle = null;
       }
       if (activeRoom) {
         await setMyActiveRoom(null);

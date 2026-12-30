@@ -1480,12 +1480,59 @@ export async function removeFriendship(friendshipId: string): Promise<void> {
 }
 
 // ==================== LISTEN TOGETHER (REALTIME ROOMS, PUBLIC ROOMS & INVITES) ====================
+export interface RoomMeta {
+  allowGuestControl?: boolean;
+  lastControlId?: string;
+  lastActorId?: string;
+  lastActorName?: string;
+}
+
+export interface RoomControlEvent {
+  controlId: string;
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  action: 'play' | 'toggle' | 'seek' | 'fx' | 'mode';
+  track: Track | null;
+  isPlaying: boolean;
+  posSec: number;
+  sentAt: number;
+  allowGuestControl?: boolean;
+}
+
+export interface RoomChannelHandle {
+  unsubscribe: () => void;
+  sendControl: (ev: RoomControlEvent) => Promise<boolean>;
+}
+
+export function getRoomMeta(room: ListeningRoom | null | undefined): RoomMeta {
+  const raw = (room?.track_json as any)?._roomMeta;
+  if (raw && typeof raw === 'object') {
+    return {
+      allowGuestControl: Boolean(raw.allowGuestControl),
+      lastControlId: typeof raw.lastControlId === 'string' ? raw.lastControlId : undefined,
+      lastActorId: typeof raw.lastActorId === 'string' ? raw.lastActorId : undefined,
+      lastActorName: typeof raw.lastActorName === 'string' ? raw.lastActorName : undefined
+    };
+  }
+  return { allowGuestControl: false };
+}
+
+export function isRoomCollaborative(room: ListeningRoom | null | undefined): boolean {
+  return Boolean(getRoomMeta(room).allowGuestControl);
+}
+
+export function isRoomPlayableTrack(track: Track | null | undefined): track is Track {
+  return Boolean(track && !(track as any)._metaOnly && track.id && track.title);
+}
+
 export interface CreateRoomParams {
   hostName: string;
   title: string;
   maxMembers: number;
   isPublic: boolean;
   requireApproval: boolean;
+  allowGuestControl?: boolean;
   track: Track | null;
   isPlaying: boolean;
   posSec: number;
@@ -1767,10 +1814,12 @@ export async function getMyHostedRoom(): Promise<ListeningRoom | null> {
 
 export function subscribeToListeningRoom(
   roomId: string,
-  onChange: (room: ListeningRoom | null) => void
-): () => void {
+  onChange: (room: ListeningRoom | null) => void,
+  onControl?: (ev: RoomControlEvent) => void
+): RoomChannelHandle {
   let disposed = false;
   let channel: ReturnType<typeof supabase.channel> | null = null;
+  let channelSubscribed = false;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let pollInFlight = false;
   let lastSig = '';
@@ -1779,6 +1828,7 @@ export function subscribeToListeningRoom(
   const makeSig = (r: ListeningRoom | null): string => {
     if (!r) return 'NULL';
     const fx = (r.track_json as any)?._roomFx;
+    const meta = (r.track_json as any)?._roomMeta;
     return [
       r.id,
       r.updated_at || '',
@@ -1787,6 +1837,7 @@ export function subscribeToListeningRoom(
       r.is_playing ? '1' : '0',
       Math.round((Number(r.position_sec) || 0) * 2),
       r.members_count || 1,
+      meta ? JSON.stringify(meta) : '',
       fx ? JSON.stringify(fx) : ''
     ].join('|');
   };
@@ -1829,14 +1880,20 @@ export function subscribeToListeningRoom(
 
   const connectChannel = () => {
     if (disposed) return;
+    channelSubscribed = false;
     if (channel) {
       try {
         supabase.removeChannel(channel);
       } catch {}
       channel = null;
     }
+    // Shared channel name `room-sync:${roomId}` so Host & all Guests share instant Broadcast + Postgres Changes
     const ch = supabase
-      .channel(`room:${roomId}:${Date.now()}`)
+      .channel(`room-sync:${roomId}`, {
+        config: {
+          broadcast: { self: false, ack: true }
+        }
+      })
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'listening_rooms', filter: `id=eq.${roomId}` },
@@ -1850,12 +1907,21 @@ export function subscribeToListeningRoom(
           }
         }
       )
+      .on('broadcast', { event: 'room_control' }, (msg) => {
+        if (disposed || !onControl) return;
+        const ev = (msg?.payload || msg) as RoomControlEvent | undefined;
+        if (ev && ev.roomId === roomId && ev.controlId) {
+          onControl(ev);
+        }
+      })
       .subscribe((status) => {
         if (disposed) return;
         if (status === 'SUBSCRIBED') {
+          channelSubscribed = true;
           // Immediately reconcile any events missed during connect/reconnect
           void pollNow();
         } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          channelSubscribed = false;
           if (!reconnectTimer) {
             reconnectTimer = setTimeout(() => {
               reconnectTimer = null;
@@ -1870,7 +1936,7 @@ export function subscribeToListeningRoom(
   connectChannel();
 
   // Safety-net poll every 3.5s so even if Realtime WebSocket silently stalls after 30+ min,
-  // guests STILL pick up every host track change, pause, seek & FX update automatically!
+  // participants STILL pick up every track change, pause, seek & FX update automatically!
   const pollTimer = setInterval(() => {
     void pollNow();
   }, 3500);
@@ -1887,17 +1953,52 @@ export function subscribeToListeningRoom(
   if (typeof window !== 'undefined') window.addEventListener('online', onOnline);
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
 
-  return () => {
-    disposed = true;
-    clearInterval(pollTimer);
-    if (reconnectTimer) clearTimeout(reconnectTimer);
-    if (typeof window !== 'undefined') window.removeEventListener('online', onOnline);
-    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
-    if (channel) {
-      try {
-        supabase.removeChannel(channel);
-      } catch {}
-      channel = null;
+  const sendControl = async (ev: RoomControlEvent): Promise<boolean> => {
+    if (disposed || !channel) return false;
+    try {
+      // Wait up to 2s if the Realtime WebSocket is still handshaking
+      let waited = 0;
+      while (!channelSubscribed && !disposed && waited < 2000) {
+        await new Promise((r) => setTimeout(r, 80));
+        waited += 80;
+      }
+      if (disposed || !channel) return false;
+      let res = await channel.send({
+        type: 'broadcast',
+        event: 'room_control',
+        payload: ev
+      });
+      if (res !== 'ok' && !disposed && channel) {
+        await new Promise((r) => setTimeout(r, 350));
+        if (!disposed && channel) {
+          res = await channel.send({
+            type: 'broadcast',
+            event: 'room_control',
+            payload: ev
+          });
+        }
+      }
+      return res === 'ok';
+    } catch {
+      return false;
+    }
+  };
+
+  return {
+    sendControl,
+    unsubscribe: () => {
+      disposed = true;
+      channelSubscribed = false;
+      clearInterval(pollTimer);
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (typeof window !== 'undefined') window.removeEventListener('online', onOnline);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
+      if (channel) {
+        try {
+          supabase.removeChannel(channel);
+        } catch {}
+        channel = null;
+      }
     }
   };
 }
