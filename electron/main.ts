@@ -1463,6 +1463,25 @@ app.whenReady().then(async () => {
   });
 });
 
+let quitCleanupDone = false;
+
+app.on('before-quit', (e) => {
+  if (quitCleanupDone || !mainWindow || mainWindow.isDestroyed()) return;
+  quitCleanupDone = true;
+  e.preventDefault();
+  Promise.race([
+    mainWindow.webContents.executeJavaScript(
+      'typeof window.__norziPrepareQuit === "function" ? window.__norziPrepareQuit() : Promise.resolve()'
+    ),
+    new Promise((r) => setTimeout(r, 900))
+  ])
+    .catch(() => {})
+    .finally(() => {
+      isQuitting = true;
+      app.quit();
+    });
+});
+
 app.on('will-quit', () => {
   if (autoCacheOnExit) {
     try {

@@ -138,8 +138,7 @@ export const FriendsView: React.FC = () => {
         getPublicListeningRooms(),
         getMyRoomRequests(),
         getIncomingPlaylistShares(),
-        refreshRoomParticipants(),
-        restoreHostedRoom()
+        refreshRoomParticipants()
       ]);
       setFriendships(friends);
       setPublicRooms(rooms);

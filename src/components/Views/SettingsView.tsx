@@ -4425,6 +4425,7 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                           if (!updateCheckRes.downloadUrl || !window.norzi?.updaterInstall) return;
                           setInstallingUpdate(true);
                           try {
+                            await usePlayerStore.getState().leaveListeningRoom().catch(() => {});
                             await window.norzi.updaterInstall(updateCheckRes.downloadUrl);
                           } catch (err: any) {
                             setInstallingUpdate(false);

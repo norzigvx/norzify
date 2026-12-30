@@ -23,6 +23,7 @@ import { CoverPalette, extractCoverPalette } from '../utils/colorExtractor';
 import { getThemeBloomColor, isCoverDrivenTheme } from '../utils/themeColors';
 import {
   adjustRoomMembers,
+  cleanupStaleRoomSessions,
   closeListeningRoom,
   CloudProfile,
   createListeningRoom,
@@ -332,10 +333,21 @@ function makeControlId(): string {
   return `ctrl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+let roomPresenceHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+let hostAbsentGraceTimer: ReturnType<typeof setTimeout> | null = null;
+
 function stopHostHeartbeat(): void {
   if (hostHeartbeatTimer) {
     clearInterval(hostHeartbeatTimer);
     hostHeartbeatTimer = null;
+  }
+  if (roomPresenceHeartbeatTimer) {
+    clearInterval(roomPresenceHeartbeatTimer);
+    roomPresenceHeartbeatTimer = null;
+  }
+  if (hostAbsentGraceTimer) {
+    clearTimeout(hostAbsentGraceTimer);
+    hostAbsentGraceTimer = null;
   }
 }
 
@@ -1078,6 +1090,31 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       const isFromHost = ev.senderId === curRoom.host_id;
       const collaborativeNow = isRoomCollaborative(curRoom);
 
+      // Instant room close broadcast from Host -> disconnect all guests immediately (<60ms)
+      if (ev.action === 'close' && isFromHost) {
+        get().setToast('Хост закрыл комнату');
+        await get().leaveListeningRoom();
+        return;
+      }
+
+      // Instant participant leave broadcast -> immediately remove user from participants list
+      if (ev.action === 'leave' && !isFromHost) {
+        set((s) => {
+          const filtered = s.roomParticipants.filter((p) => p.id !== ev.senderId);
+          return {
+            roomParticipants: filtered,
+            activeRoom: s.activeRoom
+              ? { ...s.activeRoom, members_count: Math.max(1, filtered.length) }
+              : null
+          };
+        });
+        if (ev.senderName) {
+          get().setToast(`${ev.senderName} вышел из комнаты`);
+        }
+        void get().refreshRoomParticipants();
+        return;
+      }
+
       // Security & permission check: in host-only mode, ONLY accept control events from the room's host!
       if (!isFromHost && !collaborativeNow) return;
 
@@ -1191,6 +1228,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       await applyRoomState(initialRoom, { forceReload: true, isLiveBroadcast: false });
     }
 
+    const myUserId = get().user?.id || '';
+    let hostEverSeenInPresence = isHost;
+    let lastPresenceKey = '';
+
     roomHandle = subscribeToListeningRoom(
       initialRoom.id,
       (updated) => {
@@ -1232,8 +1273,70 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       },
       (ev) => {
         void handleControlEvent(ev);
-      }
+      },
+      myUserId
+        ? {
+            userId: myUserId,
+            isHost,
+            onPresenceChange: (onlineUserIds) => {
+              const st = get();
+              if (!st.activeRoom || st.activeRoom.id !== initialRoom.id) return;
+              const sortedKey = [...onlineUserIds].sort().join(',');
+              const hostOnline = onlineUserIds.includes(initialRoom.host_id);
+              if (hostOnline) {
+                hostEverSeenInPresence = true;
+                if (hostAbsentGraceTimer) {
+                  clearTimeout(hostAbsentGraceTimer);
+                  hostAbsentGraceTimer = null;
+                }
+              } else if (!isHost && hostEverSeenInPresence && !hostAbsentGraceTimer) {
+                // Host dropped from Realtime Presence (closed/crashed/killed) — after 8s grace verify & close room!
+                hostAbsentGraceTimer = setTimeout(async () => {
+                  hostAbsentGraceTimer = null;
+                  const cur = get();
+                  if (!cur.activeRoom || cur.activeRoom.id !== initialRoom.id || cur.isRoomHost) return;
+                  const stillAlive = await fetchListeningRoom(initialRoom.id).catch(() => null);
+                  const latest = get();
+                  if (!latest.activeRoom || latest.activeRoom.id !== initialRoom.id || latest.isRoomHost) return;
+                  if (!stillAlive) {
+                    latest.setToast('Хост вышел — комната закрыта');
+                    await latest.leaveListeningRoom();
+                  }
+                }, 8000);
+              }
+              if (sortedKey !== lastPresenceKey) {
+                lastPresenceKey = sortedKey;
+                // Immediately prune participants who dropped out of live Presence, then reconcile with DB
+                if (onlineUserIds.length > 0) {
+                  const onlineSet = new Set(onlineUserIds);
+                  set((s) => {
+                    const filtered = s.roomParticipants.filter((p) => onlineSet.has(p.id) || p.id === myUserId);
+                    return filtered.length !== s.roomParticipants.length
+                      ? {
+                          roomParticipants: filtered,
+                          activeRoom: s.activeRoom
+                            ? { ...s.activeRoom, members_count: Math.max(1, filtered.length) }
+                            : null
+                        }
+                      : s;
+                  });
+                }
+                void get().refreshRoomParticipants();
+              }
+            }
+          }
+        : undefined
     );
+
+    // Keep profile `last_seen` & `active_room_id` fresh every 20s while inside a room (for both Host & Guests)
+    roomPresenceHeartbeatTimer = setInterval(() => {
+      const st = get();
+      if (!st.activeRoom || st.activeRoom.id !== initialRoom.id || !st.user) {
+        stopHostHeartbeat();
+        return;
+      }
+      updateCloudPresence(st.currentTrack, st.isPlaying, st.activeRoom.id).catch(() => {});
+    }, 20_000);
 
     if (isHost) {
       hostHeartbeatTimer = setInterval(() => {
@@ -1258,7 +1361,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           }
         );
         updateListeningRoom(initialRoom.id, fxTrack, st.isPlaying, audioEngine.getCurrentTime()).catch(() => {});
-      }, 15000);
+      }, 12_000);
     }
   };
 
@@ -1507,17 +1610,38 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration);
           }
         }, 3_000);
-        window.addEventListener('beforeunload', () => {
+        const flushExitBeacon = () => {
           const s = get();
           if (s.currentTrack) {
             const ct = restoredPendingLoad ? s.currentTime : audioEngine.getCurrentTime() || s.currentTime;
             saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration);
           }
-          markCloudOfflineBeacon();
-        });
+          markCloudOfflineBeacon(s.activeRoom?.id || null, Boolean(s.isRoomHost));
+        };
+        (window as any).__norziPrepareQuit = async () => {
+          try {
+            const s = get();
+            if (s.currentTrack) {
+              const ct = restoredPendingLoad ? s.currentTime : audioEngine.getCurrentTime() || s.currentTime;
+              saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration);
+            }
+            if (s.activeRoom) {
+              await get().leaveListeningRoom().catch(() => {});
+            }
+            markCloudOfflineBeacon(null, false);
+          } catch {
+            // ignore
+          }
+        };
+        window.addEventListener('beforeunload', flushExitBeacon);
+        window.addEventListener('pagehide', flushExitBeacon);
       }
       set({ appReady: true });
       if (cloudUser) {
+        // On fresh startup, clean up any leftover room/presence from a previous crash, restart, or update!
+        if (!get().activeRoom) {
+          cleanupStaleRoomSessions().catch(() => {});
+        }
         syncCloudStatsWithLocal().then(() => get().refreshStats());
       } else {
         get().refreshStats();
@@ -2778,19 +2902,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     restoreHostedRoom: async () => {
-      if (get().activeRoom) return;
-      const room = await getMyHostedRoom();
-      if (!room) return;
-      await setMyActiveRoom(room.id);
-      const participants = await getRoomParticipants(room.id);
-      const synced = { ...room, members_count: Math.max(1, participants.length) };
-      set({
-        activeRoom: synced,
-        roomParticipants: participants,
-        isRoomHost: true,
-        guestLocalPaused: false
-      });
-      await attachRoomSession(synced, true);
+      // Disabled intentionally: rooms close when the host exits/restarts/updates instead of resurrecting zombie rooms
     },
 
     joinListeningRoom: async (roomId, bypassApproval = false) => {
@@ -2836,7 +2948,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     leaveListeningRoom: async () => {
-      const { activeRoom, isRoomHost } = get();
+      const { activeRoom, isRoomHost, user } = get();
       stopHostHeartbeat();
       if (roomFxDebounceTimer) {
         clearTimeout(roomFxDebounceTimer);
@@ -2844,19 +2956,40 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       }
       guestApplyFn = null;
       seenRoomControlIds.clear();
-      if (roomHandle) {
-        roomHandle.unsubscribe();
-        roomHandle = null;
-      }
+      const prevHandle = roomHandle;
+      roomHandle = null;
+      set({ activeRoom: null, roomParticipants: [], isRoomHost: false, guestLocalPaused: false });
+
       if (activeRoom) {
+        // Send instant <60ms close/leave broadcast BEFORE unsubscribing so peers react immediately
+        if (prevHandle && user) {
+          const ev: RoomControlEvent = {
+            controlId: makeControlId(),
+            roomId: activeRoom.id,
+            senderId: user.id,
+            senderName: user.displayName || user.username || 'Участник',
+            action: isRoomHost ? 'close' : 'leave',
+            track: null,
+            isPlaying: false,
+            posSec: 0,
+            sentAt: getSyncedServerNowMs()
+          };
+          await Promise.race([
+            prevHandle.sendControl(ev).catch(() => false),
+            new Promise((r) => setTimeout(r, 250))
+          ]);
+        }
+        prevHandle?.unsubscribe();
+
         await setMyActiveRoom(null);
         if (isRoomHost) {
           await closeListeningRoom(activeRoom.id).catch(() => {});
         } else {
-          adjustRoomMembers(activeRoom.id, -1).catch(() => {});
+          await adjustRoomMembers(activeRoom.id, -1).catch(() => {});
         }
+      } else {
+        prevHandle?.unsubscribe();
       }
-      set({ activeRoom: null, roomParticipants: [], isRoomHost: false, guestLocalPaused: false });
     },
 
     clearSearchCache: async () => {

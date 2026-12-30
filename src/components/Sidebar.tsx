@@ -179,6 +179,8 @@ export const Sidebar: React.FC = () => {
     if (!updateInfo?.downloadUrl || !window.norzi?.updaterInstall || updatingApp) return;
     setUpdatingApp(true);
     try {
+      // Cleanly leave or close any active Listen Together room BEFORE the updater restarts the app
+      await usePlayerStore.getState().leaveListeningRoom().catch(() => {});
       await window.norzi.updaterInstall(updateInfo.downloadUrl);
     } catch {
       setUpdatingApp(false);

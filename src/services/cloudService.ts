@@ -662,7 +662,7 @@ export async function updateCloudPresence(track: Track | null, isPlaying: boolea
     const patch: Record<string, any> = {
       current_track: compactTrack,
       is_playing: isPlaying,
-      last_seen: new Date().toISOString()
+      last_seen: getSyncedServerIso()
     };
     if (activeRoomId !== undefined) patch.active_room_id = activeRoomId;
     await supabase.from('profiles').update(patch).eq('id', uid);
@@ -671,26 +671,56 @@ export async function updateCloudPresence(track: Track | null, isPlaying: boolea
   }
 }
 
-export function markCloudOfflineBeacon(): void {
+export function markCloudOfflineBeacon(activeRoomId?: string | null, isRoomHost = false): void {
   try {
     if (!cachedPresenceAuth) return;
     const { uid, token } = cachedPresenceAuth;
-    const url = `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}`;
-    fetch(url, {
+    const headers = {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_PUBLISHABLE_KEY,
+      Authorization: `Bearer ${token}`,
+      Prefer: 'return=minimal'
+    };
+    // 1. Immediately clear active_room_id & mark profile offline
+    const profUrl = `${SUPABASE_URL}/rest/v1/profiles?id=eq.${encodeURIComponent(uid)}`;
+    fetch(profUrl, {
       method: 'PATCH',
       keepalive: true,
-      headers: {
-        'Content-Type': 'application/json',
-        apikey: SUPABASE_PUBLISHABLE_KEY,
-        Authorization: `Bearer ${token}`,
-        Prefer: 'return=minimal'
-      },
+      headers,
       body: JSON.stringify({
         is_playing: false,
         current_track: null,
+        active_room_id: null,
         last_seen: '2000-01-01T00:00:00.000Z'
       })
     }).catch(() => {});
+
+    // 2. If we are the host of an active room, immediately delete it so all guests exit right away
+    if (isRoomHost && activeRoomId) {
+      const roomUrl = `${SUPABASE_URL}/rest/v1/listening_rooms?id=eq.${encodeURIComponent(activeRoomId)}`;
+      fetch(roomUrl, {
+        method: 'DELETE',
+        keepalive: true,
+        headers
+      }).catch(() => {});
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function cleanupStaleRoomSessions(): Promise<void> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data.session?.user?.id;
+    if (!uid) return;
+    await Promise.all([
+      supabase.from('listening_rooms').delete().eq('host_id', uid),
+      supabase
+        .from('profiles')
+        .update({ active_room_id: null, last_seen: getSyncedServerIso() })
+        .eq('id', uid)
+    ]);
   } catch {
     // ignore
   }
@@ -1544,7 +1574,7 @@ export interface RoomControlEvent {
   roomId: string;
   senderId: string;
   senderName: string;
-  action: 'play' | 'toggle' | 'seek' | 'fx' | 'mode';
+  action: 'play' | 'toggle' | 'seek' | 'fx' | 'mode' | 'leave' | 'close';
   track: Track | null;
   isPlaying: boolean;
   posSec: number;
@@ -1555,6 +1585,17 @@ export interface RoomControlEvent {
 export interface RoomChannelHandle {
   unsubscribe: () => void;
   sendControl: (ev: RoomControlEvent) => Promise<boolean>;
+}
+
+const ROOM_STALE_MS = 70_000;
+const PARTICIPANT_STALE_MS = 95_000;
+
+function isProfileRecentlyActive(lastSeen: string | null | undefined, nowMs: number): boolean {
+  if (!lastSeen) return false;
+  const ts = Date.parse(lastSeen);
+  if (!Number.isFinite(ts)) return false;
+  const age = nowMs - ts;
+  return age >= -120_000 && age < PARTICIPANT_STALE_MS;
 }
 
 export function getRoomMeta(room: ListeningRoom | null | undefined): RoomMeta {
@@ -1596,11 +1637,14 @@ export async function createListeningRoom(params: CreateRoomParams): Promise<Lis
   if (!uid) throw new Error('Войдите в облачный аккаунт, чтобы создать комнату');
 
   await syncServerClockOffset();
+  // Ensure no leftover zombie room owned by this host remains
+  await supabase.from('listening_rooms').delete().eq('host_id', uid);
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const randBytes = new Uint8Array(6);
   crypto.getRandomValues(randBytes);
   const randPart = Array.from(randBytes, (b) => alphabet[b % alphabet.length]).join('');
   const code = `NRZ-${randPart}`;
+  const nowIso = getSyncedServerIso();
   const { data: room, error } = await supabase
     .from('listening_rooms')
     .insert({
@@ -1615,20 +1659,22 @@ export async function createListeningRoom(params: CreateRoomParams): Promise<Lis
       track_json: params.track,
       is_playing: params.isPlaying,
       position_sec: params.posSec,
-      updated_at: getSyncedServerIso()
+      updated_at: nowIso
     })
     .select('*')
     .single();
   if (error || !room) throw new Error(error?.message || 'Не удалось создать комнату');
 
-  await supabase.from('profiles').update({ active_room_id: code }).eq('id', uid);
+  await supabase.from('profiles').update({ active_room_id: code, last_seen: nowIso }).eq('id', uid);
   return room as ListeningRoom;
 }
 
 export async function getPublicListeningRooms(): Promise<ListeningRoom[]> {
   try {
     await syncServerClockOffset();
-    const cutoff = new Date(getSyncedServerNowMs() - 4 * 60 * 60 * 1000).toISOString();
+    const nowMs = getSyncedServerNowMs();
+    // Only consider rooms with a fresh host heartbeat (<= 70s) so crashed/exited rooms disappear automatically!
+    const cutoff = new Date(nowMs - ROOM_STALE_MS).toISOString();
     const { data } = await supabase
       .from('listening_rooms')
       .select('*')
@@ -1639,32 +1685,17 @@ export async function getPublicListeningRooms(): Promise<ListeningRoom[]> {
     const rooms = (data || []) as ListeningRoom[];
     if (rooms.length === 0) return [];
 
-    // Compute exact live member counts & participant avatars from profiles.active_room_id + host profiles
+    // Compute exact LIVE member counts & participant avatars (only currently online users in each room!)
     const ids = rooms.map((r) => r.id);
-    const hostIds = Array.from(new Set(rooms.map((r) => r.host_id).filter(Boolean)));
-    const [{ data: activeProfs }, { data: hostProfs }] = await Promise.all([
-      supabase
-        .from('profiles_public')
-        .select('id, display_name, username, avatar_url, active_room_id')
-        .in('active_room_id', ids),
-      hostIds.length > 0
-        ? supabase.from('profiles_public').select('id, display_name, username, avatar_url').in('id', hostIds)
-        : Promise.resolve({ data: [] as any[] })
-    ]);
-
-    const hostMap = new Map<string, ListeningRoomParticipant>();
-    for (const hp of (hostProfs || []) as any[]) {
-      hostMap.set(hp.id, {
-        id: hp.id,
-        display_name: hp.display_name || hp.username || 'Host',
-        username: hp.username || 'user',
-        avatar_url: hp.avatar_url || null
-      });
-    }
+    const { data: activeProfs } = await supabase
+      .from('profiles_public')
+      .select('id, display_name, username, avatar_url, active_room_id, last_seen')
+      .in('active_room_id', ids);
 
     const byRoom = new Map<string, ListeningRoomParticipant[]>();
     for (const p of (activeProfs || []) as any[]) {
       if (!p.active_room_id) continue;
+      if (!isProfileRecentlyActive(p.last_seen, nowMs)) continue;
       const arr = byRoom.get(p.active_room_id) || [];
       if (!arr.some((x) => x.id === p.id)) {
         arr.push({
@@ -1677,20 +1708,20 @@ export async function getPublicListeningRooms(): Promise<ListeningRoom[]> {
       byRoom.set(p.active_room_id, arr);
     }
 
-    return rooms.map((r) => {
+    const liveRooms: ListeningRoom[] = [];
+    for (const r of rooms) {
       const list = [...(byRoom.get(r.id) || [])];
-      if (!list.some((x) => x.id === r.host_id)) {
-        const hostProf = hostMap.get(r.host_id);
-        if (hostProf) list.unshift(hostProf);
-      } else {
-        list.sort((a, b) => (a.id === r.host_id ? -1 : b.id === r.host_id ? 1 : 0));
-      }
-      return {
+      // A room is ONLY alive if the host is actively in it (and therefore >= 1 real person is inside!)
+      const hostPresent = list.some((x) => x.id === r.host_id);
+      if (!hostPresent || list.length === 0) continue;
+      list.sort((a, b) => (a.id === r.host_id ? -1 : b.id === r.host_id ? 1 : 0));
+      liveRooms.push({
         ...r,
         participants: list,
-        members_count: Math.max(1, list.length || r.members_count || 1)
-      };
-    });
+        members_count: list.length
+      });
+    }
+    return liveRooms;
   } catch {
     return [];
   }
@@ -1701,7 +1732,10 @@ export async function setMyActiveRoom(roomId: string | null): Promise<void> {
     const { data } = await supabase.auth.getSession();
     const uid = data.session?.user?.id;
     if (!uid) return;
-    await supabase.from('profiles').update({ active_room_id: roomId }).eq('id', uid);
+    await supabase
+      .from('profiles')
+      .update({ active_room_id: roomId, last_seen: getSyncedServerIso() })
+      .eq('id', uid);
   } catch {
     // ignore
   }
@@ -1709,12 +1743,13 @@ export async function setMyActiveRoom(roomId: string | null): Promise<void> {
 
 export async function getRoomParticipants(roomId: string): Promise<CloudProfile[]> {
   try {
+    const nowMs = getSyncedServerNowMs();
     const { data } = await supabase
       .from('profiles_public')
       .select('*')
       .eq('active_room_id', roomId)
       .order('last_seen', { ascending: false });
-    return (data || []) as CloudProfile[];
+    return ((data || []) as CloudProfile[]).filter((p) => isProfileRecentlyActive(p.last_seen, nowMs));
   } catch {
     return [];
   }
@@ -1843,10 +1878,26 @@ export async function closeListeningRoom(roomId: string): Promise<void> {
 }
 
 export async function fetchListeningRoom(roomId: string): Promise<ListeningRoom | null> {
-  void syncServerClockOffset();
+  await syncServerClockOffset();
   const clean = roomId.trim().toUpperCase();
   const { data } = await supabase.from('listening_rooms').select('*').eq('id', clean).maybeSingle();
-  return (data as ListeningRoom) || null;
+  if (!data) return null;
+  const room = data as ListeningRoom;
+  const nowMs = getSyncedServerNowMs();
+  const updatedMs = Date.parse(room.updated_at || '');
+  if (Number.isFinite(updatedMs) && nowMs - updatedMs > ROOM_STALE_MS) {
+    return null;
+  }
+  // Verify the host is still actively in this room
+  const { data: hostProf } = await supabase
+    .from('profiles_public')
+    .select('id, active_room_id, last_seen')
+    .eq('id', room.host_id)
+    .maybeSingle();
+  if (!hostProf || hostProf.active_room_id !== room.id || !isProfileRecentlyActive(hostProf.last_seen, nowMs)) {
+    return null;
+  }
+  return room;
 }
 
 export async function getMyHostedRoom(): Promise<ListeningRoom | null> {
@@ -1870,7 +1921,12 @@ export async function getMyHostedRoom(): Promise<ListeningRoom | null> {
 export function subscribeToListeningRoom(
   roomId: string,
   onChange: (room: ListeningRoom | null) => void,
-  onControl?: (ev: RoomControlEvent) => void
+  onControl?: (ev: RoomControlEvent) => void,
+  presenceOpts?: {
+    userId: string;
+    isHost: boolean;
+    onPresenceChange?: (onlineUserIds: string[]) => void;
+  }
 ): RoomChannelHandle {
   let disposed = false;
   let channel: ReturnType<typeof supabase.channel> | null = null;
@@ -1942,11 +1998,12 @@ export function subscribeToListeningRoom(
       } catch {}
       channel = null;
     }
-    // Shared channel name `room-sync:${roomId}` so Host & all Guests share instant Broadcast + Postgres Changes
+    // Shared channel name `room-sync:${roomId}` so Host & all Guests share instant Broadcast + Presence + Postgres Changes
     const ch = supabase
       .channel(`room-sync:${roomId}`, {
         config: {
-          broadcast: { self: false, ack: true }
+          broadcast: { self: false, ack: true },
+          ...(presenceOpts?.userId ? { presence: { key: presenceOpts.userId, enabled: true } } : {})
         }
       })
       .on(
@@ -1968,23 +2025,43 @@ export function subscribeToListeningRoom(
         if (ev && ev.roomId === roomId && ev.controlId) {
           onControl(ev);
         }
-      })
-      .subscribe((status) => {
-        if (disposed) return;
-        if (status === 'SUBSCRIBED') {
-          channelSubscribed = true;
-          // Immediately reconcile any events missed during connect/reconnect
-          void pollNow();
-        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-          channelSubscribed = false;
-          if (!reconnectTimer) {
-            reconnectTimer = setTimeout(() => {
-              reconnectTimer = null;
-              connectChannel();
-            }, 2500);
-          }
-        }
       });
+
+    if (presenceOpts?.userId) {
+      const notifyPresence = () => {
+        if (disposed || !presenceOpts.onPresenceChange) return;
+        try {
+          const state = ch.presenceState();
+          const ids = Object.keys(state || {}).filter((k) => Array.isArray(state[k]) && state[k].length > 0);
+          presenceOpts.onPresenceChange(ids);
+        } catch {
+          // ignore
+        }
+      };
+      ch.on('presence', { event: 'sync' }, notifyPresence)
+        .on('presence', { event: 'join' }, notifyPresence)
+        .on('presence', { event: 'leave' }, notifyPresence);
+    }
+
+    ch.subscribe((status) => {
+      if (disposed) return;
+      if (status === 'SUBSCRIBED') {
+        channelSubscribed = true;
+        if (presenceOpts?.userId) {
+          ch.track({ userId: presenceOpts.userId, isHost: presenceOpts.isHost, joinedAt: Date.now() }).catch(() => {});
+        }
+        // Immediately reconcile any events missed during connect/reconnect
+        void pollNow();
+      } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+        channelSubscribed = false;
+        if (!reconnectTimer) {
+          reconnectTimer = setTimeout(() => {
+            reconnectTimer = null;
+            connectChannel();
+          }, 2500);
+        }
+      }
+    });
     channel = ch;
   };
 
@@ -2049,6 +2126,9 @@ export function subscribeToListeningRoom(
       if (typeof window !== 'undefined') window.removeEventListener('online', onOnline);
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
       if (channel) {
+        try {
+          void channel.untrack();
+        } catch {}
         try {
           supabase.removeChannel(channel);
         } catch {}
