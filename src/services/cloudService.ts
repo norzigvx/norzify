@@ -12,6 +12,58 @@ export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_PUBL
   }
 });
 
+// Authoritative server clock offset (serverTimeMs - Date.now()) calibrated via Supabase HTTP Date header.
+// Prevents cross-PC clock skew (wrong Windows date/time/timezone) from teleporting Listen Together playback!
+let serverClockOffsetMs = 0;
+let serverClockSyncedAt = 0;
+let serverClockPromise: Promise<number> | null = null;
+
+export async function syncServerClockOffset(force = false): Promise<number> {
+  const now = Date.now();
+  if (!force && serverClockSyncedAt > 0 && now - serverClockSyncedAt < 10 * 60 * 1000) {
+    return serverClockOffsetMs;
+  }
+  if (serverClockPromise) return serverClockPromise;
+  serverClockPromise = (async () => {
+    try {
+      const t0 = Date.now();
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/listening_rooms?select=id&limit=1`, {
+        method: 'HEAD',
+        headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+        cache: 'no-store'
+      });
+      const t1 = Date.now();
+      const dateHeader = res.headers.get('date');
+      if (dateHeader) {
+        const serverMs = Date.parse(dateHeader);
+        if (Number.isFinite(serverMs)) {
+          const midLocal = (t0 + t1) / 2;
+          serverClockOffsetMs = serverMs - midLocal;
+          serverClockSyncedAt = Date.now();
+        }
+      }
+    } catch {
+      // keep previous offset on transient network error
+    } finally {
+      serverClockPromise = null;
+    }
+    return serverClockOffsetMs;
+  })();
+  return serverClockPromise;
+}
+
+export function getSyncedServerNowMs(): number {
+  return Date.now() + serverClockOffsetMs;
+}
+
+export function getSyncedServerIso(): string {
+  return new Date(getSyncedServerNowMs()).toISOString();
+}
+
+if (typeof window !== 'undefined') {
+  void syncServerClockOffset();
+}
+
 export interface CloudProfile {
   id: string;
   numeric_id: string;
@@ -1543,6 +1595,7 @@ export async function createListeningRoom(params: CreateRoomParams): Promise<Lis
   const uid = data.session?.user?.id;
   if (!uid) throw new Error('Войдите в облачный аккаунт, чтобы создать комнату');
 
+  await syncServerClockOffset();
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const randBytes = new Uint8Array(6);
   crypto.getRandomValues(randBytes);
@@ -1562,7 +1615,7 @@ export async function createListeningRoom(params: CreateRoomParams): Promise<Lis
       track_json: params.track,
       is_playing: params.isPlaying,
       position_sec: params.posSec,
-      updated_at: new Date().toISOString()
+      updated_at: getSyncedServerIso()
     })
     .select('*')
     .single();
@@ -1574,7 +1627,8 @@ export async function createListeningRoom(params: CreateRoomParams): Promise<Lis
 
 export async function getPublicListeningRooms(): Promise<ListeningRoom[]> {
   try {
-    const cutoff = new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString();
+    await syncServerClockOffset();
+    const cutoff = new Date(getSyncedServerNowMs() - 4 * 60 * 60 * 1000).toISOString();
     const { data } = await supabase
       .from('listening_rooms')
       .select('*')
@@ -1765,7 +1819,7 @@ export async function updateListeningRoom(
           track_json: track,
           is_playing: isPlaying,
           position_sec: safePos,
-          updated_at: new Date().toISOString()
+          updated_at: getSyncedServerIso()
         })
         .eq('id', roomId);
       if (!error) return true;
@@ -1789,6 +1843,7 @@ export async function closeListeningRoom(roomId: string): Promise<void> {
 }
 
 export async function fetchListeningRoom(roomId: string): Promise<ListeningRoom | null> {
+  void syncServerClockOffset();
   const clean = roomId.trim().toUpperCase();
   const { data } = await supabase.from('listening_rooms').select('*').eq('id', clean).maybeSingle();
   return (data as ListeningRoom) || null;

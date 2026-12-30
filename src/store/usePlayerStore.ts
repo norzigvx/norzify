@@ -33,6 +33,8 @@ import {
   getMyHostedRoom,
   getRoomMeta,
   getRoomParticipants,
+  getSyncedServerIso,
+  getSyncedServerNowMs,
   isRoomCollaborative,
   isRoomPlayableTrack,
   ListeningRoom,
@@ -48,6 +50,7 @@ import {
   RoomChannelHandle,
   RoomControlEvent,
   RoomMeta,
+  syncServerClockOffset,
   saveCloudArtistExploration,
   saveCurrentAccountSession,
   SavedAccountEntry,
@@ -393,15 +396,55 @@ function buildRoomBroadcastTrack(
   } as any;
 }
 
-function computeLiveRoomPosition(r: ListeningRoom): number {
+function computeLiveRoomPosition(r: ListeningRoom, isLiveBroadcast = false): number {
   const basePos = Math.max(0, Number(r.position_sec) || 0);
-  if (!r.is_playing || !r.updated_at) return basePos;
-  const updatedMs = Date.parse(r.updated_at);
-  if (!Number.isFinite(updatedMs)) return basePos;
-  const elapsedSec = Math.max(0, (Date.now() - updatedMs) / 1000);
-  const rawPos = basePos + Math.min(elapsedSec, 600);
   const dur = isRoomPlayableTrack(r.track_json) ? Number(r.track_json.duration) || 0 : 0;
-  return dur > 5 ? Math.min(Math.max(0, dur - 1), rawPos) : rawPos;
+  const clampToDur = (val: number) =>
+    dur > 2 ? Math.min(Math.max(0, dur - 0.5), Math.max(0, val)) : Math.max(0, val);
+
+  // Realtime Broadcast events arrive live in ~50-100ms — NEVER subtract sender's wall-clock from receiver's clock!
+  if (isLiveBroadcast || !r.is_playing || !r.updated_at) {
+    return clampToDur(basePos);
+  }
+
+  const updatedMs = Date.parse(r.updated_at);
+  if (!Number.isFinite(updatedMs)) return clampToDur(basePos);
+
+  // Compare against server-calibrated UTC clock so cross-PC clock skew can NEVER teleport tracks to the end!
+  const rawElapsedSec = (getSyncedServerNowMs() - updatedMs) / 1000;
+  // Firewall: live rooms heartbeat every 15s; if elapsed is negative or >90s (e.g. an older client with a wrong clock),
+  // fall back safely to basePos instead of adding +600s and jumping to the end of the song!
+  if (rawElapsedSec < -2 || rawElapsedSec > 90) {
+    return clampToDur(basePos);
+  }
+
+  const rate = Math.max(0.5, Math.min(1.6, Number((r.track_json as any)?._roomFx?.playbackRate) || 1.0));
+  const elapsedSec = Math.max(0, rawElapsedSec);
+  return clampToDur(basePos + elapsedSec * rate);
+}
+
+let roomFxDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+function describeFxChange(
+  prev: PlayerState['audioFx'],
+  next: PlayerState['audioFx'],
+  nextRate: number
+): string | null {
+  const anyNext = next.reverb || next.bassBoost || next.audio8D || next.slowed || next.nightcore || Math.abs(nextRate - 1) > 0.02;
+  const anyPrev = prev.reverb || prev.bassBoost || prev.audio8D || prev.slowed || prev.nightcore;
+  if (!anyNext && anyPrev) return 'сбросил эффекты';
+  if (next.nightcore && !prev.nightcore) return 'включил Nightcore';
+  if (!next.nightcore && prev.nightcore) return 'выключил Nightcore';
+  if (next.slowed && !prev.slowed) return 'включил Slowed';
+  if (!next.slowed && prev.slowed) return 'выключил Slowed';
+  if (next.reverb && !prev.reverb) return 'включил Reverb';
+  if (!next.reverb && prev.reverb) return 'выключил Reverb';
+  if (next.bassBoost && !prev.bassBoost) return 'включил Bass Boost';
+  if (!next.bassBoost && prev.bassBoost) return 'выключил Bass Boost';
+  if (next.audio8D && !prev.audio8D) return 'включил 8D Audio';
+  if (!next.audio8D && prev.audio8D) return 'выключил 8D Audio';
+  if (Math.abs(nextRate - 1) > 0.02) return `изменил скорость (${nextRate.toFixed(2)}x)`;
+  return 'обновил эффекты';
 }
 
 const LAST_PLAYBACK_KEY = 'norzify_last_playback_v1';
@@ -781,6 +824,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     });
 
     const safePos = Number.isFinite(posSec) && posSec >= 0 ? posSec : 0;
+    const nowServerMs = getSyncedServerNowMs();
     const ev: RoomControlEvent = {
       controlId,
       roomId: rm.id,
@@ -790,7 +834,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       track: payloadTrack,
       isPlaying,
       posSec: safePos,
-      sentAt: Date.now(),
+      sentAt: nowServerMs,
       allowGuestControl
     };
 
@@ -802,12 +846,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             track_json: payloadTrack,
             is_playing: isPlaying,
             position_sec: safePos,
-            updated_at: new Date().toISOString()
+            updated_at: new Date(nowServerMs).toISOString()
           }
         : null
     }));
 
-    // 1. Instant <40ms Realtime Broadcast to everyone in the room
+    // 1. Instant <60ms Realtime Broadcast to everyone in the room
     roomHandle?.sendControl(ev).catch(() => {});
 
     // 2. Host persists to Supabase DB with 3x retry (for late joiners + 3.5s safety-net polling)
@@ -818,6 +862,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
   // Unified Listen Together session binder (shared by hostListeningRoom, restoreHostedRoom & joinListeningRoom)
   const attachRoomSession = async (initialRoom: ListeningRoom, isHost: boolean) => {
+    void syncServerClockOffset();
     stopHostHeartbeat();
     guestApplyFn = null;
     if (roomHandle) {
@@ -827,14 +872,17 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     let syncSeq = 0;
     let syncRunning = false;
-    let pendingRoom: { r: ListeningRoom | null; forceReload: boolean; actorToast?: string } | null = null;
+    type ApplyRoomOpts = {
+      forceReload?: boolean;
+      isLiveBroadcast?: boolean;
+      action?: RoomControlEvent['action'];
+      actorToast?: string;
+    };
+    let pendingRoom: { r: ListeningRoom | null; opts: ApplyRoomOpts } | null = null;
     let lastLoadedTrackKey = '';
 
-    const runApplySingle = async (
-      r: ListeningRoom | null,
-      forceReload = false,
-      actorToast?: string
-    ) => {
+    const runApplySingle = async (r: ListeningRoom | null, opts: ApplyRoomOpts = {}) => {
+      const { forceReload = false, isLiveBroadcast = false, action, actorToast } = opts;
       const mySeq = ++syncSeq;
       if (!r) {
         get().setToast('Хост закрыл комнату');
@@ -873,18 +921,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       try {
         const rFx = (r.track_json as any)?._roomFx;
         if (rFx && rFx.audioFx) {
-          const rate = Number(rFx.playbackRate) || 1.0;
+          const rate = Math.max(0.5, Math.min(1.6, Number(rFx.playbackRate) || 1.0));
           const pitch = rFx.preservePitch !== undefined ? Boolean(rFx.preservePitch) : true;
-          audioEngine.setPlaybackRate(rate, pitch);
-          audioEngine.setAudioFx({
+          const normalizedFx: PlayerState['audioFx'] = {
             reverb: Boolean(rFx.audioFx.reverb),
             reverbAmount: Number(rFx.audioFx.reverbAmount) || 0.48,
             bassBoost: Boolean(rFx.audioFx.bassBoost),
             bassDb: Number(rFx.audioFx.bassDb) || 8.5,
             audio8D: Boolean(rFx.audioFx.audio8D),
-            speed8D: Number(rFx.audioFx.speed8D) || 0.16
+            speed8D: Number(rFx.audioFx.speed8D) || 0.16,
+            slowed: Boolean(rFx.audioFx.slowed),
+            nightcore: Boolean(rFx.audioFx.nightcore)
+          };
+          audioEngine.setPlaybackRate(rate, pitch);
+          audioEngine.setAudioFx({
+            reverb: normalizedFx.reverb,
+            reverbAmount: normalizedFx.reverbAmount,
+            bassBoost: normalizedFx.bassBoost,
+            bassDb: normalizedFx.bassDb,
+            audio8D: normalizedFx.audio8D,
+            speed8D: normalizedFx.speed8D
           });
-          set({ audioFx: rFx.audioFx, playbackRate: rate, preservePitch: pitch });
+          set({ audioFx: normalizedFx, playbackRate: rate, preservePitch: pitch });
         }
 
         if (isRoomPlayableTrack(r.track_json)) {
@@ -904,8 +962,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           };
           const cur = get().currentTrack;
           const incomingKey = `${incomingTrack.id}::${incomingTrack.sourceUrl || ''}`;
-          const curKey = cur ? `${cur.id}::${cur.sourceUrl || ''}` : '';
-          const isSameTrack = Boolean(cur && curKey === incomingKey && !restoredPendingLoad);
+          const isSameTrack = Boolean(
+            cur &&
+              !restoredPendingLoad &&
+              (cur.id === incomingTrack.id ||
+                (Boolean(cur.sourceUrl) && cur.sourceUrl === incomingTrack.sourceUrl))
+          );
+
+          // Pure FX change on the currently playing track: NEVER seek or interrupt playback!
+          if (action === 'fx' && isSameTrack) {
+            lastLoadedTrackKey = incomingKey;
+            if (actorToast) get().setToast(actorToast);
+            return;
+          }
+
           const needsInitialLoad =
             forceReload &&
             r.is_playing &&
@@ -927,10 +997,42 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             if (actorToast) get().setToast(actorToast);
           }
 
-          const targetPos = computeLiveRoomPosition(r);
+          const targetPos = computeLiveRoomPosition(r, isLiveBroadcast);
           const curTime = audioEngine.getCurrentTime();
           const drift = Math.abs(curTime - targetPos);
-          if (drift > 2.2) {
+
+          if (action === 'seek') {
+            // Explicit seek from another participant: always jump accurately to their timestamp
+            if (drift > 0.35) {
+              audioEngine.seek(targetPos);
+              set({ currentTime: targetPos });
+            }
+          } else if (action === 'toggle') {
+            // Pause/Resume: pause first if pausing, align cleanly, then resume if playing
+            if (!r.is_playing) {
+              if (!audioEngine.isPaused() || get().isPlaying) audioEngine.pause();
+              if (drift > 0.8) {
+                audioEngine.seek(targetPos);
+                set({ currentTime: targetPos });
+              }
+            } else {
+              if (drift > 1.2) {
+                audioEngine.seek(targetPos);
+                set({ currentTime: targetPos });
+              }
+              if (audioEngine.isPaused() || !get().isPlaying) {
+                await audioEngine.resume().catch(() => {});
+              }
+            }
+            return;
+          } else if (trackChanged) {
+            // Brand-new track just loaded at 0s: only seek if joining mid-song (>1.5s)
+            if (targetPos > 1.5 && drift > 1.5) {
+              audioEngine.seek(targetPos);
+              set({ currentTime: targetPos });
+            }
+          } else if (drift > 2.5) {
+            // Safety-net DB poll drift correction
             audioEngine.seek(targetPos);
             set({ currentTime: targetPos });
           }
@@ -940,32 +1042,30 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           } else if (!r.is_playing && (!audioEngine.isPaused() || get().isPlaying)) {
             audioEngine.pause();
           }
+        } else if (action === 'fx' && actorToast) {
+          get().setToast(actorToast);
         }
       } finally {
         applyingRemoteRoomDepth = Math.max(0, applyingRemoteRoomDepth - 1);
       }
     };
 
-    const applyRoomState = async (
-      r: ListeningRoom | null,
-      forceReload = false,
-      actorToast?: string
-    ) => {
-      pendingRoom = { r, forceReload, actorToast };
+    const applyRoomState = async (r: ListeningRoom | null, opts: ApplyRoomOpts = {}) => {
+      pendingRoom = { r, opts };
       if (syncRunning) return;
       syncRunning = true;
       try {
         while (pendingRoom) {
           const next = pendingRoom;
           pendingRoom = null;
-          await runApplySingle(next.r, next.forceReload, next.actorToast);
+          await runApplySingle(next.r, next.opts);
         }
       } finally {
         syncRunning = false;
       }
     };
 
-    guestApplyFn = (r, forceReload) => applyRoomState(r, Boolean(forceReload));
+    guestApplyFn = (r, forceReload) => applyRoomState(r, { forceReload: Boolean(forceReload) });
 
     const handleControlEvent = async (ev: RoomControlEvent) => {
       const curState = get();
@@ -1007,6 +1107,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return;
       }
 
+      // Compute safe live timestamp (never trust sender's wall-clock `sentAt` for drift!)
+      const safePos =
+        ev.action === 'fx'
+          ? audioEngine.getCurrentTime()
+          : Number.isFinite(ev.posSec) && ev.posSec >= 0
+            ? ev.posSec
+            : 0;
+      const effectivePlaying = ev.action === 'fx' ? get().isPlaying : Boolean(ev.isPlaying);
+
       // If we are the Host receiving a collaborative guest action, verify sender is a room participant
       // and immediately persist to Supabase DB so late joiners + 3.5s pollers stay in sync!
       if (isHost && !isFromHost) {
@@ -1031,38 +1140,55 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
               }
             } as any)
           : curRoom.track_json;
-        updateListeningRoom(curRoom.id, persistTrack, ev.isPlaying, ev.posSec).catch(() => {});
+        updateListeningRoom(curRoom.id, persistTrack, effectivePlaying, safePos).catch(() => {});
       }
 
       const synthRoom: ListeningRoom = {
         ...curRoom,
         track_json: ev.track || curRoom.track_json,
-        is_playing: ev.isPlaying,
-        position_sec: ev.posSec,
-        updated_at: new Date(ev.sentAt || Date.now()).toISOString()
+        is_playing: effectivePlaying,
+        position_sec: safePos,
+        updated_at: getSyncedServerIso()
       };
 
-      const actorToast =
-        ev.action === 'play' && isRoomPlayableTrack(ev.track)
-          ? `${ev.senderName} включил: ${ev.track.title}`
-          : ev.action === 'toggle'
-            ? ev.isPlaying
-              ? `${ev.senderName} возобновил воспроизведение`
-              : `${ev.senderName} поставил на паузу`
-            : ev.action === 'seek'
-              ? `${ev.senderName} перемотал трек`
-              : undefined;
+      let actorToast: string | undefined;
+      if (ev.action === 'play' && isRoomPlayableTrack(ev.track)) {
+        actorToast = `${ev.senderName} включил: ${ev.track.title}`;
+      } else if (ev.action === 'toggle') {
+        actorToast = ev.isPlaying
+          ? `${ev.senderName} возобновил воспроизведение`
+          : `${ev.senderName} поставил на паузу`;
+      } else if (ev.action === 'seek') {
+        const mins = Math.floor(safePos / 60);
+        const secs = Math.floor(safePos % 60).toString().padStart(2, '0');
+        actorToast = `${ev.senderName} перемотал на ${mins}:${secs}`;
+      } else if (ev.action === 'fx') {
+        const incomingFx = (ev.track as any)?._roomFx;
+        if (incomingFx?.audioFx) {
+          const desc = describeFxChange(
+            get().audioFx,
+            incomingFx.audioFx,
+            Number(incomingFx.playbackRate) || 1.0
+          );
+          if (desc) actorToast = `${ev.senderName} ${desc}`;
+        }
+      }
 
       // In collaborative mode, a remote action clears guestLocalPaused so everyone stays synced
       if (collaborativeNow && get().guestLocalPaused) {
         set({ guestLocalPaused: false });
       }
 
-      void applyRoomState(synthRoom, ev.action === 'play', actorToast);
+      void applyRoomState(synthRoom, {
+        forceReload: ev.action === 'play',
+        isLiveBroadcast: true,
+        action: ev.action,
+        actorToast
+      });
     };
 
     if (!isHost) {
-      await applyRoomState(initialRoom, true);
+      await applyRoomState(initialRoom, { forceReload: true, isLiveBroadcast: false });
     }
 
     roomHandle = subscribeToListeningRoom(
@@ -1074,7 +1200,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             set({ activeRoom: null, roomParticipants: [], isRoomHost: false, guestLocalPaused: false });
             setMyActiveRoom(null);
           } else {
-            void applyRoomState(null, false);
+            void applyRoomState(null, { forceReload: false });
           }
           return;
         }
@@ -1102,7 +1228,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
         if (meta.lastControlId) rememberControlId(meta.lastControlId);
-        void applyRoomState(updated, false);
+        void applyRoomState(updated, { forceReload: false, isLiveBroadcast: false });
       },
       (ev) => {
         void handleControlEvent(ev);
@@ -2175,15 +2301,20 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     setPlaybackSpeed: (rate, preservePitch = true) => {
+      if (!canControlRoom(get())) {
+        get().setToast('Эффектами в комнате управляет только хост');
+        return;
+      }
       const clamped = Math.max(0.5, Math.min(1.6, Math.round(rate * 100) / 100));
       audioEngine.setPlaybackRate(clamped, preservePitch);
       const isSlowed = !preservePitch && clamped < 0.95;
       const isNightcore = !preservePitch && clamped > 1.05;
-      set((s) => ({
+      const nextFx = { ...get().audioFx, slowed: isSlowed, nightcore: isNightcore };
+      set({
         playbackRate: clamped,
         preservePitch,
-        audioFx: { ...s.audioFx, slowed: isSlowed, nightcore: isNightcore }
-      }));
+        audioFx: nextFx
+      });
       const label =
         clamped === 1
           ? 'Обычная скорость (1.0x)'
@@ -2195,11 +2326,19 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       get().setToast(label);
       const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
       if (rm && canControlRoom({ activeRoom: rm, isRoomHost: host }) && !isApplyingRemoteRoom()) {
-        emitRoomControl('fx', ct, playing, audioEngine.getCurrentTime());
+        emitRoomControl('fx', ct, playing, audioEngine.getCurrentTime(), {
+          audioFx: nextFx,
+          playbackRate: clamped,
+          preservePitch
+        });
       }
     },
 
     toggleAudioFx: (effect) => {
+      if (!canControlRoom(get())) {
+        get().setToast('Эффектами в комнате управляет только хост');
+        return;
+      }
       const cur = get().audioFx;
       const next = { ...cur };
       if (effect === 'slowed') {
@@ -2226,6 +2365,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set({ audioFx: next, playbackRate: rate, preservePitch: pitch });
       const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
       if (rm && canControlRoom({ activeRoom: rm, isRoomHost: host }) && !isApplyingRemoteRoom()) {
+        if (roomFxDebounceTimer) {
+          clearTimeout(roomFxDebounceTimer);
+          roomFxDebounceTimer = null;
+        }
         emitRoomControl('fx', ct, playing, audioEngine.getCurrentTime(), {
           audioFx: next,
           playbackRate: rate,
@@ -2235,6 +2378,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     updateAudioFxParams: (patch) => {
+      if (!canControlRoom(get())) {
+        get().setToast('Эффектами в комнате управляет только хост');
+        return;
+      }
       const cur = get().audioFx;
       const next = { ...cur, ...patch };
       if (patch.slowed) next.nightcore = false;
@@ -2252,17 +2399,32 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         speed8D: next.speed8D
       });
       set({ audioFx: next, playbackRate: rate, preservePitch: pitch });
-      const { activeRoom: rm, isRoomHost: host, currentTrack: ct, isPlaying: playing } = get();
+      const { activeRoom: rm, isRoomHost: host } = get();
       if (rm && canControlRoom({ activeRoom: rm, isRoomHost: host }) && !isApplyingRemoteRoom()) {
-        emitRoomControl('fx', ct, playing, audioEngine.getCurrentTime(), {
-          audioFx: next,
-          playbackRate: rate,
-          preservePitch: pitch
-        });
+        if (roomFxDebounceTimer) clearTimeout(roomFxDebounceTimer);
+        roomFxDebounceTimer = setTimeout(() => {
+          roomFxDebounceTimer = null;
+          const st = get();
+          if (st.activeRoom && canControlRoom(st) && !isApplyingRemoteRoom()) {
+            emitRoomControl('fx', st.currentTrack, st.isPlaying, audioEngine.getCurrentTime(), {
+              audioFx: st.audioFx,
+              playbackRate: st.playbackRate,
+              preservePitch: st.preservePitch
+            });
+          }
+        }, 180);
       }
     },
 
     resetAudioFx: () => {
+      if (!canControlRoom(get())) {
+        get().setToast('Эффектами в комнате управляет только хост');
+        return;
+      }
+      if (roomFxDebounceTimer) {
+        clearTimeout(roomFxDebounceTimer);
+        roomFxDebounceTimer = null;
+      }
       const clean = {
         reverb: false,
         reverbAmount: 0.48,
@@ -2676,6 +2838,10 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     leaveListeningRoom: async () => {
       const { activeRoom, isRoomHost } = get();
       stopHostHeartbeat();
+      if (roomFxDebounceTimer) {
+        clearTimeout(roomFxDebounceTimer);
+        roomFxDebounceTimer = null;
+      }
       guestApplyFn = null;
       seenRoomControlIds.clear();
       if (roomHandle) {
