@@ -1708,16 +1708,28 @@ export async function updateListeningRoom(
   track: Track | null,
   isPlaying: boolean,
   posSec: number
-): Promise<void> {
-  await supabase
-    .from('listening_rooms')
-    .update({
-      track_json: track,
-      is_playing: isPlaying,
-      position_sec: posSec,
-      updated_at: new Date().toISOString()
-    })
-    .eq('id', roomId);
+): Promise<boolean> {
+  const safePos = Number.isFinite(posSec) && posSec >= 0 ? Math.round(posSec * 10) / 10 : 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const { error } = await supabase
+        .from('listening_rooms')
+        .update({
+          track_json: track,
+          is_playing: isPlaying,
+          position_sec: safePos,
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', roomId);
+      if (!error) return true;
+    } catch {
+      // retry on transient network glitch
+    }
+    if (attempt < 2) {
+      await new Promise((r) => setTimeout(r, attempt === 0 ? 350 : 950));
+    }
+  }
+  return false;
 }
 
 export async function closeListeningRoom(roomId: string): Promise<void> {
@@ -1757,20 +1769,136 @@ export function subscribeToListeningRoom(
   roomId: string,
   onChange: (room: ListeningRoom | null) => void
 ): () => void {
-  const channel = supabase
-    .channel(`room:${roomId}`)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'listening_rooms', filter: `id=eq.${roomId}` },
-      (payload) => {
-        if (payload.eventType === 'DELETE') onChange(null);
-        else if (payload.new) onChange(payload.new as ListeningRoom);
+  let disposed = false;
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+  let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  let pollInFlight = false;
+  let lastSig = '';
+  let consecutiveNullPolls = 0;
+
+  const makeSig = (r: ListeningRoom | null): string => {
+    if (!r) return 'NULL';
+    const fx = (r.track_json as any)?._roomFx;
+    return [
+      r.id,
+      r.updated_at || '',
+      r.track_json?.id || '',
+      r.track_json?.sourceUrl || '',
+      r.is_playing ? '1' : '0',
+      Math.round((Number(r.position_sec) || 0) * 2),
+      r.members_count || 1,
+      fx ? JSON.stringify(fx) : ''
+    ].join('|');
+  };
+
+  const emitIfChanged = (room: ListeningRoom | null, force = false) => {
+    if (disposed) return;
+    const sig = makeSig(room);
+    if (!force && sig === lastSig) return;
+    lastSig = sig;
+    onChange(room);
+  };
+
+  const pollNow = async () => {
+    if (disposed || pollInFlight) return;
+    pollInFlight = true;
+    try {
+      const { data, error } = await supabase
+        .from('listening_rooms')
+        .select('*')
+        .eq('id', roomId)
+        .maybeSingle();
+      if (disposed) return;
+      // Ignore transient network/auth errors so we never falsely kick guest out of an active room
+      if (error) return;
+      if (!data) {
+        consecutiveNullPolls++;
+        if (consecutiveNullPolls >= 2) {
+          emitIfChanged(null, true);
+        }
+        return;
       }
-    )
-    .subscribe();
+      consecutiveNullPolls = 0;
+      emitIfChanged(data as ListeningRoom);
+    } catch {
+      // ignore transient network error
+    } finally {
+      pollInFlight = false;
+    }
+  };
+
+  const connectChannel = () => {
+    if (disposed) return;
+    if (channel) {
+      try {
+        supabase.removeChannel(channel);
+      } catch {}
+      channel = null;
+    }
+    const ch = supabase
+      .channel(`room:${roomId}:${Date.now()}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'listening_rooms', filter: `id=eq.${roomId}` },
+        (payload) => {
+          if (disposed) return;
+          if (payload.eventType === 'DELETE') {
+            emitIfChanged(null, true);
+          } else if (payload.new) {
+            consecutiveNullPolls = 0;
+            emitIfChanged(payload.new as ListeningRoom);
+          }
+        }
+      )
+      .subscribe((status) => {
+        if (disposed) return;
+        if (status === 'SUBSCRIBED') {
+          // Immediately reconcile any events missed during connect/reconnect
+          void pollNow();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          if (!reconnectTimer) {
+            reconnectTimer = setTimeout(() => {
+              reconnectTimer = null;
+              connectChannel();
+            }, 2500);
+          }
+        }
+      });
+    channel = ch;
+  };
+
+  connectChannel();
+
+  // Safety-net poll every 3.5s so even if Realtime WebSocket silently stalls after 30+ min,
+  // guests STILL pick up every host track change, pause, seek & FX update automatically!
+  const pollTimer = setInterval(() => {
+    void pollNow();
+  }, 3500);
+
+  const onOnline = () => {
+    void pollNow();
+    connectChannel();
+  };
+  const onVis = () => {
+    if (typeof document !== 'undefined' && !document.hidden) {
+      void pollNow();
+    }
+  };
+  if (typeof window !== 'undefined') window.addEventListener('online', onOnline);
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
 
   return () => {
-    supabase.removeChannel(channel);
+    disposed = true;
+    clearInterval(pollTimer);
+    if (reconnectTimer) clearTimeout(reconnectTimer);
+    if (typeof window !== 'undefined') window.removeEventListener('online', onOnline);
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
+    if (channel) {
+      try {
+        supabase.removeChannel(channel);
+      } catch {}
+      channel = null;
+    }
   };
 }
 
