@@ -1,28 +1,17 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Users,
-  UserPlus,
   Search,
-  Radio,
   Play,
   Check,
   X,
   Copy,
-  LogOut,
   Headphones,
   User,
   Loader2,
   Trash2,
-  Shield,
   Send,
-  Crown,
-  PauseCircle,
-  Hash,
-  Plus,
-  Clock,
-  ListMusic,
-  Orbit
+  Plus
 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
@@ -31,10 +20,13 @@ import {
   CloudProfile,
   formatNorziTag,
   FriendshipItem,
+  FriendTastePreview,
   getCloudFriendships,
+  getFriendsTastePreviews,
   getIncomingPlaylistShares,
   getMyRoomRequests,
   getPublicListeningRooms,
+  getSyncedServerNowMs,
   hasCloudSession,
   isRoomCollaborative,
   isRoomPlayableTrack,
@@ -59,11 +51,15 @@ import {
 import { getNickGradientStyle } from '../NickGradients';
 import { ConfirmModal } from '../Modals/ConfirmModal';
 import { CreateRoomModal } from '../Modals/CreateRoomModal';
-import { TiltCard3D } from '../TiltCard3D';
+import { FriendTasteMapCard } from '../FriendTasteMapCard';
+import { Track } from '../../types';
 
 function isRecentlyOnline(lastSeen: string | null | undefined): boolean {
   if (!lastSeen) return false;
-  return Date.now() - new Date(lastSeen).getTime() < 95 * 1000;
+  const ts = Date.parse(lastSeen);
+  if (!Number.isFinite(ts)) return false;
+  const age = getSyncedServerNowMs() - ts;
+  return age >= -120_000 && age < 95 * 1000;
 }
 
 type SocialTab = 'friends' | 'rooms';
@@ -71,6 +67,7 @@ type SocialTab = 'friends' | 'rooms';
 export const FriendsView: React.FC = () => {
   const {
     user,
+    stats,
     settings,
     activeRoom,
     isRoomHost,
@@ -82,19 +79,22 @@ export const FriendsView: React.FC = () => {
     setRoomAllowGuestControl,
     joinListeningRoom,
     leaveListeningRoom,
-    restoreHostedRoom,
     refreshRoomParticipants,
     refreshSharedPlaylists,
     openFriendProfile,
     openUserTasteMap,
     setToast
   } = usePlayerStore();
-  const [friendFilter, setFriendFilter] = useState<'all' | 'online' | 'listening'>('all');
 
-  const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
+  const [friendFilter, setFriendFilter] = useState<'all' | 'online' | 'listening'>('all');
+  const isLightTheme =
+    settings.theme === 'pure-white' ||
+    settings.theme === 'minimal-white' ||
+    settings.theme.startsWith('white-');
 
   const [socialTab, setSocialTab] = useState<SocialTab>('friends');
   const [friendships, setFriendships] = useState<FriendshipItem[]>([]);
+  const [tastePreviews, setTastePreviews] = useState<Record<string, FriendTastePreview>>({});
   const [publicRooms, setPublicRooms] = useState<ListeningRoom[]>([]);
   const [roomRequests, setRoomRequests] = useState<RoomRequestItem[]>([]);
   const [playlistShares, setPlaylistShares] = useState<PlaylistShareItem[]>([]);
@@ -123,6 +123,15 @@ export const FriendsView: React.FC = () => {
     | null
   >(null);
 
+  const myArtistKeys = useMemo(() => {
+    const s = new Set<string>();
+    for (const a of stats?.topArtists || []) {
+      const k = (a.artist || '').trim().toLowerCase();
+      if (k) s.add(k);
+    }
+    return s;
+  }, [stats?.topArtists]);
+
   const loadAllSocial = async (silent = false) => {
     if (!user) {
       setCloudReady(false);
@@ -144,6 +153,19 @@ export const FriendsView: React.FC = () => {
       setPublicRooms(rooms);
       setRoomRequests(reqs);
       setPlaylistShares(plShares);
+
+      const acceptedIds = friends
+        .filter((f) => f.direction === 'accepted')
+        .map((f) => f.friend.id);
+      if (acceptedIds.length > 0) {
+        getFriendsTastePreviews(acceptedIds)
+          .then((previews) => {
+            if (Object.keys(previews).length > 0) {
+              setTastePreviews((prev) => ({ ...prev, ...previews }));
+            }
+          })
+          .catch(() => {});
+      }
     } finally {
       if (!silent) setLoading(false);
       setHasLoadedOnce(true);
@@ -175,7 +197,7 @@ export const FriendsView: React.FC = () => {
             rec.kind === 'join_request' &&
             rec.status === 'accepted'
           ) {
-            setToast('Хост одобрил ваш вход в комнату!');
+            setToast('Хост одобрил ваш вход в комнату');
             joinListeningRoom(rec.room_id, true);
           }
           loadAllSocial(true);
@@ -247,7 +269,7 @@ export const FriendsView: React.FC = () => {
 
   const handleAcceptFriend = async (item: FriendshipItem) => {
     await acceptFriendRequest(item.id);
-    setToast(`${item.friend.display_name} теперь в друзьях!`);
+    setToast(`${item.friend.display_name} теперь в друзьях`);
     loadAllSocial(true);
   };
 
@@ -309,7 +331,7 @@ export const FriendsView: React.FC = () => {
     if (req.kind === 'invite') {
       await joinListeningRoom(req.room_id, true);
     } else {
-      setToast('Запрос на вход одобрен!');
+      setToast('Запрос на вход одобрен');
     }
     loadAllSocial(true);
   };
@@ -324,29 +346,23 @@ export const FriendsView: React.FC = () => {
   if (!user || cloudReady === false) {
     return (
       <div className="h-full flex items-center justify-center p-8">
-        <div className="max-w-md w-full rounded-3xl mono-surface p-8 text-center">
-          <div className="w-15 h-15 mx-auto rounded-2xl border border-white/[0.12] bg-white/[0.07] flex items-center justify-center mb-4">
-            <Users className="w-7 h-7 text-white" />
-          </div>
-          <div style={{ fontFamily: "'Druk Wide Bold', sans-serif" }} className="text-[10px] tracking-[0.16em] uppercase text-zinc-400 mb-1.5">
-            NORZIFY CLOUD
-          </div>
-          <h2 className="text-xl font-bold text-white">Друзья и Комнаты</h2>
-          <p className="text-xs text-zinc-400 mt-2 leading-relaxed">
+        <div className="max-w-md w-full rounded-3xl mono-surface p-9 text-center space-y-4">
+          <h2 className="text-2xl font-druk tracking-tight text-white">Друзья и комнаты</h2>
+          <p className="text-[14px] text-zinc-400 leading-relaxed">
             {user
-              ? 'Перезайдите в облачный аккаунт через почту или Google, чтобы пользоваться друзьями и комнатами.'
-              : 'Войдите или зарегистрируйтесь, чтобы добавлять друзей, смотреть их статистику и слушать музыку синхронно.'}
+              ? 'Перезайдите в облачный аккаунт, чтобы пользоваться друзьями, картами вкуса и совместными комнатами.'
+              : 'Войдите или зарегистрируйтесь, чтобы добавлять друзей, смотреть их карты вкуса и слушать музыку вместе.'}
           </p>
-          <div className="mt-6 grid grid-cols-2 gap-2.5">
+          <div className="pt-2 grid grid-cols-2 gap-3">
             <button
               onClick={() => openAuthModal('login')}
-              className="h-11 rounded-2xl bg-white text-black text-xs font-semibold hover:bg-zinc-200 transition-colors cursor-pointer"
+              className="h-12 rounded-2xl bg-white text-black text-[14px] font-semibold hover:bg-zinc-200 transition-colors cursor-pointer"
             >
               Войти
             </button>
             <button
               onClick={() => openAuthModal('register')}
-              className="h-11 rounded-2xl border border-white/[0.14] bg-white/[0.08] text-white text-xs font-semibold hover:bg-white/[0.15] transition-colors cursor-pointer"
+              className="h-12 rounded-2xl bg-white/[0.08] text-white text-[14px] font-semibold hover:bg-white/[0.14] transition-colors cursor-pointer"
             >
               Регистрация
             </button>
@@ -368,117 +384,119 @@ export const FriendsView: React.FC = () => {
     return 'none';
   };
 
+  // Online friends currently playing or paused on a track
+  const listeningFriends = accepted
+    .filter((it) => isRecentlyOnline(it.friend.last_seen) && Boolean(it.friend.current_track))
+    .sort((a, b) => Number(Boolean(b.friend.is_playing)) - Number(Boolean(a.friend.is_playing)));
+
+  // Offline friends' recent music (uses profiles.current_track OR user_stats recentTrack fallback)
+  const recentFriendsMusic: Array<{ item: FriendshipItem; track: Track }> = [];
+  for (const it of accepted) {
+    if (isRecentlyOnline(it.friend.last_seen) && it.friend.current_track) continue;
+    const tr = it.friend.current_track || tastePreviews[it.friend.id]?.recentTrack || null;
+    if (tr) {
+      recentFriendsMusic.push({ item: it, track: tr });
+    }
+  }
+
+  const filteredFriends = accepted.filter((it) => {
+    if (friendFilter === 'online') return isRecentlyOnline(it.friend.last_seen);
+    if (friendFilter === 'listening') {
+      return isRecentlyOnline(it.friend.last_seen) && Boolean(it.friend.current_track);
+    }
+    return true;
+  });
+
   return (
     <div className="relative h-full overflow-hidden">
       <CosmicParticlesBackdrop />
       <div className="relative z-10 h-full overflow-y-auto sidebar-safe-inset">
-      <div className="px-6 sm:px-8 pt-6 pb-20 max-w-5xl mx-auto space-y-6">
-        {/* ==================== MINIMALIST HEADER + SPLIT TABS ==================== */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-2 p-1 rounded-2xl mono-surface">
-            <button
-              type="button"
-              onClick={() => setSocialTab('friends')}
-              data-active-tab={socialTab === 'friends' ? 'true' : undefined}
-              className={`relative px-5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all ${
-                socialTab === 'friends'
-                  ? isLightTheme
-                    ? 'bg-black text-white shadow'
-                    : 'bg-white text-black shadow'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Друзья</span>
-              {accepted.length > 0 && (
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                    socialTab === 'friends'
-                      ? isLightTheme
-                        ? 'bg-white/20 text-white'
-                        : 'bg-black/15 text-black'
-                      : 'bg-white/10 text-zinc-300'
-                  }`}
-                >
-                  {accepted.length}
-                </span>
-              )}
-              {incomingFriends.length > 0 && (
-                <span className="w-2 h-2 rounded-full bg-rose-500" />
-              )}
-            </button>
+        <div className="px-6 sm:px-10 pt-8 pb-24 max-w-6xl mx-auto space-y-10">
+          {/* ==================== EDITORIAL HEADER + CLEAN TABS ==================== */}
+          <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="flex items-center gap-7 sm:gap-9">
+              <button
+                type="button"
+                onClick={() => setSocialTab('friends')}
+                className={`relative pb-2.5 text-2xl sm:text-3xl font-druk tracking-tight transition-opacity cursor-pointer flex items-baseline gap-2.5 ${
+                  socialTab === 'friends' ? 'text-white opacity-100' : 'text-white opacity-35 hover:opacity-75'
+                }`}
+              >
+                <span>Друзья</span>
+                {accepted.length > 0 && (
+                  <span className="text-[14px] font-sans font-semibold text-zinc-400">
+                    {accepted.length}
+                  </span>
+                )}
+                {incomingFriends.length > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-rose-500 self-center" />
+                )}
+                {socialTab === 'friends' && (
+                  <motion.span
+                    layoutId="social-tab-underline"
+                    className="absolute left-0 right-0 bottom-0 h-[2.5px] rounded-full bg-white"
+                  />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSocialTab('rooms')}
+                className={`relative pb-2.5 text-2xl sm:text-3xl font-druk tracking-tight transition-opacity cursor-pointer flex items-baseline gap-2.5 ${
+                  socialTab === 'rooms' ? 'text-white opacity-100' : 'text-white opacity-35 hover:opacity-75'
+                }`}
+              >
+                <span>Комнаты</span>
+                {publicRooms.length > 0 && (
+                  <span className="text-[14px] font-sans font-semibold text-zinc-400">
+                    {publicRooms.length}
+                  </span>
+                )}
+                {incomingRoomReqs.length > 0 && (
+                  <span className="w-2 h-2 rounded-full bg-rose-500 self-center" />
+                )}
+                {socialTab === 'rooms' && (
+                  <motion.span
+                    layoutId="social-tab-underline"
+                    className="absolute left-0 right-0 bottom-0 h-[2.5px] rounded-full bg-white"
+                  />
+                )}
+              </button>
+            </div>
 
             <button
               type="button"
-              onClick={() => setSocialTab('rooms')}
-              data-active-tab={socialTab === 'rooms' ? 'true' : undefined}
-              className={`relative px-5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all ${
-                socialTab === 'rooms'
-                  ? isLightTheme
-                    ? 'bg-black text-white shadow'
-                    : 'bg-white text-black shadow'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
+              onClick={() => {
+                navigator.clipboard?.writeText(formatNorziTag(user.numericId));
+                setToast(`ID ${formatNorziTag(user.numericId)} скопирован`);
+              }}
+              className="group h-10 px-4 rounded-2xl mono-surface hover:bg-white/[0.08] flex items-center gap-2.5 transition-colors cursor-pointer"
+              title="Скопировать ваш Norzify ID"
             >
-              <Radio className="w-3.5 h-3.5" />
-              <span>Комнаты</span>
-              {publicRooms.length > 0 && (
-                <span
-                  className={`text-[10px] px-1.5 py-0.5 rounded-full ${
-                    socialTab === 'rooms'
-                      ? isLightTheme
-                        ? 'bg-white/20 text-white'
-                        : 'bg-black/15 text-black'
-                      : 'bg-white/10 text-zinc-300'
-                  }`}
-                >
-                  {publicRooms.length}
-                </span>
-              )}
-              {incomingRoomReqs.length > 0 && (
-                <span className="w-2 h-2 rounded-full bg-rose-500" />
-              )}
+              <span className="text-[13px] font-mono font-semibold text-white">
+                {formatNorziTag(user.numericId)}
+              </span>
+              <span className="text-[13px] text-zinc-400">@{user.username}</span>
+              <Copy className="w-3.5 h-3.5 text-zinc-500 group-hover:text-white transition-colors" />
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              navigator.clipboard?.writeText(formatNorziTag(user.numericId));
-              setToast(`ID ${formatNorziTag(user.numericId)} скопирован`);
-            }}
-            className="group flex items-center gap-2 px-3.5 py-2 rounded-2xl mono-surface hover:bg-white/[0.08] transition-all"
-            title="Скопировать ваш Norzify ID"
-          >
-            <Hash className="w-3.5 h-3.5 text-zinc-400" />
-            <span className="text-xs font-mono font-bold text-white tracking-wider">
-              {formatNorziTag(user.numericId)}
-            </span>
-            <span className="text-[11px] text-zinc-400 border-l border-white/10 pl-2">
-              @{user.username}
-            </span>
-            <Copy className="w-3 h-3 text-zinc-500 group-hover:text-white transition-colors" />
-          </button>
-        </div>
-
-        {/* ==================== TAB 1: ДРУЗЬЯ ==================== */}
-        {socialTab === 'friends' && (
-          <motion.div
-            key="tab-friends"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22 }}
-            className="space-y-6"
-          >
-            {/* Modern Minimalist Friend Search */}
-            <section className="space-y-3">
-              <form onSubmit={handleSearchUsers} className="relative">
-                <TiltCard3D
-                  maxTilt={5.5}
-                  lift={2}
-                  className="flex items-center rounded-2xl mono-surface border border-white/[0.10] focus-within:border-white/30 transition-all overflow-hidden"
+          {/* ==================== TAB 1: ДРУЗЬЯ ==================== */}
+          {socialTab === 'friends' && (
+            <motion.div
+              key="tab-friends"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
+              className="space-y-10"
+            >
+              {/* Clean Borderless Friend Search */}
+              <section className="space-y-4">
+                <form
+                  onSubmit={handleSearchUsers}
+                  className="flex items-center h-14 rounded-2xl mono-surface pl-4 pr-2 gap-3"
                 >
-                  <Search className="w-4 h-4 text-zinc-400 ml-4 shrink-0 relative z-10" />
+                  <Search className="w-5 h-5 text-zinc-400 shrink-0" />
                   <input
                     type="text"
                     value={userQuery}
@@ -489,8 +507,8 @@ export const FriendsView: React.FC = () => {
                         setHasSearched(false);
                       }
                     }}
-                    placeholder="Найти друга по @username, имени или ID (NRZ-...)..."
-                    className="relative z-10 flex-1 h-12 px-3.5 bg-transparent text-sm text-white placeholder-zinc-500 focus:outline-none"
+                    placeholder="Найти пользователя по @username, имени или ID..."
+                    className="flex-1 h-full bg-transparent text-[15px] text-white placeholder-zinc-500 focus:outline-none"
                   />
                   {userQuery && (
                     <button
@@ -500,7 +518,7 @@ export const FriendsView: React.FC = () => {
                         setSearchResults([]);
                         setHasSearched(false);
                       }}
-                      className="relative z-10 p-2 text-zinc-400 hover:text-white transition-colors"
+                      className="p-2 text-zinc-400 hover:text-white transition-colors cursor-pointer"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -508,1067 +526,1109 @@ export const FriendsView: React.FC = () => {
                   <button
                     type="submit"
                     disabled={searching || !userQuery.trim()}
-                    className={`relative z-10 m-1.5 h-9 px-4 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all disabled:opacity-40 ${
-                      isLightTheme
-                        ? 'bg-black text-white hover:bg-zinc-800'
-                        : 'bg-white text-black hover:bg-zinc-200'
-                    }`}
+                    className="h-10 px-5 rounded-xl bg-white text-black hover:bg-zinc-200 disabled:opacity-35 text-[14px] font-semibold flex items-center gap-2 transition-all cursor-pointer"
                   >
-                    {searching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <span>Найти</span>}
+                    {searching ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Найти'}
                   </button>
-                </TiltCard3D>
-              </form>
+                </form>
 
-              {/* Search Results */}
-              <AnimatePresence>
-                {hasSearched && (
-                  <motion.div
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    className="space-y-2"
-                  >
-                    {searchResults.length === 0 && !searching ? (
-                      <div className="py-6 text-center text-xs text-zinc-500 rounded-2xl mono-surface">
-                        По запросу «{userQuery}» никого не найдено
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        {searchResults.map((prof) => {
-                          const rel = getRelationState(prof.id);
-                          const { avatarFrame } = decodeProfileFrames(prof.badge);
-                          const online = isRecentlyOnline(prof.last_seen);
-                          const profAccent = (prof.accent_color || '#ffffff').trim();
-                          return (
-                            <motion.div
-                              key={prof.id}
-                              initial={{ opacity: 0, scale: 0.98 }}
-                              animate={{ opacity: 1, scale: 1 }}
-                            >
-                              <TiltCard3D
-                                maxTilt={10}
-                                glowColor={`${profAccent}3D`}
-                                borderGlowColor={`${profAccent}E8`}
+                {/* Search Results (overflow-visible so AvatarFrameOverlay never clips!) */}
+                <AnimatePresence>
+                  {hasSearched && (
+                    <motion.div
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -6 }}
+                    >
+                      {searchResults.length === 0 && !searching ? (
+                        <div className="py-8 text-center text-[14px] text-zinc-400 rounded-3xl mono-surface">
+                          По запросу «{userQuery}» никого не найдено
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                          {searchResults.map((prof) => {
+                            const rel = getRelationState(prof.id);
+                            const { avatarFrame, nickGradient } = decodeProfileFrames(prof.badge);
+                            return (
+                              <div
+                                key={prof.id}
                                 onClick={() => openFriendProfile(prof.id)}
-                                style={{ borderColor: `${profAccent}28` }}
-                                className="group flex items-center justify-between gap-3 p-3.5 rounded-2xl mono-surface border hover:bg-white/[0.07] cursor-pointer overflow-hidden"
+                                className="group flex items-center justify-between gap-4 p-4 rounded-3xl mono-surface hover:bg-white/[0.07] cursor-pointer overflow-visible transition-colors"
                               >
-                              <div className="flex items-center gap-3 min-w-0">
-                                <div className="relative w-11 h-11 shrink-0">
-                                  <div className="w-11 h-11 rounded-full overflow-hidden bg-white/10 border border-white/15 flex items-center justify-center">
-                                    {prof.avatar_url ? (
-                                      <img src={prof.avatar_url} alt={prof.display_name} className="w-full h-full object-cover" />
-                                    ) : (
-                                      <User className="w-5 h-5 text-zinc-400" />
-                                    )}
+                                <div className="flex items-center gap-4 min-w-0">
+                                  <div className="relative w-14 h-14 shrink-0">
+                                    <div className="w-14 h-14 rounded-full overflow-hidden bg-white/[0.08] flex items-center justify-center">
+                                      {prof.avatar_url ? (
+                                        <img
+                                          src={prof.avatar_url}
+                                          alt={prof.display_name}
+                                          className="w-full h-full object-cover"
+                                        />
+                                      ) : (
+                                        <User className="w-6 h-6 text-zinc-400" />
+                                      )}
+                                    </div>
+                                    <AvatarFrameOverlay frameId={avatarFrame} />
                                   </div>
-                                  <AvatarFrameOverlay frameId={avatarFrame} />
-                                  <span
-                                    className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#0a0a0e] ${
-                                      online ? 'bg-emerald-400' : 'bg-zinc-600'
-                                    }`}
-                                  />
+                                  <div className="min-w-0">
+                                    <div
+                                      style={getNickGradientStyle(nickGradient)}
+                                      className="text-[16px] font-bold text-white truncate"
+                                    >
+                                      {prof.display_name}
+                                    </div>
+                                    <div className="text-[13px] text-zinc-400 truncate mt-0.5">
+                                      @{prof.username} · {formatNorziTag(prof.numeric_id)}
+                                    </div>
+                                  </div>
                                 </div>
-                                <div className="min-w-0">
-                                  <div className="text-sm font-semibold text-white truncate">
-                                    {prof.display_name}
-                                  </div>
-                                  <div className="text-[11px] text-zinc-400 truncate">
-                                    @{prof.username} · {formatNorziTag(prof.numeric_id)}
-                                  </div>
+
+                                <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
+                                  {rel === 'friend' ? (
+                                    <span className="px-3.5 py-2 rounded-xl text-[13px] font-semibold bg-white/[0.07] text-zinc-300">
+                                      В друзьях
+                                    </span>
+                                  ) : rel === 'outgoing' ? (
+                                    <span className="px-3.5 py-2 rounded-xl text-[13px] font-semibold bg-white/[0.06] text-zinc-400">
+                                      Заявка отправлена
+                                    </span>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleAddFriend(prof)}
+                                      className="h-10 px-4 rounded-xl bg-white text-black hover:bg-zinc-200 text-[13px] font-semibold transition-colors cursor-pointer"
+                                    >
+                                      Добавить
+                                    </button>
+                                  )}
                                 </div>
                               </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </section>
 
-                              <div className="shrink-0" onClick={(e) => e.stopPropagation()}>
-                                {rel === 'friend' ? (
-                                  <span className="px-3 py-1.5 rounded-xl text-[11px] font-medium bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
-                                    В друзьях
-                                  </span>
-                                ) : rel === 'outgoing' ? (
-                                  <span className="px-3 py-1.5 rounded-xl text-[11px] font-medium bg-white/[0.06] text-zinc-400 border border-white/[0.10]">
-                                    Отправлено
-                                  </span>
+              {/* Incoming Playlist Shares */}
+              {playlistShares.length > 0 && (
+                <section className="space-y-4">
+                  <h2 className="text-xl sm:text-2xl font-druk tracking-tight text-white">
+                    Входящие плейлисты
+                  </h2>
+                  <div className="space-y-3">
+                    {playlistShares.map((sh) => (
+                      <div
+                        key={sh.id}
+                        className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5 rounded-3xl mono-surface"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[15px] font-semibold text-white truncate">
+                            {sh.owner_profile?.display_name || 'Друг'} поделился плейлистом «
+                            {sh.playlist?.name || 'Плейлист'}»
+                          </div>
+                          <div className="text-[13px] text-zinc-400 mt-0.5">
+                            @{sh.owner_profile?.username || 'user'} ·{' '}
+                            {Array.isArray(sh.playlist?.tracks_json) ? sh.playlist.tracks_json.length : 0}{' '}
+                            треков
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={async () => {
+                              await respondPlaylistShare(sh.id, true);
+                              await refreshSharedPlaylists();
+                              setToast(`Плейлист «${sh.playlist?.name || ''}» добавлен`);
+                              loadAllSocial(true);
+                            }}
+                            className="h-10 px-4 rounded-xl bg-white text-black hover:bg-zinc-200 text-[13px] font-semibold transition-colors cursor-pointer"
+                          >
+                            Принять
+                          </button>
+                          <button
+                            onClick={async () => {
+                              await respondPlaylistShare(sh.id, false);
+                              loadAllSocial(true);
+                            }}
+                            className="w-10 h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Incoming Friend Requests */}
+              {incomingFriends.length > 0 && (
+                <section className="space-y-4">
+                  <h2 className="text-xl sm:text-2xl font-druk tracking-tight text-white">
+                    Заявки в друзья
+                  </h2>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {incomingFriends.map((item) => {
+                      const { avatarFrame } = decodeProfileFrames(item.friend.badge);
+                      return (
+                        <div
+                          key={item.id}
+                          className="flex items-center justify-between gap-4 p-4 rounded-3xl mono-surface overflow-visible"
+                        >
+                          <div
+                            onClick={() => openFriendProfile(item.friend.id)}
+                            className="flex items-center gap-3.5 min-w-0 cursor-pointer"
+                          >
+                            <div className="relative w-12 h-12 shrink-0">
+                              <div className="w-12 h-12 rounded-full overflow-hidden bg-white/[0.08] flex items-center justify-center">
+                                {item.friend.avatar_url ? (
+                                  <img
+                                    src={item.friend.avatar_url}
+                                    alt=""
+                                    className="w-full h-full object-cover"
+                                  />
                                 ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleAddFriend(prof)}
-                                    className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition-all ${
-                                      isLightTheme
-                                        ? 'bg-black text-white hover:bg-zinc-800'
-                                        : 'bg-white text-black hover:bg-zinc-200'
-                                    }`}
-                                  >
-                                    <UserPlus className="w-3.5 h-3.5" />
-                                    <span>Добавить</span>
-                                  </button>
+                                  <User className="w-5 h-5 text-zinc-400" />
                                 )}
                               </div>
-                              </TiltCard3D>
-                            </motion.div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </section>
-
-            {/* Incoming Playlist Shares */}
-            {playlistShares.length > 0 && (
-              <section className="space-y-2.5">
-                <div className="text-xs font-semibold text-zinc-400 px-1">
-                  Входящие плейлисты ({playlistShares.length})
-                </div>
-                <div className="space-y-2">
-                  {playlistShares.map((sh) => (
-                    <div
-                      key={sh.id}
-                      className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl mono-surface"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-white/[0.07] shrink-0 flex items-center justify-center">
-                          <ListMusic className="w-4 h-4 text-white" />
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-white truncate">
-                            {sh.owner_profile?.display_name || 'Друг'} поделился плейлистом «{sh.playlist?.name || 'Плейлист'}»
+                              <AvatarFrameOverlay frameId={avatarFrame} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[15px] font-bold text-white truncate">
+                                {item.friend.display_name}
+                              </div>
+                              <div className="text-[13px] text-zinc-400 truncate">
+                                @{item.friend.username}
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-[11px] text-zinc-400">
-                            @{sh.owner_profile?.username || 'user'} · {Array.isArray(sh.playlist?.tracks_json) ? sh.playlist.tracks_json.length : 0} треков
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              onClick={() => handleAcceptFriend(item)}
+                              className="h-10 px-4 rounded-xl bg-white text-black hover:bg-zinc-200 text-[13px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+                            >
+                              <Check className="w-4 h-4" />
+                              Принять
+                            </button>
+                            <button
+                              onClick={() => handleRemoveFriend(item)}
+                              className="w-10 h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
                           </div>
                         </div>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={async () => {
-                            await respondPlaylistShare(sh.id, true);
-                            await refreshSharedPlaylists();
-                            setToast(`Плейлист «${sh.playlist?.name || ''}» добавлен`);
-                            loadAllSocial(true);
-                          }}
-                          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors ${
-                            isLightTheme ? 'bg-black text-white' : 'bg-white text-black hover:bg-zinc-200'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          Принять
-                        </button>
-                        <button
-                          onClick={async () => {
-                            await respondPlaylistShare(sh.id, false);
-                            loadAllSocial(true);
-                          }}
-                          className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-400 hover:text-white transition-colors"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Incoming Friend Requests */}
-            {incomingFriends.length > 0 && (
-              <section className="space-y-2.5">
-                <div className="text-xs font-semibold text-zinc-400 px-1">
-                  Входящие заявки ({incomingFriends.length})
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {incomingFriends.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-3 p-3.5 rounded-2xl mono-surface"
-                    >
-                      <div
-                        onClick={() => openFriendProfile(item.friend.id)}
-                        className="flex items-center gap-3 min-w-0 cursor-pointer"
-                      >
-                        <div className="w-10 h-10 rounded-full overflow-hidden bg-white/10 shrink-0 flex items-center justify-center">
-                          {item.friend.avatar_url ? (
-                            <img src={item.friend.avatar_url} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            <User className="w-4 h-4 text-zinc-400" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-white truncate">{item.friend.display_name}</div>
-                          <div className="text-[11px] text-zinc-400 truncate">@{item.friend.username}</div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          onClick={() => handleAcceptFriend(item)}
-                          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors ${
-                            isLightTheme ? 'bg-black text-white' : 'bg-white text-black hover:bg-zinc-200'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          Принять
-                        </button>
-                        <button
-                          onClick={() => handleRemoveFriend(item)}
-                          className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-400 hover:text-white transition-colors"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* ==================== ЧТО СЛУШАЮТ ДРУЗЬЯ ==================== */}
-            {(() => {
-              const listeningFriends = accepted
-                .filter((it) => isRecentlyOnline(it.friend.last_seen) && Boolean(it.friend.current_track))
-                .sort((a, b) => Number(Boolean(b.friend.is_playing)) - Number(Boolean(a.friend.is_playing)));
-              if (listeningFriends.length === 0) return null;
-              const liveQueue = listeningFriends
-                .map((it) => it.friend.current_track)
-                .filter((t): t is NonNullable<typeof t> => Boolean(t));
-              return (
-                <section className="space-y-3">
-                  <div className="flex items-center justify-between px-1">
-                    <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                      <h2 className="text-base font-bold text-white">Что слушают друзья</h2>
-                      <span className="text-xs font-mono text-zinc-400">({listeningFriends.length})</span>
-                    </div>
-                    {liveQueue.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => playTrack(liveQueue[0], liveQueue)}
-                        className="h-7 px-3 rounded-xl bg-white text-black text-[11px] font-bold inline-flex items-center gap-1.5 hover:bg-zinc-200 transition-colors cursor-pointer"
-                      >
-                        <Play className="w-3 h-3 fill-current" />
-                        <span>Слушать всё</span>
-                      </button>
-                    )}
+                      );
+                    })}
                   </div>
+                </section>
+              )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {listeningFriends.map((item) => {
-                      const fr = item.friend;
-                      const tr = fr.current_track!;
-                      const frAccent = (fr.accent_color || '#ffffff').trim();
-                      return (
-                        <TiltCard3D
-                          key={`fl-${item.id}`}
-                          maxTilt={9}
-                          glowColor={`${frAccent}38`}
-                          borderGlowColor={`${frAccent}E0`}
-                          onClick={() => playTrack(tr, liveQueue)}
-                          style={{
-                            borderColor: `${frAccent}32`,
-                            boxShadow: `0 14px 36px rgba(0,0,0,0.34), 0 0 24px ${frAccent}16`
-                          }}
-                          className="group relative rounded-2xl mono-surface border p-3 overflow-hidden flex items-center gap-3.5 cursor-pointer"
+              {/* ==================== СЕЙЧАС СЛУШАЮТ ==================== */}
+              {listeningFriends.length > 0 && (() => {
+                const liveQueue = listeningFriends
+                  .map((it) => it.friend.current_track)
+                  .filter((t): t is NonNullable<typeof t> => Boolean(t));
+                return (
+                  <section className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
+                        Сейчас слушают
+                      </h2>
+                      {liveQueue.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => playTrack(liveQueue[0], liveQueue)}
+                          className="h-10 px-5 rounded-2xl bg-white text-black hover:bg-zinc-200 text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                         >
-                          {tr.coverUrl && (
-                            <img
-                              src={tr.coverUrl}
-                              alt=""
-                              className="pointer-events-none absolute inset-0 w-full h-full object-cover opacity-15 blur-2xl scale-125"
-                            />
-                          )}
-                          <div
-                            style={{
-                              background: `radial-gradient(circle at 92% 14%, ${frAccent}28 0%, transparent 62%)`
-                            }}
-                            className="pointer-events-none absolute inset-0"
-                          />
+                          <Play className="w-3.5 h-3.5 fill-current" />
+                          <span>Слушать всё</span>
+                        </button>
+                      )}
+                    </div>
 
-                          {/* Track Cover + Friend Avatar Badge on Track */}
-                          <div className="relative z-10 shrink-0">
-                            <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-zinc-900 border border-white/15 shadow-lg flex items-center justify-center">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                      {listeningFriends.map((item) => {
+                        const fr = item.friend;
+                        const tr = fr.current_track!;
+                        return (
+                          <div
+                            key={`fl-${item.id}`}
+                            onClick={() => playTrack(tr, liveQueue)}
+                            className="group relative rounded-3xl mono-surface p-4 flex items-center gap-4 cursor-pointer transition-transform duration-300 hover:-translate-y-0.5 overflow-hidden"
+                          >
+                            <div className="relative w-20 h-20 rounded-2xl overflow-hidden bg-white/[0.06] shrink-0 flex items-center justify-center">
                               {tr.coverUrl ? (
                                 <img
                                   src={tr.coverUrl}
                                   alt={tr.title}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                                 />
                               ) : (
-                                <Headphones className="w-5 h-5 text-zinc-500" />
+                                <Headphones className="w-6 h-6 text-zinc-500" />
                               )}
-                              <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                                <Play className="w-4 h-4 fill-white text-white ml-0.5" />
+                              <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                <Play className="w-6 h-6 fill-white text-white ml-0.5" />
                               </div>
                             </div>
 
-                            {/* Friend Avatar overlaid on the track */}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="text-[16px] font-bold text-white truncate leading-snug">
+                                {tr.title}
+                              </div>
+                              <div className="text-[13px] text-zinc-400 truncate">{tr.artist}</div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openFriendProfile(fr.id);
+                                }}
+                                className="pt-1.5 flex items-center gap-2 text-left group/fr cursor-pointer"
+                              >
+                                <div className="w-5 h-5 rounded-full overflow-hidden bg-white/[0.08] shrink-0 flex items-center justify-center">
+                                  {fr.avatar_url ? (
+                                    <img
+                                      src={fr.avatar_url}
+                                      alt={fr.display_name}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <User className="w-3 h-3 text-zinc-400" />
+                                  )}
+                                </div>
+                                <span className="text-[13px] font-medium text-zinc-300 group-hover/fr:text-white truncate transition-colors">
+                                  {fr.display_name}
+                                  {fr.is_playing ? '' : ' · пауза'}
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })()}
+
+              {/* ==================== КАРТЫ ВКУСА ДРУЗЕЙ (REAL MINI CONSTELLATIONS) ==================== */}
+              {accepted.length > 0 && (
+                <section className="space-y-4">
+                  <div className="flex items-baseline justify-between gap-4">
+                    <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
+                      Карты вкуса друзей
+                    </h2>
+                    <span className="text-[13px] text-zinc-400">
+                      Нажмите на карту, чтобы открыть в 3D
+                    </span>
+                  </div>
+                  <div className="flex items-stretch gap-5 overflow-x-auto pb-2 pt-1 -mx-1 px-1">
+                    {accepted.slice(0, 14).map((item) => (
+                      <FriendTasteMapCard
+                        key={`tm-${item.id}`}
+                        friend={item.friend}
+                        preview={tastePreviews[item.friend.id]}
+                        myArtistKeys={myArtistKeys}
+                        onOpen={() => openUserTasteMap(item.friend.id)}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* ==================== НЕДАВНЯЯ МУЗЫКА ДРУЗЕЙ ==================== */}
+              {recentFriendsMusic.length > 0 && (() => {
+                const recentQueue = recentFriendsMusic.map((x) => x.track);
+                return (
+                  <section className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
+                        Недавняя музыка друзей
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => playTrack(recentQueue[0], recentQueue)}
+                        className="h-10 px-5 rounded-2xl bg-white/[0.07] hover:bg-white/[0.13] text-[13px] font-semibold text-white inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Слушать всё</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-5">
+                      {recentFriendsMusic.slice(0, 8).map(({ item, track }) => {
+                        const fr = item.friend;
+                        return (
+                          <div
+                            key={`rec-${item.id}`}
+                            onClick={() => playTrack(track, recentQueue)}
+                            className="group rounded-3xl mono-surface p-3.5 cursor-pointer transition-transform duration-300 hover:-translate-y-1 flex flex-col gap-3"
+                          >
+                            <div className="relative aspect-square w-full rounded-2xl overflow-hidden bg-white/[0.05] flex items-center justify-center">
+                              {track.coverUrl ? (
+                                <img
+                                  src={track.coverUrl}
+                                  alt={track.title}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                                />
+                              ) : (
+                                <Headphones className="w-8 h-8 text-zinc-500" />
+                              )}
+                              <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
+                                <div className="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center shadow-xl scale-95 group-hover:scale-100 transition-transform">
+                                  <Play className="w-5 h-5 fill-current ml-0.5" />
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="px-1 min-w-0 space-y-1">
+                              <div className="text-[15px] font-bold text-white truncate leading-snug">
+                                {track.title}
+                              </div>
+                              <div className="text-[13px] text-zinc-400 truncate">
+                                {track.artist}
+                              </div>
+                            </div>
+
                             <button
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 openFriendProfile(fr.id);
                               }}
-                              title={`${fr.display_name} (@${fr.username})`}
-                              style={{ borderColor: frAccent }}
-                              className="absolute -bottom-1.5 -right-1.5 w-7 h-7 rounded-full overflow-hidden bg-zinc-950 border-2 shadow-lg flex items-center justify-center hover:scale-110 transition-transform cursor-pointer z-20"
+                              className="px-1 pt-1 flex items-center gap-2 text-left group/u cursor-pointer"
                             >
-                              {fr.avatar_url ? (
-                                <img src={fr.avatar_url} alt={fr.display_name} className="w-full h-full object-cover" />
-                              ) : (
-                                <User className="w-3.5 h-3.5 text-zinc-400" />
-                              )}
-                            </button>
-                          </div>
-
-                          <div className="relative z-10 min-w-0 flex-1">
-                            <div className="text-xs font-bold text-white truncate">{tr.title}</div>
-                            <div className="text-[11px] text-zinc-300 truncate mt-0.5">{tr.artist}</div>
-                            <div className="flex items-center gap-1.5 mt-1.5">
-                              <span
-                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                  fr.is_playing ? 'bg-emerald-400 animate-pulse' : 'bg-zinc-500'
-                                }`}
-                              />
-                              <span className="text-[10px] text-zinc-400 truncate">
-                                {fr.is_playing ? fr.display_name : `${fr.display_name} · пауза`}
-                              </span>
-                            </div>
-                          </div>
-                        </TiltCard3D>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })()}
-
-            {/* ==================== КАРТЫ ВКУСА ДРУЗЕЙ ==================== */}
-            {accepted.length > 0 && (
-              <section className="space-y-3">
-                <div className="flex items-center justify-between px-1">
-                  <div className="flex items-center gap-2">
-                    <Orbit className="w-4 h-4 text-zinc-300" />
-                    <h2 className="text-base font-bold text-white">Карты вкуса друзей</h2>
-                  </div>
-                </div>
-                <div className="flex items-stretch gap-3.5 overflow-x-auto py-2 px-1 -mx-1">
-                  {accepted.slice(0, 12).map((item) => {
-                    const fr = item.friend;
-                    const frAccent = (fr.accent_color || '#8B5CF6').trim();
-                    const { nickGradient } = decodeProfileFrames(fr.badge);
-                    return (
-                      <TiltCard3D
-                        key={`tm-${item.id}`}
-                        maxTilt={10}
-                        lift={4}
-                        onClick={() => openUserTasteMap(fr.id)}
-                        style={{
-                          borderColor: `${frAccent}38`,
-                          background: `radial-gradient(circle at 22% 20%, ${frAccent}28 0%, rgba(10,10,16,0.92) 72%)`
-                        }}
-                        className="group relative w-44 shrink-0 rounded-2xl border p-3.5 flex flex-col justify-between gap-3 overflow-hidden cursor-pointer"
-                      >
-                        <div
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 opacity-40 bg-pattern-stars"
-                        />
-                        <div className="relative z-10 flex items-center gap-2.5 min-w-0">
-                          <div
-                            style={{ borderColor: frAccent }}
-                            className="w-9 h-9 rounded-full overflow-hidden bg-zinc-900 border-2 shrink-0 flex items-center justify-center"
-                          >
-                            {fr.avatar_url ? (
-                              <img src={fr.avatar_url} alt={fr.display_name} className="w-full h-full object-cover" />
-                            ) : (
-                              <User className="w-4 h-4 text-zinc-500" />
-                            )}
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div
-                              style={getNickGradientStyle(nickGradient)}
-                              className="text-xs font-bold text-white truncate"
-                            >
-                              {fr.display_name}
-                            </div>
-                            <div className="text-[10px] text-zinc-400 truncate">@{fr.username}</div>
-                          </div>
-                        </div>
-                        <div className="relative z-10 flex items-center justify-between text-[11px] font-semibold text-zinc-200 group-hover:text-white">
-                          <span>Открыть карту</span>
-                          <Orbit className="w-3.5 h-3.5 transition-transform duration-500 group-hover:rotate-90" style={{ color: frAccent }} />
-                        </div>
-                      </TiltCard3D>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-
-            {/* ==================== НЕДАВНИЕ ТРЕКИ ДРУЗЕЙ (ОФФЛАЙН-ЛЕНТА) ==================== */}
-            {(() => {
-              const recentOffline = accepted.filter(
-                (it) => !isRecentlyOnline(it.friend.last_seen) && Boolean(it.friend.current_track)
-              );
-              if (recentOffline.length === 0) return null;
-              const q = recentOffline
-                .map((it) => it.friend.current_track)
-                .filter((t): t is NonNullable<typeof t> => Boolean(t));
-              return (
-                <section className="space-y-3">
-                  <div className="flex items-center justify-between px-1">
-                    <div className="flex items-center gap-2">
-                      <Clock className="w-4 h-4 text-zinc-400" />
-                      <h2 className="text-base font-bold text-white">Недавняя музыка друзей</h2>
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {recentOffline.slice(0, 6).map((item) => {
-                      const fr = item.friend;
-                      const tr = fr.current_track!;
-                      return (
-                        <button
-                          key={`rec-${item.id}`}
-                          type="button"
-                          onClick={() => playTrack(tr, q)}
-                          className="group flex items-center gap-3 p-2.5 rounded-2xl mono-surface border border-white/[0.08] hover:border-white/20 text-left transition-all cursor-pointer min-w-0"
-                        >
-                          <div className="relative w-11 h-11 rounded-xl overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center">
-                            {tr.coverUrl ? (
-                              <img src={tr.coverUrl} alt="" className="w-full h-full object-cover" />
-                            ) : (
-                              <Headphones className="w-4 h-4 text-zinc-500" />
-                            )}
-                            <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity">
-                              <Play className="w-3.5 h-3.5 fill-white text-white ml-0.5" />
-                            </div>
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className="text-xs font-semibold text-white truncate">{tr.title}</div>
-                            <div className="text-[11px] text-zinc-400 truncate">{tr.artist}</div>
-                            <div className="text-[10px] text-zinc-500 truncate mt-0.5">Слушал(а): {fr.display_name}</div>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })()}
-
-            {/* Accepted Friends List */}
-            <section className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-                <h2 className="text-base font-bold text-white">Ваши друзья</h2>
-                <div className="flex items-center gap-1.5">
-                  {loading && <Loader2 className="w-4 h-4 animate-spin text-zinc-400 mr-1" />}
-                  {accepted.length > 0 &&
-                    (
-                      [
-                        { id: 'all', label: 'Все' },
-                        { id: 'online', label: 'Онлайн' },
-                        { id: 'listening', label: 'Слушают' }
-                      ] as const
-                    ).map((f) => (
-                      <button
-                        key={f.id}
-                        type="button"
-                        onClick={() => setFriendFilter(f.id)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                          friendFilter === f.id
-                            ? 'bg-white text-black border-white'
-                            : 'bg-white/[0.04] hover:bg-white/[0.10] text-zinc-300 border-white/[0.08]'
-                        }`}
-                      >
-                        {f.label}
-                      </button>
-                    ))}
-                </div>
-              </div>
-
-              {(!hasLoadedOnce || loading) && accepted.length === 0 ? (
-                <div className="rounded-3xl mono-surface p-10 flex flex-col items-center justify-center gap-3 text-zinc-400">
-                  <Loader2 className="w-6 h-6 animate-spin text-white" />
-                  <span className="text-xs">Загружаем друзей...</span>
-                </div>
-              ) : accepted.length === 0 ? (
-                <div className="rounded-3xl mono-surface p-10 text-center space-y-2">
-                  <Users className="w-8 h-8 text-zinc-500 mx-auto" />
-                  <div className="text-sm font-semibold text-white">Список друзей пока пуст</div>
-                  <p className="text-xs text-zinc-400">
-                    Воспользуйтесь поиском выше, чтобы найти друзей по @username или ID
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-2">
-                  {accepted
-                    .filter((it) => {
-                      if (friendFilter === 'online') return isRecentlyOnline(it.friend.last_seen);
-                      if (friendFilter === 'listening')
-                        return isRecentlyOnline(it.friend.last_seen) && Boolean(it.friend.current_track);
-                      return true;
-                    })
-                    .map((item) => {
-                    const fr = item.friend;
-                    const online = isRecentlyOnline(fr.last_seen);
-                    const liveTrack = online && fr.is_playing && fr.current_track ? fr.current_track : null;
-                    const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(fr.badge);
-                    const friendAccent = (fr.accent_color || '#ffffff').trim();
-                    const panelBgStyle = getProfilePanelStyle(panelTheme);
-                    const panelIsLight = isProfilePanelLight(panelTheme);
-                    const allowBloom = panelTheme.bloom !== false;
-
-                    return (
-                      <TiltCard3D
-                        key={item.id}
-                        maxTilt={8}
-                        glowColor={allowBloom ? `${friendAccent}3D` : 'transparent'}
-                        borderGlowColor={`${friendAccent}E8`}
-                        onClick={() => openFriendProfile(fr.id)}
-                        style={{
-                          ...panelBgStyle,
-                          borderColor: `${friendAccent}30`,
-                          boxShadow: allowBloom
-                            ? `0 12px 32px rgba(0,0,0,0.28), 0 0 26px ${friendAccent}14`
-                            : '0 10px 26px rgba(0,0,0,0.35)'
-                        }}
-                        className="group relative rounded-2xl mono-surface border hover:bg-white/[0.06] p-4 cursor-pointer flex flex-col gap-3 overflow-visible"
-                      >
-                        <ProfileCardFrameOverlay frameId={cardFrame} compact />
-                        {/* Friend's Profile Color Bloom (clipped cleanly to card radius) */}
-                        {allowBloom && (
-                          <div className="pointer-events-none absolute inset-0 rounded-[inherit] overflow-hidden">
-                            <div
-                              style={{
-                                background: `radial-gradient(circle at 90% 12%, ${friendAccent}34 0%, transparent 62%)`
-                              }}
-                              className="absolute inset-0"
-                            />
-                          </div>
-                        )}
-                        <div className="relative z-10 flex items-center justify-between gap-3">
-                          <div className="flex items-center gap-4 min-w-0">
-                            <div className="relative w-12 h-12 shrink-0">
-                              <div className="w-12 h-12 rounded-full overflow-hidden bg-white/10 border border-white/15 flex items-center justify-center">
+                              <div className="w-5 h-5 rounded-full overflow-hidden bg-white/[0.08] shrink-0 flex items-center justify-center">
                                 {fr.avatar_url ? (
-                                  <img src={fr.avatar_url} alt={fr.display_name} className="w-full h-full object-cover" />
+                                  <img
+                                    src={fr.avatar_url}
+                                    alt={fr.display_name}
+                                    className="w-full h-full object-cover"
+                                  />
                                 ) : (
-                                  <User className="w-5 h-5 text-zinc-400" />
+                                  <User className="w-3 h-3 text-zinc-400" />
                                 )}
                               </div>
-                              <AvatarFrameOverlay frameId={avatarFrame} />
-                              <span
-                                className={`absolute -bottom-0.5 -right-0.5 z-30 w-3.5 h-3.5 rounded-full border-2 border-[#0a0a0e] ${
-                                  online ? 'bg-emerald-400' : 'bg-zinc-600'
-                                }`}
-                              />
-                            </div>
-                            <div className="min-w-0">
-                              <div
-                                style={getNickGradientStyle(nickGradient)}
-                                className={`text-sm font-bold truncate ${panelIsLight ? 'text-zinc-950' : 'text-white'}`}
-                              >
+                              <span className="text-[12.5px] font-medium text-zinc-400 group-hover/u:text-white truncate transition-colors">
                                 {fr.display_name}
-                              </div>
-                              <div className={`text-[11px] truncate ${panelIsLight ? 'text-zinc-700' : 'text-zinc-400'}`}>
-                                @{fr.username} · {online ? (liveTrack ? 'Слушает сейчас' : 'В сети · На паузе') : 'Не в сети'}
-                              </div>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                            {activeRoom && isRoomHost && (
-                              <button
-                                onClick={() =>
-                                  setPendingConfirm({
-                                    kind: 'invite',
-                                    friendId: fr.id,
-                                    friendName: fr.display_name,
-                                    accent: friendAccent
-                                  })
-                                }
-                                className={`p-2 rounded-xl transition-colors ${
-                                  panelIsLight
-                                    ? 'bg-black/[0.07] hover:bg-black/[0.14] text-zinc-800 hover:text-black'
-                                    : 'bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white'
-                                }`}
-                                title="Пригласить в комнату"
-                              >
-                                <Send className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                            <button
-                              onClick={() => setPendingConfirm({ kind: 'remove', item })}
-                              className={`p-2 rounded-xl hover:text-rose-500 hover:bg-rose-500/10 opacity-0 group-hover:opacity-100 transition-all ${
-                                panelIsLight ? 'text-zinc-600' : 'text-zinc-500'
-                              }`}
-                              title="Удалить из друзей"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              </span>
                             </button>
                           </div>
-                        </div>
-
-                        {/* Show current track ONLY if online and actively playing */}
-                        {liveTrack && (
-                          <div
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              playTrack(liveTrack);
-                            }}
-                            className={`flex items-center gap-2.5 p-2 rounded-xl transition-colors ${
-                              panelIsLight
-                                ? 'bg-black/[0.06] hover:bg-black/[0.11] border border-black/[0.10]'
-                                : 'bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.07]'
-                            }`}
-                          >
-                            <div className="w-9 h-9 rounded-lg overflow-hidden bg-zinc-900 shrink-0">
-                              {liveTrack.coverUrl ? (
-                                <img src={liveTrack.coverUrl} alt="" className="w-full h-full object-cover" />
-                              ) : (
-                                <Headphones className="w-4 h-4 m-2.5 text-zinc-500" />
-                              )}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className={`text-xs font-semibold truncate ${panelIsLight ? 'text-zinc-950' : 'text-white'}`}>{liveTrack.title}</div>
-                              <div className={`text-[10px] truncate ${panelIsLight ? 'text-zinc-700' : 'text-zinc-400'}`}>{liveTrack.artist}</div>
-                            </div>
-                            <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${panelIsLight ? 'bg-zinc-950 text-white' : 'bg-white text-black'}`}>
-                              <Play className="w-3 h-3 fill-current ml-0.5" />
-                            </div>
-                          </div>
-                        )}
-                      </TiltCard3D>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* Outgoing Friend Requests (Minimalist Strip) */}
-            {outgoingFriends.length > 0 && (
-              <section className="space-y-2.5 pt-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-zinc-400 px-1">
-                  <Clock className="w-3.5 h-3.5" />
-                  <span>Отправленные заявки ({outgoingFriends.length})</span>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {outgoingFriends.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-2xl mono-surface"
-                    >
-                      <div
-                        onClick={() => openFriendProfile(item.friend.id)}
-                        className="flex items-center gap-2.5 min-w-0 cursor-pointer"
-                      >
-                        <div className="w-8 h-8 rounded-full overflow-hidden bg-white/10 shrink-0 flex items-center justify-center">
-                          {item.friend.avatar_url ? (
-                            <img src={item.friend.avatar_url} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            <User className="w-4 h-4 text-zinc-400" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-white truncate">{item.friend.display_name}</div>
-                          <div className="text-[10px] text-zinc-400 truncate">@{item.friend.username}</div>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => handleRemoveFriend(item)}
-                        className="px-2.5 py-1 rounded-lg text-[10px] font-medium text-zinc-400 hover:text-white bg-white/[0.05] hover:bg-white/[0.12] transition-colors shrink-0"
-                        title="Отменить заявку"
-                      >
-                        Отменить
-                      </button>
+                        );
+                      })}
                     </div>
-                  ))}
-                </div>
-              </section>
-            )}
-          </motion.div>
-        )}
+                  </section>
+                );
+              })()}
 
-        {/* ==================== TAB 2: КОМНАТЫ ==================== */}
-        {socialTab === 'rooms' && (
-          <motion.div
-            key="tab-rooms"
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.22 }}
-            className="space-y-6"
-          >
-            {/* Room Action Strip or Active Room Card (3D Tilt + 1px Border Rim) */}
-            {activeRoom ? (
-              <TiltCard3D
-                maxTilt={5.5}
-                lift={2}
-                className="rounded-3xl mono-surface border border-white/[0.10] p-6 space-y-5 overflow-hidden"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="inline-flex items-center gap-2 text-[10px] font-semibold uppercase tracking-widest text-emerald-400">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                      {isRoomHost ? 'Вы хост комнаты' : 'Вы в комнате'}
-                    </div>
-                    <h2 className="text-xl font-bold text-white">{activeRoom.title}</h2>
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
-                      <button
-                        onClick={() => {
-                          navigator.clipboard?.writeText(activeRoom.id);
-                          setToast(`Код комнаты ${activeRoom.id} скопирован`);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-white font-mono text-[11px] transition-colors"
-                      >
-                        <span>Код: {activeRoom.id}</span>
-                        <Copy className="w-3 h-3" />
-                      </button>
-                      {isRoomHost ? (
+              {/* ==================== ВАШИ ДРУЗЬЯ ==================== */}
+              <section className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
+                    Ваши друзья
+                  </h2>
+                  <div className="flex items-center gap-2">
+                    {loading && <Loader2 className="w-4 h-4 animate-spin text-zinc-400 mr-1" />}
+                    {accepted.length > 0 &&
+                      (
+                        [
+                          { id: 'all', label: 'Все' },
+                          { id: 'online', label: 'Онлайн' },
+                          { id: 'listening', label: 'Слушают' }
+                        ] as const
+                      ).map((f) => (
                         <button
+                          key={f.id}
                           type="button"
-                          onClick={() => setRoomAllowGuestControl(!isRoomCollaborative(activeRoom))}
-                          title={
-                            isRoomCollaborative(activeRoom)
-                              ? 'Нажмите, чтобы переключить на «Только хост»'
-                              : 'Нажмите, чтобы разрешить управление всем участникам'
-                          }
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
-                            isRoomCollaborative(activeRoom)
-                              ? isLightTheme
-                                ? 'bg-emerald-600/12 hover:bg-emerald-600/20 border-emerald-600/30 text-emerald-700'
-                                : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300'
-                              : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.10] text-zinc-200'
+                          onClick={() => setFriendFilter(f.id)}
+                          className={`h-9 px-4 rounded-xl text-[13px] font-semibold transition-colors cursor-pointer ${
+                            friendFilter === f.id
+                              ? 'bg-white text-black'
+                              : 'bg-white/[0.06] hover:bg-white/[0.11] text-zinc-300'
                           }`}
                         >
-                          {isRoomCollaborative(activeRoom) ? (
-                            <>
-                              <Users className="w-3 h-3" />
-                              <span>Общее управление</span>
-                            </>
-                          ) : (
-                            <>
-                              <Crown className="w-3 h-3 text-amber-400" />
-                              <span>Только хост</span>
-                            </>
-                          )}
+                          {f.label}
                         </button>
-                      ) : (
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border ${
-                            isRoomCollaborative(activeRoom)
-                              ? isLightTheme
-                                ? 'bg-emerald-600/12 border-emerald-600/30 text-emerald-700'
-                                : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
-                              : 'bg-white/[0.05] border-white/[0.08] text-zinc-300'
-                          }`}
-                        >
-                          {isRoomCollaborative(activeRoom) ? (
-                            <>
-                              <Users className="w-3 h-3" />
-                              <span>Общее управление · вы можете менять треки</span>
-                            </>
-                          ) : (
-                            <>
-                              <Crown className="w-3 h-3 text-amber-400" />
-                              <span>Управляет только хост</span>
-                            </>
-                          )}
-                        </span>
-                      )}
-                      <span>· {activeRoom.is_public ? 'Публичная' : 'По коду'}</span>
-                      <span>
-                        · {Math.max(1, roomParticipants.length)}/
-                        {(activeRoom.max_members ?? 10) >= 999 ? '∞' : (activeRoom.max_members ?? 10)}
-                      </span>
-                    </div>
+                      ))}
                   </div>
-
-                  <button
-                    onClick={() => leaveListeningRoom()}
-                    className={`px-4 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors ${
-                      isLightTheme
-                        ? 'bg-rose-600/10 hover:bg-rose-600/18 border-rose-600/25 text-rose-700'
-                        : 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/25 text-rose-300'
-                    }`}
-                  >
-                    <LogOut className="w-3.5 h-3.5" />
-                    <span>{isRoomHost ? 'Закрыть комнату' : 'Покинуть'}</span>
-                  </button>
                 </div>
 
-                {guestLocalPaused && !isRoomHost && !isRoomCollaborative(activeRoom) && (
-                  <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs text-amber-300">
-                    <PauseCircle className="w-4 h-4 shrink-0" />
-                    <span>Вы поставили локальную паузу — нажмите Play для синхронизации</span>
+                {(!hasLoadedOnce || loading) && accepted.length === 0 ? (
+                  <div className="rounded-3xl mono-surface p-14 flex flex-col items-center justify-center gap-3 text-zinc-400">
+                    <Loader2 className="w-6 h-6 animate-spin text-white" />
+                    <span className="text-[14px]">Загружаем друзей...</span>
                   </div>
-                )}
+                ) : accepted.length === 0 ? (
+                  <div className="rounded-3xl mono-surface p-14 text-center space-y-2">
+                    <div className="text-[17px] font-bold text-white">Список друзей пока пуст</div>
+                    <p className="text-[14px] text-zinc-400">
+                      Воспользуйтесь поиском выше, чтобы найти друзей по @username или ID
+                    </p>
+                  </div>
+                ) : filteredFriends.length === 0 ? (
+                  <div className="rounded-3xl mono-surface p-10 text-center text-[14px] text-zinc-400">
+                    Нет друзей по выбранному фильтру
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2 items-start">
+                    {filteredFriends.map((item) => {
+                      const fr = item.friend;
+                      const online = isRecentlyOnline(fr.last_seen);
+                      const liveTrack = online && fr.is_playing && fr.current_track ? fr.current_track : null;
+                      const { avatarFrame, cardFrame, nickGradient, panelTheme } = decodeProfileFrames(
+                        fr.badge
+                      );
+                      const friendAccent = (fr.accent_color || '#ffffff').trim();
+                      const hasCustomPanel = panelTheme.mode !== 'default';
+                      const hasCardFrame = cardFrame !== 'none';
+                      const panelBgStyle = hasCustomPanel ? getProfilePanelStyle(panelTheme) : undefined;
+                      const panelIsLight = hasCustomPanel ? isProfilePanelLight(panelTheme) : isLightTheme;
+                      const allowBloom = hasCustomPanel && panelTheme.bloom !== false;
 
-                {/* Participants Row */}
-                {roomParticipants.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {roomParticipants.map((p) => {
-                      const isHostUser = p.id === activeRoom.host_id;
                       return (
-                        <button
-                          key={p.id}
-                          onClick={() => openFriendProfile(p.id)}
-                          className="flex items-center gap-2 pl-1.5 pr-3 py-1 rounded-full bg-white/[0.05] hover:bg-white/[0.10] border border-white/[0.08] transition-colors"
+                        <div
+                          key={item.id}
+                          onClick={() => openFriendProfile(fr.id)}
+                          data-keep-gradient={hasCustomPanel || hasCardFrame ? 'true' : undefined}
+                          data-theme={hasCustomPanel ? 'oled' : undefined}
+                          style={panelBgStyle}
+                          className={`group relative rounded-3xl p-5 sm:p-6 cursor-pointer flex flex-col gap-4 overflow-visible transition-transform duration-300 hover:-translate-y-0.5 ${
+                            hasCustomPanel
+                              ? panelIsLight
+                                ? ''
+                                : 'keep-white'
+                              : 'mono-surface hover:bg-white/[0.06]'
+                          }`}
                         >
-                          <div className="relative w-6 h-6 rounded-full overflow-hidden bg-white/10 flex items-center justify-center">
-                            {p.avatar_url ? (
-                              <img src={p.avatar_url} alt="" className="w-full h-full object-cover" />
-                            ) : (
-                              <User className="w-3 h-3 text-zinc-400" />
-                            )}
+                          <ProfileCardFrameOverlay frameId={cardFrame} compact />
+
+                          {allowBloom && (
+                            <div
+                              aria-hidden="true"
+                              className="pointer-events-none absolute inset-0 rounded-[inherit] overflow-hidden"
+                            >
+                              <div
+                                style={{
+                                  background: `radial-gradient(circle at 92% 14%, ${friendAccent}2a 0%, transparent 60%)`
+                                }}
+                                className="absolute inset-0"
+                              />
+                            </div>
+                          )}
+
+                          <div className="relative z-10 flex items-center justify-between gap-4">
+                            <div className="flex items-center gap-5 min-w-0">
+                              <div className="relative w-16 h-16 shrink-0">
+                                <div className="w-16 h-16 rounded-full overflow-hidden bg-white/[0.08] flex items-center justify-center">
+                                  {fr.avatar_url ? (
+                                    <img
+                                      src={fr.avatar_url}
+                                      alt={fr.display_name}
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <User className="w-7 h-7 text-zinc-400" />
+                                  )}
+                                </div>
+                                <AvatarFrameOverlay frameId={avatarFrame} />
+                                {online && (
+                                  <span
+                                    title="В сети"
+                                    className={`absolute bottom-0 right-0 z-30 w-3.5 h-3.5 rounded-full ring-[3px] ${
+                                      panelIsLight
+                                        ? 'bg-zinc-900 ring-white'
+                                        : 'bg-white ring-[#0b0b0e]'
+                                    }`}
+                                  />
+                                )}
+                              </div>
+
+                              <div className="min-w-0 space-y-0.5">
+                                <div
+                                  style={getNickGradientStyle(nickGradient)}
+                                  className={`text-[18px] font-bold truncate leading-snug ${
+                                    hasCustomPanel
+                                      ? panelIsLight
+                                        ? 'text-zinc-950'
+                                        : 'text-white'
+                                      : 'text-white'
+                                  }`}
+                                >
+                                  {fr.display_name}
+                                </div>
+                                <div
+                                  className={`text-[13.5px] truncate ${
+                                    hasCustomPanel
+                                      ? panelIsLight
+                                        ? 'text-zinc-700'
+                                        : 'text-zinc-300'
+                                      : 'text-zinc-400'
+                                  }`}
+                                >
+                                  @{fr.username} ·{' '}
+                                  {online ? (liveTrack ? 'Слушает сейчас' : 'В сети') : 'Не в сети'}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div
+                              className="flex items-center gap-1.5 shrink-0"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {activeRoom && isRoomHost && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPendingConfirm({
+                                      kind: 'invite',
+                                      friendId: fr.id,
+                                      friendName: fr.display_name,
+                                      accent: friendAccent
+                                    })
+                                  }
+                                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-colors cursor-pointer ${
+                                    hasCustomPanel && panelIsLight
+                                      ? 'bg-black/[0.08] hover:bg-black/[0.15] text-zinc-900'
+                                      : 'bg-white/[0.07] hover:bg-white/[0.15] text-zinc-200 hover:text-white'
+                                  }`}
+                                  title="Пригласить в комнату"
+                                >
+                                  <Send className="w-4 h-4" />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setPendingConfirm({ kind: 'remove', item })}
+                                className={`w-10 h-10 rounded-xl flex items-center justify-center hover:text-rose-500 hover:bg-rose-500/12 opacity-0 group-hover:opacity-100 transition-all cursor-pointer ${
+                                  hasCustomPanel && panelIsLight ? 'text-zinc-600' : 'text-zinc-400'
+                                }`}
+                                title="Удалить из друзей"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
                           </div>
-                          <span className="text-xs font-medium text-white">{p.display_name}</span>
-                          {isHostUser && <Crown className="w-3 h-3 text-amber-400" />}
-                        </button>
+
+                          {/* Embedded Live Track Strip (clean, borderless, large) */}
+                          {liveTrack && (
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                playTrack(liveTrack);
+                              }}
+                              className={`relative z-10 flex items-center gap-3.5 p-3 rounded-2xl transition-colors ${
+                                hasCustomPanel && panelIsLight
+                                  ? 'bg-black/[0.07] hover:bg-black/[0.12]'
+                                  : 'bg-white/[0.05] hover:bg-white/[0.10]'
+                              }`}
+                            >
+                              <div className="w-12 h-12 rounded-xl overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center">
+                                {liveTrack.coverUrl ? (
+                                  <img
+                                    src={liveTrack.coverUrl}
+                                    alt=""
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Headphones className="w-5 h-5 text-zinc-500" />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className={`text-[14.5px] font-semibold truncate ${
+                                    hasCustomPanel
+                                      ? panelIsLight
+                                        ? 'text-zinc-950'
+                                        : 'text-white'
+                                      : 'text-white'
+                                  }`}
+                                >
+                                  {liveTrack.title}
+                                </div>
+                                <div
+                                  className={`text-[13px] truncate ${
+                                    hasCustomPanel
+                                      ? panelIsLight
+                                        ? 'text-zinc-700'
+                                        : 'text-zinc-300'
+                                      : 'text-zinc-400'
+                                  }`}
+                                >
+                                  {liveTrack.artist}
+                                </div>
+                              </div>
+                              <div
+                                className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                                  hasCustomPanel && panelIsLight
+                                    ? 'bg-zinc-950 text-white'
+                                    : 'bg-white text-black'
+                                }`}
+                              >
+                                <Play className="w-4 h-4 fill-current ml-0.5" />
+                              </div>
+                            </div>
+                          )}
+                        </div>
                       );
                     })}
                   </div>
                 )}
-              </TiltCard3D>
-            ) : (
-              <section className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setCreateModalOpen(true)}
-                  className="h-12 px-5 rounded-2xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold flex items-center justify-center gap-2 shrink-0 transition-all"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Создать комнату</span>
-                </button>
+              </section>
 
-                <TiltCard3D
-                  maxTilt={5.5}
-                  lift={2}
-                  className="flex-1 rounded-2xl mono-surface border border-white/[0.10] focus-within:border-white/30 overflow-hidden"
-                >
+              {/* Outgoing Friend Requests */}
+              {outgoingFriends.length > 0 && (
+                <section className="space-y-4">
+                  <h2 className="text-xl sm:text-2xl font-druk tracking-tight text-white">
+                    Отправленные заявки
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {outgoingFriends.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-3 p-4 rounded-2xl mono-surface"
+                      >
+                        <div
+                          onClick={() => openFriendProfile(item.friend.id)}
+                          className="flex items-center gap-3 min-w-0 cursor-pointer"
+                        >
+                          <div className="w-10 h-10 rounded-full overflow-hidden bg-white/[0.08] shrink-0 flex items-center justify-center">
+                            {item.friend.avatar_url ? (
+                              <img
+                                src={item.friend.avatar_url}
+                                alt=""
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <User className="w-4 h-4 text-zinc-400" />
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[14px] font-semibold text-white truncate">
+                              {item.friend.display_name}
+                            </div>
+                            <div className="text-[12.5px] text-zinc-400 truncate">
+                              @{item.friend.username}
+                            </div>
+                          </div>
+                        </div>
+                        <button
+                          onClick={() => handleRemoveFriend(item)}
+                          className="h-9 px-3 rounded-xl text-[12.5px] font-semibold text-zinc-300 hover:text-white bg-white/[0.06] hover:bg-white/[0.12] transition-colors shrink-0 cursor-pointer"
+                        >
+                          Отменить
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
+            </motion.div>
+          )}
+
+          {/* ==================== TAB 2: КОМНАТЫ ==================== */}
+          {socialTab === 'rooms' && (
+            <motion.div
+              key="tab-rooms"
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.2 }}
+              className="space-y-10"
+            >
+              {/* Active Room Editorial Stage OR Create/Join Strip */}
+              {activeRoom ? (
+                <section className="rounded-3xl mono-surface p-6 sm:p-8 space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-6">
+                    <div className="flex items-start gap-5 min-w-0 flex-1">
+                      {isRoomPlayableTrack(activeRoom.track_json) && (
+                        <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-2xl overflow-hidden bg-white/[0.06] shrink-0 flex items-center justify-center">
+                          {activeRoom.track_json.coverUrl ? (
+                            <img
+                              src={activeRoom.track_json.coverUrl}
+                              alt={activeRoom.track_json.title}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <Headphones className="w-8 h-8 text-zinc-500" />
+                          )}
+                        </div>
+                      )}
+
+                      <div className="min-w-0 space-y-2">
+                        <div className="text-[13px] font-medium text-zinc-400">
+                          {isRoomHost ? 'Вы хост комнаты' : 'Вы в комнате'} ·{' '}
+                          {activeRoom.is_public ? 'Публичная' : 'По коду'} ·{' '}
+                          {Math.max(1, roomParticipants.length)} из{' '}
+                          {(activeRoom.max_members ?? 10) >= 999 ? '∞' : activeRoom.max_members ?? 10}
+                        </div>
+
+                        <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white truncate">
+                          {activeRoom.title}
+                        </h2>
+
+                        {isRoomPlayableTrack(activeRoom.track_json) && (
+                          <div className="text-[14px] text-zinc-300 truncate">
+                            {activeRoom.track_json.title}{' '}
+                            <span className="text-zinc-400">— {activeRoom.track_json.artist}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => leaveListeningRoom()}
+                      className="h-11 px-5 rounded-2xl bg-white/[0.08] hover:bg-rose-500/15 text-zinc-200 hover:text-rose-400 text-[14px] font-semibold transition-colors shrink-0 cursor-pointer"
+                    >
+                      {isRoomHost ? 'Закрыть комнату' : 'Покинуть комнату'}
+                    </button>
+                  </div>
+
+                  {/* Clean Monochrome Controls Row */}
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(activeRoom.id);
+                        setToast(`Код комнаты ${activeRoom.id} скопирован`);
+                      }}
+                      className="h-10 px-4 rounded-xl bg-white/[0.08] hover:bg-white/[0.13] text-white font-mono text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <span>{activeRoom.id}</span>
+                      <Copy className="w-3.5 h-3.5 text-zinc-400" />
+                    </button>
+
+                    {isRoomHost ? (
+                      <button
+                        type="button"
+                        onClick={() => setRoomAllowGuestControl(!isRoomCollaborative(activeRoom))}
+                        title={
+                          isRoomCollaborative(activeRoom)
+                            ? 'Нажмите, чтобы переключить на «Только хост»'
+                            : 'Нажмите, чтобы разрешить управление всем участникам'
+                        }
+                        className={`h-10 px-4 rounded-xl text-[13px] font-semibold transition-colors cursor-pointer ${
+                          isRoomCollaborative(activeRoom)
+                            ? 'bg-white text-black hover:bg-zinc-200'
+                            : 'bg-white/[0.07] hover:bg-white/[0.13] text-white'
+                        }`}
+                      >
+                        {isRoomCollaborative(activeRoom)
+                          ? 'Общее управление'
+                          : 'Управление: только хост'}
+                      </button>
+                    ) : (
+                      <span className="h-10 px-4 rounded-xl bg-white/[0.06] text-[13px] font-medium text-zinc-300 inline-flex items-center">
+                        {isRoomCollaborative(activeRoom)
+                          ? 'Общее управление · вы можете менять треки'
+                          : 'Управляет только хост'}
+                      </span>
+                    )}
+                  </div>
+
+                  {guestLocalPaused && !isRoomHost && !isRoomCollaborative(activeRoom) && (
+                    <div className="px-4 py-3 rounded-2xl bg-white/[0.06] text-[13.5px] text-zinc-200">
+                      Включена локальная пауза — нажмите Play, чтобы вернуться к синхронизации с
+                      хостом
+                    </div>
+                  )}
+
+                  {/* Participants Row (with centered AvatarFrameOverlay!) */}
+                  {roomParticipants.length > 0 && (
+                    <div className="space-y-3 pt-1">
+                      <div className="text-[13px] font-medium text-zinc-400">Участники</div>
+                      <div className="flex flex-wrap items-center gap-3">
+                        {roomParticipants.map((p) => {
+                          const isHostUser = p.id === activeRoom.host_id;
+                          const { avatarFrame, nickGradient } = decodeProfileFrames(p.badge);
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => openFriendProfile(p.id)}
+                              className="flex items-center gap-3 pl-2 pr-4 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] transition-colors overflow-visible cursor-pointer"
+                            >
+                              <div className="relative w-9 h-9 shrink-0">
+                                <div className="w-9 h-9 rounded-full overflow-hidden bg-white/[0.08] flex items-center justify-center">
+                                  {p.avatar_url ? (
+                                    <img
+                                      src={p.avatar_url}
+                                      alt=""
+                                      className="w-full h-full object-cover"
+                                    />
+                                  ) : (
+                                    <User className="w-4 h-4 text-zinc-400" />
+                                  )}
+                                </div>
+                                <AvatarFrameOverlay frameId={avatarFrame} />
+                              </div>
+                              <span
+                                style={getNickGradientStyle(nickGradient)}
+                                className="text-[14px] font-semibold text-white"
+                              >
+                                {p.display_name}
+                              </span>
+                              {isHostUser && (
+                                <span className="text-[12px] text-zinc-400">Хост</span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </section>
+              ) : (
+                <section className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3.5">
+                  <button
+                    type="button"
+                    onClick={() => setCreateModalOpen(true)}
+                    className="h-14 px-7 rounded-2xl bg-white text-black hover:bg-zinc-200 text-[15px] font-semibold flex items-center justify-center gap-2 shrink-0 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <span>Создать комнату</span>
+                  </button>
+
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
                       handleJoinRoom();
                     }}
-                    className="relative z-10 flex items-center w-full"
+                    className="flex-1 flex items-center h-14 rounded-2xl mono-surface pl-5 pr-2 gap-3"
                   >
                     <input
                       type="text"
                       value={roomCodeInput}
                       onChange={(e) => setRoomCodeInput(e.target.value.toUpperCase())}
                       placeholder="Войти по коду комнаты..."
-                      className="flex-1 h-12 px-4 bg-transparent text-xs font-mono tracking-wider text-white placeholder-zinc-500 focus:outline-none"
+                      className="flex-1 h-full bg-transparent text-[15px] font-mono tracking-wider text-white placeholder-zinc-500 focus:outline-none"
                     />
                     <button
                       type="submit"
                       disabled={roomBusy || !roomCodeInput.trim()}
-                      className="m-1.5 h-9 px-4 rounded-xl bg-white/[0.10] hover:bg-white/[0.18] disabled:opacity-35 text-xs font-semibold text-white transition-colors"
+                      className="h-10 px-5 rounded-xl bg-white/[0.10] hover:bg-white/[0.18] disabled:opacity-35 text-[14px] font-semibold text-white transition-colors cursor-pointer"
                     >
-                      {roomBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Войти'}
+                      {roomBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Войти'}
                     </button>
                   </form>
-                </TiltCard3D>
-              </section>
-            )}
+                </section>
+              )}
 
-            {/* Incoming Room Invites / Join Requests */}
-            {incomingRoomReqs.length > 0 && (
-              <section className="space-y-2.5">
-                <div className="text-xs font-semibold text-zinc-400 px-1">
-                  Приглашения и запросы ({incomingRoomReqs.length})
-                </div>
-                <div className="space-y-2">
-                  {incomingRoomReqs.map((req) => (
-                    <div
-                      key={req.id}
-                      className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl mono-surface"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <div className="w-9 h-9 rounded-full overflow-hidden bg-white/10 shrink-0 flex items-center justify-center">
-                          {req.from_profile?.avatar_url ? (
-                            <img src={req.from_profile.avatar_url} alt="" className="w-full h-full object-cover" />
-                          ) : (
-                            <Radio className="w-4 h-4 text-zinc-300" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-xs font-semibold text-white truncate">
-                            {req.kind === 'invite'
-                              ? `${req.from_profile?.display_name || 'Друг'} приглашает в «${req.room?.title || 'Комнату'}»`
-                              : `${req.from_profile?.display_name || 'Пользователь'} просит вход в комнату`}
-                          </div>
-                          <div className="text-[11px] text-zinc-400">@{req.from_profile?.username || 'user'}</div>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => handleAcceptRoomRequest(req)}
-                          className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 transition-colors ${
-                            isLightTheme ? 'bg-black text-white' : 'bg-white text-black hover:bg-zinc-200'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          {req.kind === 'invite' ? 'Войти' : 'Одобрить'}
-                        </button>
-                        <button
-                          onClick={() => handleDeclineRoomRequest(req)}
-                          className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-400 hover:text-white transition-colors"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )}
-
-            {/* Rooms List — COMPLETELY HIDDEN when there are no public rooms */}
-            {publicRooms.length > 0 && (
-              <section className="space-y-3">
-                <h2 className="text-base font-bold text-white px-1">Комнаты</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {publicRooms.map((room) => {
-                    const isMine = activeRoom?.id === room.id;
-                    const count = Math.max(1, room.participants?.length || room.members_count || 1);
-                    const cap = (room.max_members ?? 10) >= 999 ? '∞' : (room.max_members ?? 10);
-
-                    return (
-                      <TiltCard3D
-                        key={room.id}
-                        maxTilt={10}
-                        lift={4}
-                        className="rounded-2xl mono-surface border border-white/[0.08] p-4 flex flex-col justify-between gap-3.5 hover:bg-white/[0.06] overflow-hidden"
+              {/* Incoming Room Invites / Join Requests */}
+              {incomingRoomReqs.length > 0 && (
+                <section className="space-y-4">
+                  <h2 className="text-xl sm:text-2xl font-druk tracking-tight text-white">
+                    Приглашения и запросы
+                  </h2>
+                  <div className="space-y-3">
+                    {incomingRoomReqs.map((req) => (
+                      <div
+                        key={req.id}
+                        className="flex flex-wrap items-center justify-between gap-4 p-4 sm:p-5 rounded-3xl mono-surface"
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-sm font-bold text-white truncate">{room.title || `Комната ${room.host_name}`}</div>
-                            <div className="text-[11px] text-zinc-400 mt-0.5 flex flex-wrap items-center gap-1.5">
-                              <Crown className="w-3 h-3 text-amber-400 shrink-0" />
-                              <span className="truncate">{room.host_name || 'Хост'}</span>
-                              {isRoomCollaborative(room) && (
-                                <span
-                                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
-                                    isLightTheme
-                                      ? 'bg-emerald-600/12 text-emerald-700'
-                                      : 'bg-emerald-500/15 text-emerald-400'
-                                  }`}
-                                >
-                                  <Users className="w-2.5 h-2.5" />
-                                  Общее
-                                </span>
-                              )}
-                              {room.require_approval && <Shield className="w-3 h-3 text-zinc-400" />}
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            {room.participants && room.participants.length > 0 && (
-                              <div className="flex items-center -space-x-1.5">
-                                {room.participants.slice(0, 4).map((p) => (
-                                  <div
-                                    key={p.id}
-                                    className="relative w-6 h-6 rounded-full overflow-hidden bg-zinc-800 border border-[#0a0a0e]"
-                                    title={p.display_name}
-                                  >
-                                    {p.avatar_url ? (
-                                      <img src={p.avatar_url} alt="" className="w-full h-full object-cover" />
-                                    ) : (
-                                      <User className="w-3 h-3 m-1.5 text-zinc-400" />
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
+                        <div className="flex items-center gap-3.5 min-w-0">
+                          <div className="w-11 h-11 rounded-full overflow-hidden bg-white/[0.08] shrink-0 flex items-center justify-center">
+                            {req.from_profile?.avatar_url ? (
+                              <img
+                                src={req.from_profile.avatar_url}
+                                alt=""
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <User className="w-5 h-5 text-zinc-400" />
                             )}
-                            <span className="text-[11px] font-mono text-zinc-400">
-                              {count}/{cap}
-                            </span>
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-[15px] font-semibold text-white truncate">
+                              {req.kind === 'invite'
+                                ? `${req.from_profile?.display_name || 'Друг'} приглашает в «${req.room?.title || 'Комнату'}»`
+                                : `${req.from_profile?.display_name || 'Пользователь'} просит вход в комнату`}
+                            </div>
+                            <div className="text-[13px] text-zinc-400">
+                              @{req.from_profile?.username || 'user'}
+                            </div>
                           </div>
                         </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleAcceptRoomRequest(req)}
+                            className="h-10 px-5 rounded-xl bg-white text-black hover:bg-zinc-200 text-[13px] font-semibold transition-colors cursor-pointer"
+                          >
+                            {req.kind === 'invite' ? 'Войти' : 'Одобрить'}
+                          </button>
+                          <button
+                            onClick={() => handleDeclineRoomRequest(req)}
+                            className="w-10 h-10 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              )}
 
-                        {isRoomPlayableTrack(room.track_json) && (
-                          <div className="flex items-center gap-2.5 p-2 rounded-xl bg-white/[0.04] border border-white/[0.06]">
-                            <div className="w-8 h-8 rounded-lg overflow-hidden bg-zinc-900 shrink-0">
-                              {room.track_json.coverUrl ? (
-                                <img src={room.track_json.coverUrl} alt="" className="w-full h-full object-cover" />
-                              ) : (
-                                <Headphones className="w-3.5 h-3.5 m-2 text-zinc-500" />
-                              )}
+              {/* Open Rooms List */}
+              {publicRooms.length > 0 && (
+                <section className="space-y-5">
+                  <h2 className="text-2xl sm:text-3xl font-druk tracking-tight text-white">
+                    Открытые комнаты
+                  </h2>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    {publicRooms.map((room) => {
+                      const isMine = activeRoom?.id === room.id;
+                      const count = Math.max(1, room.participants?.length || room.members_count || 1);
+                      const cap = (room.max_members ?? 10) >= 999 ? '∞' : room.max_members ?? 10;
+                      const collab = isRoomCollaborative(room);
+
+                      return (
+                        <div
+                          key={room.id}
+                          className="rounded-3xl mono-surface p-5 sm:p-6 flex flex-col justify-between gap-5 transition-transform duration-300 hover:-translate-y-0.5"
+                        >
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="min-w-0 space-y-1">
+                              <div className="text-[18px] font-bold text-white truncate leading-snug">
+                                {room.title || `Комната ${room.host_name}`}
+                              </div>
+                              <div className="text-[13px] text-zinc-400 truncate">
+                                {room.host_name || 'Хост'} ·{' '}
+                                {collab ? 'Общее управление' : 'Только хост'}
+                                {room.require_approval ? ' · по заявке' : ''}
+                              </div>
                             </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="text-xs font-semibold text-white truncate">{room.track_json.title}</div>
-                              <div className="text-[10px] text-zinc-400 truncate">{room.track_json.artist}</div>
+
+                            <div className="flex items-center gap-2.5 shrink-0">
+                              {room.participants && room.participants.length > 0 && (
+                                <div className="flex items-center -space-x-2">
+                                  {room.participants.slice(0, 4).map((p) => (
+                                    <div
+                                      key={p.id}
+                                      className={`relative w-8 h-8 rounded-full overflow-hidden bg-zinc-800 ring-2 ${
+                                        isLightTheme ? 'ring-white' : 'ring-[#0b0b0e]'
+                                      }`}
+                                      title={p.display_name}
+                                    >
+                                      {p.avatar_url ? (
+                                        <img
+                                          src={p.avatar_url}
+                                          alt=""
+                                          className="w-full h-full object-cover"
+                                        />
+                                      ) : (
+                                        <User className="w-4 h-4 m-2 text-zinc-400" />
+                                      )}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                              <span className="text-[13px] font-medium text-zinc-400">
+                                {count}/{cap}
+                              </span>
                             </div>
                           </div>
-                        )}
 
-                        <button
-                          disabled={roomBusy || isMine}
-                          onClick={() => handleJoinRoom(room.id)}
-                          className={`w-full py-2 rounded-xl text-xs font-semibold transition-all ${
-                            isMine
-                              ? isLightTheme
-                                ? 'bg-emerald-600/12 text-emerald-700 border border-emerald-600/30 cursor-default'
-                                : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25 cursor-default'
-                              : 'bg-white text-black hover:bg-zinc-200'
-                          }`}
-                        >
-                          {isMine ? 'Вы в этой комнате' : room.require_approval ? 'Запросить вход' : 'Войти'}
-                        </button>
-                      </TiltCard3D>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-          </motion.div>
-        )}
-      </div>
+                          {isRoomPlayableTrack(room.track_json) && (
+                            <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/[0.04]">
+                              <div className="w-14 h-14 rounded-xl overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center">
+                                {room.track_json.coverUrl ? (
+                                  <img
+                                    src={room.track_json.coverUrl}
+                                    alt=""
+                                    className="w-full h-full object-cover"
+                                  />
+                                ) : (
+                                  <Headphones className="w-5 h-5 text-zinc-500" />
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[15px] font-semibold text-white truncate">
+                                  {room.track_json.title}
+                                </div>
+                                <div className="text-[13px] text-zinc-400 truncate mt-0.5">
+                                  {room.track_json.artist}
+                                </div>
+                              </div>
+                            </div>
+                          )}
 
-      {/* ==================== CREATE ROOM MODAL ==================== */}
-      <CreateRoomModal
-        open={createModalOpen}
-        isLightTheme={isLightTheme}
-        defaultTitlePlaceholder={`Комната ${user.displayName}`}
-        title={newRoomTitle}
-        onTitleChange={setNewRoomTitle}
-        maxMembers={newRoomMaxMembers}
-        onMaxMembersChange={setNewRoomMaxMembers}
-        isPublic={newRoomIsPublic}
-        onIsPublicChange={setNewRoomIsPublic}
-        allowGuestControl={newRoomAllowGuestControl}
-        onAllowGuestControlChange={setNewRoomAllowGuestControl}
-        requireApproval={newRoomRequireApproval}
-        onRequireApprovalChange={setNewRoomRequireApproval}
-        busy={roomBusy}
-        onClose={() => setCreateModalOpen(false)}
-        onSubmit={handleCreateRoomSubmit}
-      />
-      {/* Confirmation Modal for Removing Friend / Inviting to Room */}
-      <ConfirmModal
-        open={Boolean(pendingConfirm)}
-        title={
-          pendingConfirm?.kind === 'remove'
-            ? `Удалить ${pendingConfirm.item.friend.display_name} из друзей?`
-            : pendingConfirm?.kind === 'invite'
-              ? `Пригласить ${pendingConfirm.friendName} в комнату?`
-              : ''
-        }
-        description={
-          pendingConfirm?.kind === 'remove'
-            ? 'Пользователь будет удалён из вашего списка друзей.'
-            : `Отправить приглашение в «${activeRoom?.title || 'Комнату'}»?`
-        }
-        confirmLabel={pendingConfirm?.kind === 'remove' ? 'Удалить' : 'Пригласить'}
-        danger={pendingConfirm?.kind === 'remove'}
-        accentColor={pendingConfirm?.kind === 'invite' ? pendingConfirm.accent : '#f43f5e'}
-        onCancel={() => setPendingConfirm(null)}
-        onConfirm={() => {
-          if (pendingConfirm?.kind === 'remove') {
-            handleRemoveFriend(pendingConfirm.item);
-          } else if (pendingConfirm?.kind === 'invite') {
-            handleInviteFriend(pendingConfirm.friendId, pendingConfirm.friendName);
+                          <button
+                            type="button"
+                            disabled={roomBusy || isMine}
+                            onClick={() => handleJoinRoom(room.id)}
+                            className={`w-full h-11 rounded-2xl text-[14px] font-semibold transition-colors cursor-pointer ${
+                              isMine
+                                ? 'bg-white/[0.08] text-zinc-300 cursor-default'
+                                : 'bg-white text-black hover:bg-zinc-200'
+                            }`}
+                          >
+                            {isMine
+                              ? 'Вы в этой комнате'
+                              : room.require_approval
+                                ? 'Запросить вход'
+                                : 'Войти'}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+            </motion.div>
+          )}
+        </div>
+
+        {/* ==================== CREATE ROOM MODAL ==================== */}
+        <CreateRoomModal
+          open={createModalOpen}
+          isLightTheme={isLightTheme}
+          defaultTitlePlaceholder={`Комната ${user.displayName}`}
+          title={newRoomTitle}
+          onTitleChange={setNewRoomTitle}
+          maxMembers={newRoomMaxMembers}
+          onMaxMembersChange={setNewRoomMaxMembers}
+          isPublic={newRoomIsPublic}
+          onIsPublicChange={setNewRoomIsPublic}
+          allowGuestControl={newRoomAllowGuestControl}
+          onAllowGuestControlChange={setNewRoomAllowGuestControl}
+          requireApproval={newRoomRequireApproval}
+          onRequireApprovalChange={setNewRoomRequireApproval}
+          busy={roomBusy}
+          onClose={() => setCreateModalOpen(false)}
+          onSubmit={handleCreateRoomSubmit}
+        />
+
+        {/* Confirmation Modal for Removing Friend / Inviting to Room */}
+        <ConfirmModal
+          open={Boolean(pendingConfirm)}
+          title={
+            pendingConfirm?.kind === 'remove'
+              ? `Удалить ${pendingConfirm.item.friend.display_name} из друзей?`
+              : pendingConfirm?.kind === 'invite'
+                ? `Пригласить ${pendingConfirm.friendName} в комнату?`
+                : ''
           }
-          setPendingConfirm(null);
-        }}
-      />
+          description={
+            pendingConfirm?.kind === 'remove'
+              ? 'Пользователь будет удалён из вашего списка друзей.'
+              : `Отправить приглашение в «${activeRoom?.title || 'Комнату'}»?`
+          }
+          confirmLabel={pendingConfirm?.kind === 'remove' ? 'Удалить' : 'Пригласить'}
+          danger={pendingConfirm?.kind === 'remove'}
+          accentColor={pendingConfirm?.kind === 'invite' ? pendingConfirm.accent : '#f43f5e'}
+          onCancel={() => setPendingConfirm(null)}
+          onConfirm={() => {
+            if (pendingConfirm?.kind === 'remove') {
+              handleRemoveFriend(pendingConfirm.item);
+            } else if (pendingConfirm?.kind === 'invite') {
+              handleInviteFriend(pendingConfirm.friendId, pendingConfirm.friendName);
+            }
+            setPendingConfirm(null);
+          }}
+        />
       </div>
     </div>
   );

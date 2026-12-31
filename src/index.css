@@ -1906,8 +1906,8 @@ html[data-theme='minimal-white'] :is(.text-zinc-300, .text-zinc-400):not([data-t
 html[data-theme='minimal-white'] :is(.text-zinc-500, .text-zinc-600):not([data-theme='oled']):not([data-theme='oled'] *) {
   color: #6b707d !important;
 }
-html[data-theme='minimal-white'] :is(.bg-white\/\[0\.04\], .bg-white\/\[0\.05\], .bg-white\/\[0\.06\], .bg-white\/\[0\.08\], .bg-white\/\[0\.10\]):not([data-theme='oled']):not([data-theme='oled'] *) {
-  background-color: rgba(0, 0, 0, 0.05) !important;
+html[data-theme='minimal-white'] :is(.bg-white\/\[0\.04\], .bg-white\/\[0\.05\], .bg-white\/\[0\.06\], .bg-white\/\[0\.07\], .bg-white\/\[0\.08\], .bg-white\/\[0\.10\]):not([data-theme='oled']):not([data-theme='oled'] *) {
+  background-color: rgba(0, 0, 0, 0.055) !important;
 }
 html[data-theme='minimal-white'] :is(.hover\:bg-white\/\[0\.05\]:hover, .hover\:bg-white\/\[0\.07\]:hover, .hover\:bg-white\/\[0\.08\]:hover, .hover\:bg-white\/\[0\.10\]:hover):not([data-theme='oled']):not([data-theme='oled'] *) {
   background-color: rgba(0, 0, 0, 0.08) !important;

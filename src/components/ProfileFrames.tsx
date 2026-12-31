@@ -341,65 +341,68 @@ export const CARD_FRAMES: FrameCatalogItem<CardFrameId>[] = [
 type ParticleKind = 'angel' | 'ember' | 'petal' | 'stars' | null;
 
 const AVATAR_PNG_MAP: Partial<
-  Record<AvatarFrameId, { src: string; scaleClass?: string; animClass?: string; particles?: ParticleKind }>
+  Record<
+    AvatarFrameId,
+    { src: string; scalePct?: number; offsetY?: number; animClass?: string; particles?: ParticleKind }
+  >
 > = {
   // Original 10
-  'cat-noir': { src: avCatNoir, scaleClass: '-inset-[19%] w-[138%] h-[138%]' },
-  'cat-sakura': { src: avCatSakura, scaleClass: '-inset-[19%] w-[138%] h-[138%]' },
-  'crystal-crown': { src: avCrystalCrown, scaleClass: '-inset-[22%] w-[144%] h-[144%] -top-[28%]' },
-  'butterflies-noir': { src: avButterfliesNoir, scaleClass: '-inset-[20%] w-[140%] h-[140%]' },
-  'butterflies-violet': { src: avButterfliesViolet, scaleClass: '-inset-[20%] w-[140%] h-[140%]' },
-  'crimson-horns': { src: avCrimsonHorns, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'cyber-neon': { src: avCyberNeon, scaleClass: '-inset-[19%] w-[138%] h-[138%]' },
-  'royal-gold': { src: avRoyalGold, scaleClass: '-inset-[20%] w-[140%] h-[140%]' },
-  'frost-shards': { src: avFrostShards, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'dark-thorns': { src: avDarkThorns, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
+  'cat-noir': { src: avCatNoir, scalePct: 138, offsetY: -4 },
+  'cat-sakura': { src: avCatSakura, scalePct: 138, offsetY: -4 },
+  'crystal-crown': { src: avCrystalCrown, scalePct: 144, offsetY: -10 },
+  'butterflies-noir': { src: avButterfliesNoir, scalePct: 140 },
+  'butterflies-violet': { src: avButterfliesViolet, scalePct: 140 },
+  'crimson-horns': { src: avCrimsonHorns, scalePct: 142, offsetY: -4 },
+  'cyber-neon': { src: avCyberNeon, scalePct: 138 },
+  'royal-gold': { src: avRoyalGold, scalePct: 140 },
+  'frost-shards': { src: avFrostShards, scalePct: 142 },
+  'dark-thorns': { src: avDarkThorns, scalePct: 142 },
 
   // 10 New Animated
-  'seraph-wings': { src: avSeraphWings, scaleClass: '-inset-[22%] w-[144%] h-[144%]', animClass: 'nf-anim-breathe', particles: 'angel' },
-  'halo-radiance': { src: avHaloRadiance, scaleClass: '-inset-[22%] w-[144%] h-[144%]', animClass: 'nf-anim-halo', particles: 'angel' },
-  'noir-feathers': { src: avNoirFeathers, scaleClass: '-inset-[22%] w-[144%] h-[144%]', animClass: 'nf-anim-breathe', particles: 'stars' },
-  'lunar-eclipse': { src: avLunarEclipse, scaleClass: '-inset-[22%] w-[144%] h-[144%]', animClass: 'nf-anim-eclipse', particles: 'ember' },
-  'ink-symbiote': { src: avInkSymbiote, scaleClass: '-inset-[22%] w-[144%] h-[144%]', animClass: 'nf-anim-sway' },
-  'astral-orbit': { src: avAstralOrbit, scaleClass: '-inset-[22%] w-[144%] h-[144%]', animClass: 'nf-anim-orbit', particles: 'stars' },
-  'porcelain-roses': { src: avPorcelainRoses, scaleClass: '-inset-[21%] w-[142%] h-[142%]', animClass: 'nf-anim-shimmer', particles: 'petal' },
-  'void-gaze': { src: avVoidGaze, scaleClass: '-inset-[22%] w-[144%] h-[144%]', animClass: 'nf-anim-sway' },
-  'chrome-sigil': { src: avChromeSigil, scaleClass: '-inset-[22%] w-[144%] h-[144%]', animClass: 'nf-anim-shimmer', particles: 'stars' },
-  'ash-ember': { src: avAshEmber, scaleClass: '-inset-[21%] w-[142%] h-[142%]', animClass: 'nf-anim-eclipse', particles: 'ember' },
+  'seraph-wings': { src: avSeraphWings, scalePct: 144, animClass: 'nf-anim-breathe', particles: 'angel' },
+  'halo-radiance': { src: avHaloRadiance, scalePct: 144, animClass: 'nf-anim-halo', particles: 'angel' },
+  'noir-feathers': { src: avNoirFeathers, scalePct: 144, animClass: 'nf-anim-breathe', particles: 'stars' },
+  'lunar-eclipse': { src: avLunarEclipse, scalePct: 144, animClass: 'nf-anim-eclipse', particles: 'ember' },
+  'ink-symbiote': { src: avInkSymbiote, scalePct: 144, animClass: 'nf-anim-sway' },
+  'astral-orbit': { src: avAstralOrbit, scalePct: 144, animClass: 'nf-anim-orbit', particles: 'stars' },
+  'porcelain-roses': { src: avPorcelainRoses, scalePct: 142, animClass: 'nf-anim-shimmer', particles: 'petal' },
+  'void-gaze': { src: avVoidGaze, scalePct: 144, animClass: 'nf-anim-sway' },
+  'chrome-sigil': { src: avChromeSigil, scalePct: 144, animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'ash-ember': { src: avAshEmber, scalePct: 142, animClass: 'nf-anim-eclipse', particles: 'ember' },
 
   // 10 New Static
-  'ivory-cherub': { src: avIvoryCherub, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'barbed-chrome': { src: avBarbedChrome, scaleClass: '-inset-[20%] w-[140%] h-[140%]' },
-  'silver-chains': { src: avSilverChains, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'cathedral-arch': { src: avCathedralArch, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
-  'vintage-lace': { src: avVintageLace, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'ivory-lace': { src: avIvoryLace, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'oxblood-thorns': { src: avOxbloodThorns, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'bone-wreath': { src: avBoneWreath, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'sepia-laurel': { src: avSepiaLaurel, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'mercury-drip': { src: avMercuryDrip, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
+  'ivory-cherub': { src: avIvoryCherub, scalePct: 142 },
+  'barbed-chrome': { src: avBarbedChrome, scalePct: 140 },
+  'silver-chains': { src: avSilverChains, scalePct: 142 },
+  'cathedral-arch': { src: avCathedralArch, scalePct: 144 },
+  'vintage-lace': { src: avVintageLace, scalePct: 142 },
+  'ivory-lace': { src: avIvoryLace, scalePct: 142 },
+  'oxblood-thorns': { src: avOxbloodThorns, scalePct: 142 },
+  'bone-wreath': { src: avBoneWreath, scalePct: 142 },
+  'sepia-laurel': { src: avSepiaLaurel, scalePct: 142 },
+  'mercury-drip': { src: avMercuryDrip, scalePct: 142 },
 
   // 20 Ultra-Detailed Realistic Collection (normalized 512x512 RGBA with generous margins)
-  'pastel-bows': { src: avPastelBows, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
-  'bunny-pastel': { src: avBunnyPastel, scaleClass: '-inset-[24%] w-[148%] h-[148%] -top-[30%]' },
-  'angel-pink': { src: avAngelPink, scaleClass: '-inset-[23%] w-[146%] h-[146%]', animClass: 'nf-anim-breathe', particles: 'petal' },
-  'kitten-lace': { src: avKittenLace, scaleClass: '-inset-[23%] w-[146%] h-[146%] -top-[27%]' },
-  'noir-butterflies-chain': { src: avNoirButterfliesChain, scaleClass: '-inset-[22%] w-[144%] h-[144%]', animClass: 'nf-anim-shimmer', particles: 'stars' },
-  'archive-silver-wing': { src: avArchiveSilverWing, scaleClass: '-inset-[23%] w-[146%] h-[146%]', animClass: 'nf-anim-breathe', particles: 'angel' },
-  'noir-ribbon-chrome': { src: avNoirRibbonChrome, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
-  'manga-chain-spiral': { src: avMangaChainSpiral, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'obsidian-thorn-rose': { src: avObsidianThornRose, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
-  'smoke-silver-filigree': { src: avSmokeSilverFiligree, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'graphite-chrome-shards': { src: avGraphiteChromeShards, scaleClass: '-inset-[21%] w-[142%] h-[142%]' },
-  'crimson-velvet-bows': { src: avCrimsonVelvetBows, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
-  'scarlet-thorn-crown': { src: avScarletThornCrown, scaleClass: '-inset-[21%] w-[142%] h-[142%]', animClass: 'nf-anim-shimmer', particles: 'ember' },
-  'ruby-gothic-wings': { src: avRubyGothicWings, scaleClass: '-inset-[23%] w-[146%] h-[146%]', animClass: 'nf-anim-breathe', particles: 'ember' },
-  'emerald-vine-crystal': { src: avEmeraldVineCrystal, scaleClass: '-inset-[22%] w-[144%] h-[144%]' },
-  'jade-cyber-sigil': { src: avJadeCyberSigil, scaleClass: '-inset-[21%] w-[142%] h-[142%]', animClass: 'nf-anim-shimmer', particles: 'stars' },
-  'sapphire-celestial': { src: avSapphireCelestial, scaleClass: '-inset-[21%] w-[142%] h-[142%]', animClass: 'nf-anim-halo', particles: 'stars' },
-  'cyber-amethyst-shard': { src: avCyberAmethystShard, scaleClass: '-inset-[21%] w-[142%] h-[142%]', animClass: 'nf-anim-shimmer', particles: 'stars' },
-  'inferno-flame-ring': { src: avInfernoFlameRing, scaleClass: '-inset-[24%] w-[148%] h-[148%]', animClass: 'nf-anim-eclipse', particles: 'ember' },
-  'blue-hellfire-ring': { src: avBlueHellfireRing, scaleClass: '-inset-[24%] w-[148%] h-[148%]', animClass: 'nf-anim-eclipse', particles: 'stars' }
+  'pastel-bows': { src: avPastelBows, scalePct: 144 },
+  'bunny-pastel': { src: avBunnyPastel, scalePct: 152, offsetY: -22 },
+  'angel-pink': { src: avAngelPink, scalePct: 146, animClass: 'nf-anim-breathe', particles: 'petal' },
+  'kitten-lace': { src: avKittenLace, scalePct: 146, offsetY: -10 },
+  'noir-butterflies-chain': { src: avNoirButterfliesChain, scalePct: 144, animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'archive-silver-wing': { src: avArchiveSilverWing, scalePct: 146, animClass: 'nf-anim-breathe', particles: 'angel' },
+  'noir-ribbon-chrome': { src: avNoirRibbonChrome, scalePct: 144 },
+  'manga-chain-spiral': { src: avMangaChainSpiral, scalePct: 142 },
+  'obsidian-thorn-rose': { src: avObsidianThornRose, scalePct: 144 },
+  'smoke-silver-filigree': { src: avSmokeSilverFiligree, scalePct: 142 },
+  'graphite-chrome-shards': { src: avGraphiteChromeShards, scalePct: 142 },
+  'crimson-velvet-bows': { src: avCrimsonVelvetBows, scalePct: 144 },
+  'scarlet-thorn-crown': { src: avScarletThornCrown, scalePct: 142, animClass: 'nf-anim-shimmer', particles: 'ember' },
+  'ruby-gothic-wings': { src: avRubyGothicWings, scalePct: 146, animClass: 'nf-anim-breathe', particles: 'ember' },
+  'emerald-vine-crystal': { src: avEmeraldVineCrystal, scalePct: 144 },
+  'jade-cyber-sigil': { src: avJadeCyberSigil, scalePct: 142, animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'sapphire-celestial': { src: avSapphireCelestial, scalePct: 142, animClass: 'nf-anim-halo', particles: 'stars' },
+  'cyber-amethyst-shard': { src: avCyberAmethystShard, scalePct: 142, animClass: 'nf-anim-shimmer', particles: 'stars' },
+  'inferno-flame-ring': { src: avInfernoFlameRing, scalePct: 148, animClass: 'nf-anim-eclipse', particles: 'ember' },
+  'blue-hellfire-ring': { src: avBlueHellfireRing, scalePct: 148, animClass: 'nf-anim-eclipse', particles: 'stars' }
 };
 
 export interface ProfilePanelTheme {
@@ -766,6 +769,7 @@ export const AvatarFrameOverlay: React.FC<{ frameId?: AvatarFrameId | null }> = 
         )}
         {/* Crisp Hollow Gradient Ring */}
         <div
+          data-keep-gradient="true"
           style={{
             padding: '3.5px',
             background: `conic-gradient(from 0deg, ${c1}, ${c2}, ${c1})`,
@@ -782,18 +786,29 @@ export const AvatarFrameOverlay: React.FC<{ frameId?: AvatarFrameId | null }> = 
 
   const png = AVATAR_PNG_MAP[frameId];
   if (png) {
+    const pct = png.scalePct ?? 140;
     return (
       <>
-        <img
-          src={png.src}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          draggable={false}
-          style={!png.animClass ? { filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.55))' } : undefined}
-          className={`pointer-events-none select-none absolute ${png.scaleClass || '-inset-[20%] w-[140%] h-[140%]'} object-contain z-20 max-w-none ${png.animClass || ''}`}
+        <div
+          className="pointer-events-none select-none absolute inset-0 z-20 flex items-center justify-center overflow-visible"
+          style={png.offsetY ? { transform: `translateY(${png.offsetY}%)` } : undefined}
           aria-hidden="true"
-        />
+        >
+          <img
+            src={png.src}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            draggable={false}
+            style={{
+              width: `${pct}%`,
+              height: `${pct}%`,
+              transformOrigin: 'center center',
+              ...(!png.animClass ? { filter: 'drop-shadow(0 4px 10px rgba(0,0,0,0.55))' } : {})
+            }}
+            className={`shrink-0 max-w-none object-contain ${png.animClass || ''}`}
+          />
+        </div>
         <AmbientParticles kind={png.particles} variant="avatar" />
       </>
     );
@@ -802,13 +817,17 @@ export const AvatarFrameOverlay: React.FC<{ frameId?: AvatarFrameId | null }> = 
   // Richly shaded painterly Polar Fox fur frame
   if (frameId === 'polar-fox') {
     return (
-      <svg
-        viewBox="0 0 160 160"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="pointer-events-none select-none absolute -inset-[20%] w-[140%] h-[140%] z-20"
+      <div
+        className="pointer-events-none select-none absolute inset-0 z-20 flex items-center justify-center overflow-visible"
         aria-hidden="true"
       >
+        <svg
+          viewBox="0 0 160 160"
+          fill="none"
+          xmlns="http://www.w3.org/2000/svg"
+          style={{ width: '140%', height: '140%' }}
+          className="shrink-0 max-w-none"
+        >
         <defs>
           <linearGradient id="pfFurRing" x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stopColor="#ffffff" />
@@ -886,6 +905,7 @@ export const AvatarFrameOverlay: React.FC<{ frameId?: AvatarFrameId | null }> = 
           />
         </g>
       </svg>
+      </div>
     );
   }
 
@@ -911,11 +931,13 @@ export const ProfileCardFrameOverlay: React.FC<{ frameId?: CardFrameId | null; c
           : 'none';
     return (
       <div
+        data-keep-gradient="true"
         className="pointer-events-none select-none absolute inset-0 rounded-[inherit] z-20"
         style={{ boxShadow: bloomShadow }}
         aria-hidden="true"
       >
         <div
+          data-keep-gradient="true"
           style={{
             padding: '2.5px',
             background: `linear-gradient(125deg, ${c1}, ${c2}, ${c1})`,

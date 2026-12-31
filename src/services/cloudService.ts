@@ -1403,6 +1403,94 @@ export async function fetchFriendDetails(userId: string): Promise<FriendDetails 
   }
 }
 
+export interface FriendTastePreview {
+  userId: string;
+  listeningSeconds: number;
+  topArtists: Array<{ artist: string; plays: number; coverUrl: string | null }>;
+  recentTrack: Track | null;
+}
+
+export async function getFriendsTastePreviews(
+  friendIds: string[]
+): Promise<Record<string, FriendTastePreview>> {
+  const uniqueIds = Array.from(new Set(friendIds.filter(Boolean))).slice(0, 30);
+  if (uniqueIds.length === 0) return {};
+  try {
+    const { data: rows } = await supabase
+      .from('user_stats')
+      .select('user_id, listening_seconds, tracks_json')
+      .in('user_id', uniqueIds);
+    const out: Record<string, FriendTastePreview> = {};
+    for (const row of (rows || []) as any[]) {
+      const uid = String(row.user_id || '');
+      if (!uid) continue;
+      const rawAll: any[] = Array.isArray(row.tracks_json) ? row.tracks_json : [];
+      const rawTracks = rawAll.filter(
+        (x: any) =>
+          x &&
+          !x.__pinnedFavorite &&
+          !x.__tasteShelf &&
+          !x.__roomTimeTogether &&
+          !x.__artistExploration &&
+          x.title
+      );
+      const artistMap = new Map<string, { plays: number; coverUrl: string | null }>();
+      let newestTrackRaw: any = null;
+      let newestAt = -1;
+      for (const t of rawTracks) {
+        const a = String(t.artist || '').trim();
+        const plays = Math.max(1, Number(t.playCount) || 0);
+        if (a && a.toLowerCase() !== 'unknown artist') {
+          const prev = artistMap.get(a) || { plays: 0, coverUrl: null };
+          prev.plays += plays;
+          if (!prev.coverUrl && t.coverUrl) prev.coverUrl = String(t.coverUrl);
+          artistMap.set(a, prev);
+        }
+        const lp = Number(t.lastPlayedAt) || Number(t.addedAt) || 0;
+        if (lp > newestAt) {
+          newestAt = lp;
+          newestTrackRaw = t;
+        }
+      }
+      const topArtists = Array.from(artistMap.entries())
+        .map(([artist, v]) => ({ artist, plays: v.plays, coverUrl: v.coverUrl }))
+        .sort((a, b) => b.plays - a.plays)
+        .slice(0, 6);
+      const recentTrack: Track | null = newestTrackRaw
+        ? {
+            id: String(newestTrackRaw.id),
+            title: String(newestTrackRaw.title),
+            artist: String(newestTrackRaw.artist || 'Artist'),
+            album: String(newestTrackRaw.album || ''),
+            duration: Number(newestTrackRaw.duration) || 0,
+            source:
+              newestTrackRaw.source === 'youtube' || newestTrackRaw.source === 'local'
+                ? newestTrackRaw.source
+                : 'soundcloud',
+            sourceUrl: newestTrackRaw.sourceUrl ? String(newestTrackRaw.sourceUrl) : null,
+            localPath: null,
+            coverUrl: newestTrackRaw.coverUrl ? String(newestTrackRaw.coverUrl) : null,
+            isOfflineReady: false,
+            isLiked: false,
+            replayGainDb: 0,
+            addedAt: Number(newestTrackRaw.lastPlayedAt) || Date.now(),
+            lastPlayedAt: Number(newestTrackRaw.lastPlayedAt) || null,
+            playCount: Number(newestTrackRaw.playCount) || 0
+          }
+        : null;
+      out[uid] = {
+        userId: uid,
+        listeningSeconds: Number(row.listening_seconds) || 0,
+        topArtists,
+        recentTrack
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
 // ==================== FRIENDS SYSTEM ====================
 export async function searchCloudUsers(queryRaw: string): Promise<CloudProfile[]> {
   const trimmed = queryRaw.trim();
