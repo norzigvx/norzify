@@ -42,6 +42,7 @@ import {
   getMinimalPalette,
   getThemeBloomColor,
   isCoverDrivenTheme,
+  isBrandTheme,
   isLightThemeId,
   isMinimalTheme,
   isNoBloomTheme
@@ -283,7 +284,46 @@ const ToggleRow: React.FC<{
 }> = ({ title, subtitle, checked, onChange }) => {
   const theme = usePlayerStore((s) => s.settings.theme);
   const isMinimal = isMinimalTheme(theme);
+  const isBrand = isBrandTheme(theme);
   const isLight = isLightThemeId(theme);
+  const brandPal = isBrand ? getMinimalPalette(theme) : null;
+  if (isBrand && brandPal) {
+    return (
+      <div
+        onClick={onChange}
+        style={{
+          backgroundColor: checked ? 'rgba(255,255,255,0.04)' : 'transparent',
+          borderColor: brandPal.border
+        }}
+        className="flex items-center justify-between gap-4 px-4 py-3.5 rounded-[12px] border transition-colors cursor-pointer hover:bg-white/[0.04]"
+      >
+        <div className="min-w-0 pr-2">
+          <div className="text-[13px] font-semibold text-white leading-snug">{title}</div>
+          <div className="text-[12px] text-[#B3B3B3] mt-0.5 leading-snug">{subtitle}</div>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onChange();
+          }}
+          style={{
+            backgroundColor: checked ? brandPal.btnBg : '#3E3E42'
+          }}
+          className="w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer"
+        >
+          <div
+            style={{
+              backgroundColor: checked ? brandPal.btnText : '#FFFFFF'
+            }}
+            className={`w-5 h-5 rounded-full transition-transform ${
+              checked ? 'translate-x-5' : 'translate-x-0'
+            }`}
+          />
+        </button>
+      </div>
+    );
+  }
   if (isMinimal) {
     return (
       <div
@@ -4773,6 +4813,8 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
 
   if (minimalModal) {
     const isMinimal = isMinimalTheme(settings.theme);
+    const isBrand = isBrandTheme(settings.theme);
+    const isSolidModal = isMinimal || isBrand;
     const isNoBloom = isNoBloomTheme(settings.theme);
     const isLightModal = isLightThemeId(settings.theme);
     const minPal = getMinimalPalette(settings.theme);
@@ -4791,10 +4833,10 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
         transition={{ duration: 0.18 }}
         onClick={() => onClose?.()}
         className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 ${
-          isMinimal
+          isSolidModal
             ? isLightModal
               ? 'bg-black/35'
-              : 'bg-black/75'
+              : 'bg-black/78'
             : isLightModal
               ? 'bg-black/35 backdrop-blur-md'
               : 'bg-black/70 backdrop-blur-md'
@@ -4809,10 +4851,11 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
           transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           onClick={(e) => e.stopPropagation()}
           style={
-            isMinimal
+            isSolidModal
               ? {
                   backgroundColor: minPal.modalBg,
-                  borderColor: isLightModal ? 'rgba(0,0,0,0.10)' : 'rgba(255,255,255,0.08)'
+                  borderColor: isLightModal ? 'rgba(0,0,0,0.10)' : minPal.border,
+                  boxShadow: isBrand ? '0 28px 80px rgba(0, 0, 0, 0.85)' : undefined
                 }
               : isNoBloom
                 ? {
@@ -4829,7 +4872,7 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                     }
           }
           className={`relative w-[min(1440px,95vw)] h-[min(880px,92vh)] rounded-[20px] border flex flex-col overflow-hidden ${
-            isMinimal
+            isSolidModal
               ? isLightModal
                 ? 'text-zinc-900'
                 : 'text-white'
@@ -4853,15 +4896,15 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
           {/* Top Modal Header Bar */}
           <div
             style={
-              isMinimal
+              isSolidModal
                 ? {
                     backgroundColor: minPal.modalBg,
-                    borderBottomColor: isLightModal ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)'
+                    borderBottomColor: isLightModal ? 'rgba(0,0,0,0.08)' : minPal.border
                   }
                 : undefined
             }
             className={`relative z-10 h-[56px] shrink-0 px-6 flex items-center justify-between border-b ${
-              isMinimal
+              isSolidModal
                 ? ''
                 : isLightModal
                   ? 'border-black/[0.08] bg-white/70'
@@ -4889,15 +4932,15 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
           <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
             <nav
               style={
-                isMinimal
+                isSolidModal
                   ? {
                       backgroundColor: minPal.modalSidebar,
-                      borderRightColor: isLightModal ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.06)'
+                      borderRightColor: isLightModal ? 'rgba(0,0,0,0.08)' : minPal.border
                     }
                   : undefined
               }
               className={`w-[224px] shrink-0 border-r p-3 overflow-y-auto flex flex-col gap-0.5 ${
-                isMinimal
+                isSolidModal
                   ? ''
                   : isLightModal
                     ? 'border-black/[0.08] bg-white/55'
@@ -4914,19 +4957,32 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                       setTab(item.tab);
                       if (item.subTab) setSubTab(item.subTab);
                     }}
+                    style={
+                      isBrand && active
+                        ? {
+                            backgroundColor: 'rgba(255,255,255,0.09)',
+                            boxShadow: `inset 3px 0 0 ${minPal.accent || minPal.btnBg}`
+                          }
+                        : undefined
+                    }
                     className={`w-full px-3 py-2.5 rounded-[10px] text-[13px] flex items-center gap-3 text-left transition-colors cursor-pointer ${
                       active
                         ? isLightModal
                           ? 'bg-black/[0.08] text-zinc-900 font-semibold'
-                          : isMinimal
-                            ? 'bg-white/[0.07] text-white font-medium'
-                            : 'bg-white/[0.11] text-white font-semibold'
+                          : isBrand
+                            ? 'text-white font-semibold'
+                            : isMinimal
+                              ? 'bg-white/[0.07] text-white font-medium'
+                              : 'bg-white/[0.11] text-white font-semibold'
                         : isLightModal
                           ? 'text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.04]'
-                          : 'text-[#7E7E86] hover:text-[#DCDCE0] hover:bg-white/[0.04]'
+                          : isBrand
+                            ? 'text-[#A7A7A7] hover:text-white hover:bg-white/[0.05]'
+                            : 'text-[#7E7E86] hover:text-[#DCDCE0] hover:bg-white/[0.04]'
                     }`}
                   >
                     <span
+                      style={isBrand && active ? { color: minPal.accent || minPal.btnBg } : undefined}
                       className={
                         active
                           ? isLightModal
@@ -4934,7 +4990,9 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                             : 'text-white shrink-0'
                           : isLightModal
                             ? 'text-zinc-500 shrink-0'
-                            : 'text-[#6E6E76] shrink-0'
+                            : isBrand
+                              ? 'text-[#A7A7A7] shrink-0'
+                              : 'text-[#6E6E76] shrink-0'
                       }
                     >
                       {item.icon}
@@ -4946,9 +5004,9 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
             </nav>
 
             <div
-              style={isMinimal ? { backgroundColor: minPal.modalBg } : undefined}
+              style={isSolidModal ? { backgroundColor: minPal.modalBg } : undefined}
               className={`relative flex-1 overflow-y-auto p-6 min-w-0 ${
-                isMinimal ? '' : isLightModal ? 'bg-transparent' : 'settings-3d-deck bg-transparent'
+                isSolidModal ? '' : isLightModal ? 'bg-transparent' : 'settings-3d-deck bg-transparent'
               }`}
             >
               {/* User's Custom Profile Background inside Account tab */}
@@ -4983,15 +5041,15 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                 {/* Section Header Card */}
                 <div
                   style={
-                    isMinimal
+                    isSolidModal
                       ? {
                           backgroundColor: minPal.modalCard,
-                          borderColor: isLightModal ? 'rgba(0,0,0,0.08)' : 'rgba(255,255,255,0.07)'
+                          borderColor: isLightModal ? 'rgba(0,0,0,0.08)' : minPal.border
                         }
                       : undefined
                   }
                   className={`rounded-[14px] border px-6 py-5 mb-4 flex items-start justify-between gap-4 ${
-                    isMinimal
+                    isSolidModal
                       ? ''
                       : isLightModal
                         ? 'bg-white/80 border-black/[0.08]'
@@ -5008,13 +5066,16 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                     </h2>
                     <p
                       className={`text-[13px] mt-1.5 leading-relaxed ${
-                        isLightModal ? 'text-zinc-600' : 'text-[#7E7E86]'
+                        isLightModal ? 'text-zinc-600' : isBrand ? 'text-[#B3B3B3]' : 'text-[#7E7E86]'
                       }`}
                     >
                       {activeMinimalNav.desc}
                     </p>
                   </div>
-                  <div className={`${isLightModal ? 'text-zinc-500' : 'text-[#7E7E86]'} shrink-0 mt-0.5`}>
+                  <div
+                    style={isBrand ? { color: minPal.accent || minPal.btnBg } : undefined}
+                    className={`${isLightModal ? 'text-zinc-500' : 'text-[#7E7E86]'} shrink-0 mt-0.5`}
+                  >
                     {activeMinimalNav.icon}
                   </div>
                 </div>

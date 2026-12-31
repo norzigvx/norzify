@@ -8,6 +8,10 @@ export function isMinimalTheme(theme: ThemeId | string | undefined): boolean {
   return theme === 'minimal' || (typeof theme === 'string' && theme.startsWith('minimal-'));
 }
 
+export function isBrandTheme(theme: ThemeId | string | undefined): boolean {
+  return theme === 'spotify' || theme === 'soundcloud' || theme === 'yandex';
+}
+
 export function isLightThemeId(theme: ThemeId | string | undefined): boolean {
   return (
     theme === 'pure-white' ||
@@ -17,7 +21,7 @@ export function isLightThemeId(theme: ThemeId | string | undefined): boolean {
 }
 
 export function isNoBloomTheme(theme: ThemeId | string | undefined): boolean {
-  return isMinimalTheme(theme) || theme === 'spotify' || theme === 'soundcloud' || theme === 'yandex';
+  return isMinimalTheme(theme) || isBrandTheme(theme);
 }
 
 export interface MinimalPalette {
@@ -30,6 +34,8 @@ export interface MinimalPalette {
   modalBg: string;
   modalSidebar: string;
   modalCard: string;
+  border: string;
+  accent?: string;
   isLight: boolean;
 }
 
@@ -44,6 +50,7 @@ const MINIMAL_PALETTES: Record<string, MinimalPalette> = {
     modalBg: '#08080A',
     modalSidebar: '#060608',
     modalCard: '#0B0B0D',
+    border: 'rgba(255,255,255,0.08)',
     isLight: false
   },
   'minimal-white': {
@@ -56,6 +63,7 @@ const MINIMAL_PALETTES: Record<string, MinimalPalette> = {
     modalBg: '#F4F5F7',
     modalSidebar: '#EBEDF2',
     modalCard: '#FFFFFF',
+    border: 'rgba(0,0,0,0.10)',
     isLight: true
   },
   'minimal-discord': {
@@ -68,6 +76,8 @@ const MINIMAL_PALETTES: Record<string, MinimalPalette> = {
     modalBg: '#232428',
     modalSidebar: '#1E1F22',
     modalCard: '#2B2D31',
+    border: 'rgba(255,255,255,0.08)',
+    accent: '#5865F2',
     isLight: false
   },
   'minimal-slate': {
@@ -80,6 +90,7 @@ const MINIMAL_PALETTES: Record<string, MinimalPalette> = {
     modalBg: '#0D1422',
     modalSidebar: '#090F1A',
     modalCard: '#121B2D',
+    border: 'rgba(141,168,214,0.14)',
     isLight: false
   },
   'minimal-forest': {
@@ -92,6 +103,7 @@ const MINIMAL_PALETTES: Record<string, MinimalPalette> = {
     modalBg: '#0D1410',
     modalSidebar: '#090F0B',
     modalCard: '#121C16',
+    border: 'rgba(154,194,167,0.14)',
     isLight: false
   },
   'minimal-mocha': {
@@ -104,12 +116,59 @@ const MINIMAL_PALETTES: Record<string, MinimalPalette> = {
     modalBg: '#14100D',
     modalSidebar: '#0F0B09',
     modalCard: '#1B1512',
+    border: 'rgba(212,184,163,0.14)',
+    isLight: false
+  },
+  spotify: {
+    bg: '#121212',
+    panel: '#000000',
+    surface: '#181818',
+    btnBg: '#1DB954',
+    btnHover: '#1ED760',
+    btnText: '#000000',
+    modalBg: '#121212',
+    modalSidebar: '#000000',
+    modalCard: '#181818',
+    border: '#282828',
+    accent: '#1DB954',
+    isLight: false
+  },
+  soundcloud: {
+    bg: '#111111',
+    panel: '#161616',
+    surface: '#1C1C1C',
+    btnBg: '#FF5500',
+    btnHover: '#FF6A1F',
+    btnText: '#FFFFFF',
+    modalBg: '#121212',
+    modalSidebar: '#171717',
+    modalCard: '#1D1D1D',
+    border: '#2E2E2E',
+    accent: '#FF5500',
+    isLight: false
+  },
+  yandex: {
+    bg: '#0E0E10',
+    panel: '#151517',
+    surface: '#1C1C1F',
+    btnBg: '#FED42B',
+    btnHover: '#FFE055',
+    btnText: '#111111',
+    modalBg: '#121214',
+    modalSidebar: '#161619',
+    modalCard: '#1D1D21',
+    border: '#2B2B30',
+    accent: '#FED42B',
     isLight: false
   }
 };
 
 export function getMinimalPalette(theme: ThemeId | string | undefined): MinimalPalette {
   return (theme && MINIMAL_PALETTES[theme]) || MINIMAL_PALETTES.minimal;
+}
+
+export function getSolidThemePalette(theme: ThemeId | string | undefined): MinimalPalette {
+  return getMinimalPalette(theme);
 }
 
 export function colorToRgba(color: string | null | undefined, alpha: number): string {

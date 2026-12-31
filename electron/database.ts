@@ -575,10 +575,15 @@ export class NorziDatabase {
   }
 
   clearAccountLocalState(): void {
-    this.exec('UPDATE tracks SET is_liked = 0', [], false);
-    this.exec('DELETE FROM playlist_tracks WHERE playlist_id = ?', [MY_LIKES_PLAYLIST_ID], false);
+    // Reset ALL personal account state (likes, play counts, playlists, history, dislikes, skips, cached remote tracks)
+    // while strictly preserving the user's local music library files (source='local') & offline vault downloads!
+    this.exec('UPDATE tracks SET is_liked = 0, play_count = 0, last_played_at = NULL', [], false);
+    this.exec('DELETE FROM playlist_tracks', [], false);
+    this.exec('DELETE FROM playlists WHERE id != ?', [MY_LIKES_PLAYLIST_ID], false);
     this.exec('DELETE FROM history', [], false);
     this.exec('DELETE FROM dislikes', [], false);
+    this.exec('DELETE FROM skips', [], false);
+    this.exec("DELETE FROM tracks WHERE source != 'local' AND is_offline_ready = 0", [], false);
     this.persist();
   }
 

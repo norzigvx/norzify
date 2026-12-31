@@ -238,7 +238,9 @@ export class AuthService {
       throw new Error('Этот аккаунт создан через Google. Используйте вход через Google.');
     }
     const { hash } = hashPassword(password, user.passwordSalt);
-    if (hash !== user.passwordHash) {
+    const hashBuf = Buffer.from(hash, 'utf8');
+    const storedBuf = Buffer.from(user.passwordHash, 'utf8');
+    if (hashBuf.length !== storedBuf.length || !crypto.timingSafeEqual(hashBuf, storedBuf)) {
       throw new Error('Неверный пароль');
     }
 

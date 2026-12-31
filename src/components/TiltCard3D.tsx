@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { usePlayerStore } from '../store/usePlayerStore';
+import { isNoBloomTheme } from '../utils/themeColors';
 
 interface TiltCard3DProps {
   children: React.ReactNode;
@@ -33,7 +34,7 @@ export const TiltCard3D: React.FC<TiltCard3DProps> = ({
 }) => {
   const enable3dTilt = usePlayerStore((s) => s.settings.enable3dTilt ?? true);
   const gameMode = usePlayerStore((s) => s.settings.gameMode ?? false);
-  const isMinimalTheme = usePlayerStore((s) => s.settings.theme === 'minimal');
+  const isMinimalTheme = usePlayerStore((s) => isNoBloomTheme(s.settings.theme));
   const active = !gameMode && !isMinimalTheme && (alwaysEnabled || enable3dTilt);
   const ref = useRef<HTMLDivElement>(null);
   const baseRectRef = useRef<DOMRect | null>(null);

@@ -36,7 +36,12 @@ import { NavView, Playlist } from '../types';
 import { SharePlaylistModal } from './Modals/SharePlaylistModal';
 import { AvatarFrameOverlay, decodeProfileFrames } from './ProfileFrames';
 import { getSavedAccounts, removeSavedAccount, SavedAccountEntry } from '../services/cloudService';
-import { getMinimalPalette, isMinimalTheme as checkMinimalTheme } from '../utils/themeColors';
+import {
+  getSolidThemePalette,
+  isBrandTheme,
+  isLightThemeId,
+  isNoBloomTheme
+} from '../utils/themeColors';
 
 export const Sidebar: React.FC = () => {
   const {
@@ -611,35 +616,48 @@ export const Sidebar: React.FC = () => {
     ].slice(0, 5);
     const isSearchActive = activeView === 'search';
 
-    const isMinimalTheme = checkMinimalTheme(settings.theme);
-    const minimalPal = getMinimalPalette(settings.theme);
+    const isSolidNoBloom = isNoBloomTheme(settings.theme);
+    const isBrand = isBrandTheme(settings.theme);
+    const isLight = isLightThemeId(settings.theme);
+    const solidPal = getSolidThemePalette(settings.theme);
+    const flyoutBg = isLight
+      ? '#FFFFFF'
+      : isSolidNoBloom
+        ? solidPal.modalCard
+        : '#111116';
+    const flyoutBorder = isLight
+      ? 'rgba(0, 0, 0, 0.12)'
+      : isSolidNoBloom
+        ? solidPal.border
+        : 'rgba(255, 255, 255, 0.15)';
 
     return (
       <aside
         data-sidebar-style="zen-rail"
         style={{
-          backgroundColor: isMinimalTheme ? minimalPal.panel : undefined,
-          boxShadow: isMinimalTheme
+          backgroundColor: isSolidNoBloom ? solidPal.panel : undefined,
+          borderColor: isBrand ? solidPal.border : undefined,
+          boxShadow: isSolidNoBloom
             ? 'none'
             : zenBloom > 0.01
               ? `0 20px 50px rgba(0,0,0,0.72), 0 0 ${Math.round(18 + zenBloom * 44)}px rgba(${zenBloomRgb}, ${(zenBloom * 0.42).toFixed(2)})`
               : '0 20px 50px rgba(0,0,0,0.72)'
         }}
         className={`relative w-[64px] m-2.5 h-[calc(100%-20px)] rounded-[28px] flex flex-col items-center justify-between py-4 shrink-0 select-none overflow-visible ${
-          isMinimalTheme ? '' : 'backdrop-blur-2xl border border-white/[0.09]'
+          isBrand ? 'border' : isSolidNoBloom ? '' : 'backdrop-blur-2xl border border-white/[0.09]'
         } ${zenPlFlyoutOpen ? 'z-40' : 'z-20'}`}
       >
         {/* Adjustable Glass Opacity Background Layer */}
         <div
           aria-hidden="true"
           style={{
-            background: isMinimalTheme ? minimalPal.panel : 'var(--sidebar-bg)',
-            opacity: isMinimalTheme ? 1 : zenOpacity
+            background: isSolidNoBloom ? solidPal.panel : 'var(--sidebar-bg)',
+            opacity: isSolidNoBloom ? 1 : zenOpacity
           }}
           className="pointer-events-none absolute inset-0 rounded-[28px] z-0 transition-opacity duration-300"
         />
         {/* Adjustable Inner Cover-Color Bloom Layer */}
-        {!isMinimalTheme && zenBloom > 0.01 && (
+        {!isSolidNoBloom && zenBloom > 0.01 && (
           <div
             aria-hidden="true"
             style={{
@@ -788,6 +806,7 @@ export const Sidebar: React.FC = () => {
                   <AnimatePresence>
                     {zenPlFlyoutOpen && (
                       <motion.div
+                        data-playlist-flyout="true"
                         initial={{ opacity: 0, x: -12, scale: 0.96 }}
                         animate={{ opacity: 1, x: 0, scale: 1, transition: { duration: 0.22, ease: [0.22, 1, 0.36, 1] } }}
                         exit={{ opacity: 0, x: -8, scale: 0.97, transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
@@ -796,19 +815,32 @@ export const Sidebar: React.FC = () => {
                         style={{
                           y: '-50%',
                           willChange: 'transform, opacity',
-                          boxShadow: `0 24px 64px rgba(0,0,0,0.82), 0 0 38px rgba(${zenBloomRgb}, 0.24)`
+                          backgroundColor: flyoutBg,
+                          borderColor: flyoutBorder,
+                          boxShadow: isLight
+                            ? '0 22px 54px rgba(0,0,0,0.16), 0 2px 10px rgba(0,0,0,0.06)'
+                            : isSolidNoBloom
+                              ? '0 24px 60px rgba(0,0,0,0.88)'
+                              : `0 24px 64px rgba(0,0,0,0.92), 0 0 36px rgba(${zenBloomRgb}, 0.22)`
                         }}
-                        className="absolute left-[calc(100%+14px)] top-1/2 w-[268px] max-h-[380px] rounded-[24px] bg-[#0a0a0f]/68 backdrop-blur-2xl border border-white/[0.14] overflow-hidden z-50 flex flex-col origin-left"
+                        className={`absolute left-[calc(100%+14px)] top-1/2 w-[274px] max-h-[388px] rounded-[22px] border overflow-hidden z-50 flex flex-col origin-left ${
+                          isLight ? 'text-zinc-900' : 'text-white'
+                        }`}
                       >
+                        {!isSolidNoBloom && !isLight && (
+                          <div
+                            aria-hidden="true"
+                            style={{
+                              background: `radial-gradient(circle at 15% 15%, rgba(${zenBloomRgb}, 0.16) 0%, transparent 62%)`
+                            }}
+                            className="pointer-events-none absolute inset-0"
+                          />
+                        )}
                         <div
-                          aria-hidden="true"
-                          style={{
-                            background: `radial-gradient(circle at 15% 15%, rgba(${zenBloomRgb}, 0.26) 0%, transparent 65%)`
-                          }}
-                          className="pointer-events-none absolute inset-0"
-                        />
-                        <div className="relative z-10 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b border-white/[0.08]">
-                          <span className="text-[11px] font-medium uppercase tracking-[0.18em] text-zinc-200">
+                          style={{ borderBottomColor: flyoutBorder }}
+                          className="relative z-10 flex items-center justify-between gap-2 px-3.5 py-2.5 border-b"
+                        >
+                          <span className={`text-[11px] font-semibold uppercase tracking-[0.16em] ${isLight ? 'text-zinc-700' : 'text-zinc-200'}`}>
                             Плейлисты
                           </span>
                           <div className="flex items-center gap-1.5">
@@ -819,7 +851,11 @@ export const Sidebar: React.FC = () => {
                                 setZenPlFlyoutOpen(false);
                                 setSpotifyImportModalOpen(true);
                               }}
-                              className="p-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 hover:text-white transition-colors cursor-pointer"
+                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                isLight
+                                  ? 'bg-black/[0.06] hover:bg-black/[0.12] text-zinc-700 hover:text-zinc-950'
+                                  : 'bg-white/[0.08] hover:bg-white/[0.16] text-zinc-200 hover:text-white'
+                              }`}
                               title="Импорт плейлиста (Spotify / Яндекс / YouTube)"
                             >
                               <Download className="w-3.5 h-3.5" />
@@ -831,7 +867,11 @@ export const Sidebar: React.FC = () => {
                                 setZenPlFlyoutOpen(false);
                                 openPlaylistModal();
                               }}
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.16] text-[11px] font-medium text-white transition-colors cursor-pointer"
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                                isLight
+                                  ? 'bg-black/[0.06] hover:bg-black/[0.12] text-zinc-900'
+                                  : 'bg-white/[0.08] hover:bg-white/[0.16] text-white'
+                              }`}
                               title="Создать плейлист"
                             >
                               <Plus className="w-3 h-3" />
@@ -839,7 +879,7 @@ export const Sidebar: React.FC = () => {
                             </button>
                           </div>
                         </div>
-                        <div className="relative z-10 p-2 overflow-y-auto space-y-1 max-h-[316px]">
+                        <div className="relative z-10 p-2 overflow-y-auto space-y-1 max-h-[322px]">
                           {allZenPlaylists.length === 0 ? (
                             <div className="py-6 text-center text-xs text-zinc-500">
                               Пока нет плейлистов
@@ -857,12 +897,16 @@ export const Sidebar: React.FC = () => {
                                     setActiveView('playlist', pl.id);
                                   }}
                                   className={`w-full flex items-center gap-2.5 p-1.5 rounded-xl text-left transition-all cursor-pointer ${
-                                    isCurrentPl
-                                      ? 'bg-white/[0.14] text-white'
-                                      : 'hover:bg-white/[0.07] text-zinc-200'
+                                    isLight
+                                      ? isCurrentPl
+                                        ? 'bg-black/[0.10] text-zinc-950 font-semibold'
+                                        : 'hover:bg-black/[0.05] text-zinc-800'
+                                      : isCurrentPl
+                                        ? 'bg-white/[0.14] text-white'
+                                        : 'hover:bg-white/[0.07] text-zinc-200'
                                   }`}
                                 >
-                                  <div className="w-9 h-9 rounded-lg overflow-hidden bg-white/[0.06] shrink-0 flex items-center justify-center">
+                                  <div className={`w-9 h-9 rounded-lg overflow-hidden shrink-0 flex items-center justify-center ${isLight ? 'bg-black/[0.06]' : 'bg-white/[0.06]'}`}>
                                     {pl.coverUrl ? (
                                       <img
                                         src={pl.coverUrl}
@@ -880,7 +924,7 @@ export const Sidebar: React.FC = () => {
                                         <Lock className="w-2.5 h-2.5 text-zinc-400 shrink-0" />
                                       )}
                                     </div>
-                                    <div className="text-[10px] text-zinc-400">
+                                    <div className={`text-[10px] ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
                                       {pl.trackCount ?? pl.remoteTracks?.length ?? 0} треков
                                     </div>
                                   </div>

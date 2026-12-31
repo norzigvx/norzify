@@ -1328,54 +1328,163 @@ button:disabled,
   cursor: not-allowed;
 }
 
-/* ==================== SPOTIFY / SOUNDCLOUD / YANDEX MUSIC THEMES (NO BLOOM, NO BLUR) ==================== */
+/* ==================== SPOTIFY / SOUNDCLOUD / YANDEX MUSIC THEMES (AUTHENTIC BRAND DESIGN · ZERO BLOOM · ZERO BLUR) ==================== */
 [data-theme='spotify'] {
   --bg-base: #121212;
   --sidebar-bg: #000000;
-  --titlebar-bg: #090909;
+  --titlebar-bg: #000000;
   --surface-bg: #181818;
-  --surface-border: rgba(29, 185, 84, 0.28);
-  --bar-bg: #181818;
-  --grid-line: rgba(29, 185, 84, 0.05);
-  --bloom-a: transparent;
-  --bloom-b: transparent;
-  --accent-glow: rgba(29, 185, 84, 0.45);
+  --surface-hover: #242424;
+  --surface-border: #282828;
+  --bar-bg: #000000;
+  --grid-line: transparent;
+  --bloom-a: rgba(0, 0, 0, 0);
+  --bloom-b: rgba(0, 0, 0, 0);
+  --accent-glow: rgba(0, 0, 0, 0);
+  --brand-accent: #1db954;
+  --brand-accent-hover: #1ed760;
+  --brand-accent-text: #000000;
+  --brand-accent-soft: rgba(29, 185, 84, 0.14);
+  --brand-muted: #b3b3b3;
+  --brand-modal-card: #181818;
+  --brand-modal-border: #282828;
 }
 
 [data-theme='soundcloud'] {
   --bg-base: #111111;
-  --sidebar-bg: #0a0a0a;
-  --titlebar-bg: #0d0d0d;
-  --surface-bg: #181818;
-  --surface-border: rgba(255, 85, 0, 0.30);
+  --sidebar-bg: #161616;
+  --titlebar-bg: #111111;
+  --surface-bg: #1c1c1c;
+  --surface-hover: #262626;
+  --surface-border: #2e2e2e;
   --bar-bg: #181818;
-  --grid-line: rgba(255, 85, 0, 0.05);
-  --bloom-a: transparent;
-  --bloom-b: transparent;
-  --accent-glow: rgba(255, 85, 0, 0.45);
+  --grid-line: transparent;
+  --bloom-a: rgba(0, 0, 0, 0);
+  --bloom-b: rgba(0, 0, 0, 0);
+  --accent-glow: rgba(0, 0, 0, 0);
+  --brand-accent: #ff5500;
+  --brand-accent-hover: #ff6a1f;
+  --brand-accent-text: #ffffff;
+  --brand-accent-soft: rgba(255, 85, 0, 0.15);
+  --brand-muted: #a6a6a6;
+  --brand-modal-card: #1d1d1d;
+  --brand-modal-border: #2e2e2e;
 }
 
 [data-theme='yandex'] {
-  --bg-base: #0f0f0f;
-  --sidebar-bg: #0a0a0a;
-  --titlebar-bg: #0d0d0d;
-  --surface-bg: #181818;
-  --surface-border: rgba(255, 204, 0, 0.30);
-  --bar-bg: #161616;
-  --grid-line: rgba(255, 204, 0, 0.05);
-  --bloom-a: transparent;
-  --bloom-b: transparent;
-  --accent-glow: rgba(255, 204, 0, 0.45);
+  --bg-base: #0e0e10;
+  --sidebar-bg: #151517;
+  --titlebar-bg: #0e0e10;
+  --surface-bg: #1c1c1f;
+  --surface-hover: #26262b;
+  --surface-border: #2b2b30;
+  --bar-bg: #141416;
+  --grid-line: transparent;
+  --bloom-a: rgba(0, 0, 0, 0);
+  --bloom-b: rgba(0, 0, 0, 0);
+  --accent-glow: rgba(0, 0, 0, 0);
+  --brand-accent: #fed42b;
+  --brand-accent-hover: #ffe055;
+  --brand-accent-text: #111111;
+  --brand-accent-soft: rgba(254, 212, 43, 0.15);
+  --brand-muted: #a8a8b3;
+  --brand-modal-card: #1d1d21;
+  --brand-modal-border: #2b2b30;
 }
 
-[data-theme='spotify'] .mono-surface,
-[data-theme='soundcloud'] .mono-surface,
-[data-theme='yandex'] .mono-surface,
-[data-theme='spotify'] [class*='backdrop-blur'],
-[data-theme='soundcloud'] [class*='backdrop-blur'],
-[data-theme='yandex'] [class*='backdrop-blur'] {
+html[data-brand-theme='true'] {
+  --bloom-a: rgba(0, 0, 0, 0);
+  --bloom-b: rgba(0, 0, 0, 0);
+  --accent-glow: rgba(0, 0, 0, 0);
+  --glow-bloom-a: rgba(0, 0, 0, 0);
+  --glow-bloom-b: rgba(0, 0, 0, 0);
+  --glow-accent: rgba(0, 0, 0, 0);
+}
+
+html[data-brand-theme='true'] body {
+  background-color: var(--bg-base) !important;
+  color: #ffffff;
+}
+
+/* Strip ALL bloom, blur, neon shadows & cursor halos outside isolated user profiles ([data-theme='oled']), update badge & playlist flyout */
+html[data-brand-theme='true'] :is(*):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not([data-playlist-flyout='true']):not([data-minimal-settings-modal='true']):not(canvas) {
+  box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+}
+
+html[data-brand-theme='true'] :is([aria-hidden='true'][style*='radial-gradient'], [aria-hidden='true'][class*='blur-'], .blur-2xl, .blur-3xl, [class*='blur-[']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not(img):not(video) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Clean flat opaque brand surfaces & subtle neutral dark dividers (no translucent haze, no neon outlines) */
+html[data-brand-theme='true'] :is(.mono-surface):not([data-theme='oled']):not([data-theme='oled'] *):not([data-minimal-settings-modal='true']):not([data-minimal-settings-modal='true'] *) {
+  background: var(--surface-bg) !important;
+  background-image: none !important;
+  border-color: var(--surface-border) !important;
+}
+
+html[data-brand-theme='true'] :is(.mono-surface):not([data-theme='oled']):not([data-theme='oled'] *):not([data-minimal-settings-modal='true']):not([data-minimal-settings-modal='true'] *):hover {
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+html[data-brand-theme='true'] :is(section, aside, nav, header, footer, button, div[style*='radial-gradient'], div[style*='linear-gradient'], [class*='bg-gradient-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-keep-gradient='true']):not([data-update-badge='true']):not([data-update-badge='true'] *):not([style*='background-clip']):not(.bg-clip-text) {
+  background-image: none !important;
+}
+
+html[data-brand-theme='true'] :is(.mono-surface::after, [data-t3d-active='true']::after):not([data-theme='oled']):not([data-theme='oled'] *) {
+  display: none !important;
+  opacity: 0 !important;
+}
+
+/* Authentic Brand Primary Buttons (Spotify Green, SoundCloud Orange, Yandex Gold-Yellow) */
+html[data-brand-theme='true'] .bg-white:not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *) {
+  background-color: var(--brand-accent) !important;
+  color: var(--brand-accent-text) !important;
+}
+
+html[data-brand-theme='true'] .bg-white:not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):hover {
+  background-color: var(--brand-accent-hover) !important;
+}
+
+/* Authentic muted text, range sliders & progress fill in brand colors */
+html[data-brand-theme='true'] :is(.text-zinc-400):not([data-theme='oled']):not([data-theme='oled'] *) {
+  color: var(--brand-muted);
+}
+
+html[data-brand-theme='true'] input[type='range'] {
+  accent-color: var(--brand-accent);
+}
+
+/* Authentic Brand Player Bar & Sidebar solid framing */
+html[data-brand-theme='true'] footer:not([data-theme='oled'] *) {
+  background-color: var(--bar-bg) !important;
+  border-color: var(--surface-border) !important;
+}
+
+html[data-brand-theme='true'] aside[data-sidebar-style='zen-rail'] {
+  background-color: var(--sidebar-bg) !important;
+  border-color: var(--surface-border) !important;
+}
+
+/* Brand Settings Modal: 100% Opaque Solid Cards & Native Brand Sliders */
+html[data-brand-theme='true'] [data-minimal-settings-modal='true'] section.mono-surface:not([data-theme='oled']):not([data-theme='oled'] *) {
+  background: var(--brand-modal-card) !important;
+  background-image: none !important;
+  border: 1px solid var(--brand-modal-border) !important;
+  border-radius: 14px !important;
+  padding: 1.25rem 1.4rem !important;
+  box-shadow: none !important;
+}
+
+html[data-brand-theme='true'] [data-minimal-settings-modal='true'] section.mono-surface > .border-t {
+  border-top-color: var(--brand-modal-border) !important;
+}
+
+html[data-brand-theme='true'] [data-minimal-settings-modal='true'] input[type='range'] {
+  accent-color: var(--brand-accent);
 }
 
 /* ==================== SMOOTH SCROLL FADE & POLISHED SCROLLBARS ==================== */
@@ -1913,8 +2022,8 @@ html[data-theme='minimal-white'] :is(.hover\:bg-white\/\[0\.05\]:hover, .hover\:
   background-color: rgba(0, 0, 0, 0.08) !important;
 }
 
-/* Strip ALL box-shadow glows & backdrop-blur outside isolated user profiles ([data-theme='oled']) and the white update badge */
-html[data-minimal='true'] :is(*):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not(canvas) {
+/* Strip ALL box-shadow glows & backdrop-blur outside isolated user profiles ([data-theme='oled']), playlist flyout and the white update badge */
+html[data-minimal='true'] :is(*):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not([data-playlist-flyout='true']):not(canvas) {
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;

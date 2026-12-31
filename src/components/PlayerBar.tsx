@@ -41,7 +41,15 @@ import { SourceBadge } from './SourceBadge';
 import { ArtistCredits } from './ArtistCredits';
 import { splitArtists } from '../utils/artists';
 import { CloudProfile, getCloudFriendships } from '../services/cloudService';
-import { getThemeBloomColor, getThemeBloomRgb, isCoverDrivenTheme } from '../utils/themeColors';
+import {
+  getSolidThemePalette,
+  getThemeBloomColor,
+  getThemeBloomRgb,
+  isBrandTheme,
+  isCoverDrivenTheme,
+  isLightThemeId,
+  isNoBloomTheme
+} from '../utils/themeColors';
 
 interface ParsedOutputDevice {
   deviceId: string;
@@ -485,18 +493,21 @@ export const PlayerBar: React.FC = () => {
   const bufferedPct = Math.max(0, Math.min(100, buffered * 100));
   const volPct = Math.round((muted ? 0 : volume) * 100);
 
-  const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
-  const barFillColor = isLightTheme ? '#09090b' : '#ffffff';
+  const isLightTheme = isLightThemeId(settings.theme);
+  const isNoBloom = isNoBloomTheme(settings.theme);
+  const isBrand = isBrandTheme(settings.theme);
+  const brandPal = isBrand ? getSolidThemePalette(settings.theme) : null;
+  const barFillColor = brandPal?.accent || (isLightTheme ? '#09090b' : '#ffffff');
   const barMutedBarColor = isLightTheme ? 'rgba(0,0,0,0.16)' : 'rgba(255,255,255,0.20)';
   const barHoverBarColor = isLightTheme ? 'rgba(0,0,0,0.38)' : 'rgba(255,255,255,0.48)';
   const isFloating = settings.miniPlayerStyle === 'floating' || isCapsuleFill;
   const isCompact = settings.miniPlayerStyle === 'compact' || isCapsuleFill || isTopEdge;
   const isVinyl = settings.coverShape === 'vinyl' || isCapsuleFill;
-  const barOpacity = settings.miniPlayerOpacity ?? 0.85;
-  const barBlur = settings.miniPlayerBlur ?? true;
+  const barOpacity = isNoBloom ? 1 : (settings.miniPlayerOpacity ?? 0.85);
+  const barBlur = isNoBloom ? false : (settings.miniPlayerBlur ?? true);
   const showCover = settings.miniPlayerShowCover ?? true;
   const showSource = settings.miniPlayerShowSource ?? true;
-  const glowBorder = settings.miniPlayerGlowBorder ?? false;
+  const glowBorder = isNoBloom ? false : (settings.miniPlayerGlowBorder ?? false);
   const capsuleFillColor = React.useMemo(() => {
     if (!coverDrivenTheme) {
       const rgb = getThemeBloomRgb(settings.theme, settings.customTheme);

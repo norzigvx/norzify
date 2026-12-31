@@ -1,9 +1,10 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Heart, Music2, Plus, Users } from 'lucide-react';
+import { Download, Heart, Music2, Plus, Users } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { TiltCard3D } from '../TiltCard3D';
+import { isLightThemeId, isNoBloomTheme } from '../../utils/themeColors';
 
 function bloomRgba(color: string | null | undefined, alpha: number): string {
   const a = Math.max(0, Math.min(1, alpha));
@@ -26,26 +27,30 @@ export const PlaylistsHubView: React.FC = () => {
     coverBloomColor,
     settings,
     setActiveView,
-    openPlaylistModal
+    openPlaylistModal,
+    setSpotifyImportModalOpen
   } = usePlayerStore();
 
-  const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
+  const isLightTheme = isLightThemeId(settings.theme);
+  const noBloom = isNoBloomTheme(settings.theme);
 
   return (
     <div className="relative h-full w-full overflow-hidden">
       {/* Full-bleed 3D Cosmic Starfield & Nebula Bloom (flows seamlessly behind sidebar) */}
       <CosmicParticlesBackdrop starCount={135} dustCount={42} />
-      <div
-        aria-hidden="true"
-        style={{
-          background: `radial-gradient(ellipse 64% 48% at 50% 24%, ${bloomRgba(
-            coverBloomColor,
-            isLightTheme ? 0.24 : 0.30
-          )} 0%, ${bloomRgba(coverBloomColor, 0.08)} 48%, transparent 76%)`,
-          transition: 'background 0.9s ease'
-        }}
-        className="pointer-events-none absolute inset-0 z-0"
-      />
+      {!noBloom && (
+        <div
+          aria-hidden="true"
+          style={{
+            background: `radial-gradient(ellipse 64% 48% at 50% 24%, ${bloomRgba(
+              coverBloomColor,
+              isLightTheme ? 0.24 : 0.30
+            )} 0%, ${bloomRgba(coverBloomColor, 0.08)} 48%, transparent 76%)`,
+            transition: 'background 0.9s ease'
+          }}
+          className="pointer-events-none absolute inset-0 z-0"
+        />
+      )}
 
       <div className="relative z-10 h-full overflow-y-auto overflow-x-hidden sidebar-safe-inset">
         <div className="min-h-full px-6 sm:px-10 py-10 pb-24 max-w-[1320px] mx-auto flex flex-col items-center justify-center gap-10">
@@ -150,9 +155,11 @@ export const PlaylistsHubView: React.FC = () => {
                 className="group h-full min-h-[260px] rounded-[26px] border-2 border-dashed border-white/[0.18] hover:border-white/45 bg-white/[0.03] hover:bg-white/[0.06] backdrop-blur-2xl p-4 cursor-pointer flex flex-col items-center justify-center gap-4 transition-all"
               >
                 <div
-                  style={{
-                    boxShadow: `0 0 38px ${bloomRgba(coverBloomColor, 0.25)}`
-                  }}
+                  style={
+                    noBloom
+                      ? undefined
+                      : { boxShadow: `0 0 38px ${bloomRgba(coverBloomColor, 0.25)}` }
+                  }
                   className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white/[0.08] group-hover:bg-white group-hover:text-black border border-white/20 flex items-center justify-center text-white transition-all duration-300 group-hover:scale-110"
                 >
                   <Plus className="w-10 h-10 sm:w-12 sm:h-12 stroke-[2.2]" />
@@ -160,6 +167,37 @@ export const PlaylistsHubView: React.FC = () => {
                 <div className="text-center">
                   <div className="text-base font-bold text-white">Создать плейлист</div>
                   <div className="text-xs text-zinc-400 mt-0.5">Новая коллекция треков</div>
+                </div>
+              </TiltCard3D>
+            </motion.div>
+
+            {/* Big Import Playlist Card (right next to Create Playlist) */}
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.38, delay: Math.min((playlists.length + 1) * 0.04, 0.40), ease: [0.22, 1, 0.36, 1] }}
+            >
+              <TiltCard3D
+                maxTilt={11}
+                lift={6}
+                glowColor={bloomRgba(coverBloomColor, 0.22)}
+                borderGlowColor={bloomRgba(coverBloomColor, 0.78)}
+                onClick={() => setSpotifyImportModalOpen(true)}
+                className="group h-full min-h-[260px] rounded-[26px] border-2 border-dashed border-white/[0.18] hover:border-white/45 bg-white/[0.03] hover:bg-white/[0.06] backdrop-blur-2xl p-4 cursor-pointer flex flex-col items-center justify-center gap-4 transition-all"
+              >
+                <div
+                  style={
+                    noBloom
+                      ? undefined
+                      : { boxShadow: `0 0 38px ${bloomRgba(coverBloomColor, 0.25)}` }
+                  }
+                  className="w-20 h-20 sm:w-24 sm:h-24 rounded-full bg-white/[0.08] group-hover:bg-white group-hover:text-black border border-white/20 flex items-center justify-center text-white transition-all duration-300 group-hover:scale-110"
+                >
+                  <Download className="w-9 h-9 sm:w-11 sm:h-11 stroke-[2.1]" />
+                </div>
+                <div className="text-center">
+                  <div className="text-base font-bold text-white">Импорт плейлиста</div>
+                  <div className="text-xs text-zinc-400 mt-0.5">Spotify, Яндекс, YouTube</div>
                 </div>
               </TiltCard3D>
             </motion.div>

@@ -489,6 +489,8 @@ export interface NorziAPI {
   getAllDislikes: () => Promise<Array<{ trackId: string; artist: string; title: string; tokens: string; dislikedAt: number }>>;
   replaceDislikes: (items: Array<{ trackId: string; artist: string; title?: string; tokens?: string; dislikedAt?: number }>) => Promise<void>;
   clearAccountLocalState: () => Promise<void>;
+  encryptSecret?: (plaintext: string) => Promise<string>;
+  decryptSecret?: (ciphertext: string) => Promise<string>;
   getPlaylistTracks: (playlistId: string) => Promise<Track[]>;
   addTrackToPlaylist: (playlistId: string, track: Track) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;

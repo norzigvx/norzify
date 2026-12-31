@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePlayerStore } from '../store/usePlayerStore';
-import { getMinimalPalette, isMinimalTheme } from '../utils/themeColors';
+import { getSolidThemePalette, isNoBloomTheme as checkNoBloomTheme } from '../utils/themeColors';
 
 interface ShootingStarItem {
   x: number;
@@ -140,7 +140,7 @@ export const AnimatedBackground: React.FC = () => {
   const settings = usePlayerStore((s) => s.settings);
   const rootRef = useRef<HTMLDivElement | null>(null);
 
-  const isMinimal = isMinimalTheme(settings.theme);
+  const isMinimal = checkNoBloomTheme(settings.theme);
 
   // Zero-re-render GPU parallax via CSS variables coalesced to animation frames
   useEffect(() => {
@@ -176,7 +176,7 @@ export const AnimatedBackground: React.FC = () => {
   }, [settings.gameMode, isMinimal]);
 
   if (isMinimal) {
-    const pal = getMinimalPalette(settings.theme);
+    const pal = getSolidThemePalette(settings.theme);
     return (
       <div
         aria-hidden="true"

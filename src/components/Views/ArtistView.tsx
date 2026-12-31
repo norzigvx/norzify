@@ -25,7 +25,7 @@ import { formatPlays } from '../../utils/format';
 import { TrackList } from '../TrackList';
 import { upsertCloudPlaylist } from '../../services/cloudService';
 import { extractCoverPalette } from '../../utils/colorExtractor';
-import { getThemeBloomColor, isCoverDrivenTheme } from '../../utils/themeColors';
+import { getThemeBloomColor, isCoverDrivenTheme, isLightThemeId, isNoBloomTheme } from '../../utils/themeColors';
 
 function formatFollowers(n: number): string {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M подписчиков`;
@@ -416,6 +416,7 @@ export const ArtistView: React.FC = () => {
     updateSettings,
     playTrack,
     setActiveView,
+    openAuthModal,
     refreshLibrary,
     setToast
   } = usePlayerStore();
@@ -437,8 +438,8 @@ export const ArtistView: React.FC = () => {
   const [bannerAccent, setBannerAccent] = useState<string | null>(null);
   const tracksSectionRef = useRef<HTMLElement | null>(null);
 
-  const isLightTheme = settings.theme === 'pure-white' || settings.theme.startsWith('white-');
-  const isMinimalTheme = settings.theme === 'minimal';
+  const isLightTheme = isLightThemeId(settings.theme);
+  const isMinimalTheme = isNoBloomTheme(settings.theme);
   const coverDriven = isCoverDrivenTheme(settings.theme);
   const showArtistBloom =
     !isMinimalTheme &&
@@ -983,6 +984,11 @@ export const ArtistView: React.FC = () => {
                   whileHover={{ scale: 1.03 }}
                   whileTap={{ scale: 0.96 }}
                   onClick={() => {
+                    if (!user) {
+                      openAuthModal('login');
+                      setToast('Войдите в аккаунт, чтобы подписываться на исполнителей');
+                      return;
+                    }
                     const next = isFollowed
                       ? followed.filter((a) => a.name.toLowerCase() !== profile.name.toLowerCase())
                       : [

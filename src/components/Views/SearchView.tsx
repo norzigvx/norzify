@@ -28,7 +28,7 @@ import { TiltCard3D } from '../TiltCard3D';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
 import { formatPlays } from '../../utils/format';
 import { pushCloudSearchHistory, upsertCloudPlaylist } from '../../services/cloudService';
-import { getMinimalPalette, isMinimalTheme as checkMinimalTheme } from '../../utils/themeColors';
+import { getSolidThemePalette, isNoBloomTheme } from '../../utils/themeColors';
 
 type SearchSort = 'popular' | 'likes' | 'title' | 'artist' | 'duration-asc' | 'duration-desc';
 
@@ -566,8 +566,8 @@ export const SearchView: React.FC = () => {
   }
 
   const hasQuery = searchQuery.trim().length > 0;
-  const isMinimalTheme = checkMinimalTheme(settings.theme);
-  const minimalPal = getMinimalPalette(settings.theme);
+  const isMinimalTheme = isNoBloomTheme(settings.theme);
+  const minimalPal = getSolidThemePalette(settings.theme);
   const activeBloomBase = currentTrack && coverBloomColor ? coverBloomColor : '#FFFFFF';
   const hasTrackBloom = !isMinimalTheme && Boolean(currentTrack && coverBloomColor);
   const springLayout = { type: 'spring' as const, stiffness: 250, damping: 28, mass: 0.9 };

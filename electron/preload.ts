@@ -124,6 +124,8 @@ export interface NorziBridge {
   getAllDislikes: () => Promise<Array<{ trackId: string; artist: string; title: string; tokens: string; dislikedAt: number }>>;
   replaceDislikes: (items: any[]) => Promise<void>;
   clearAccountLocalState: () => Promise<void>;
+  encryptSecret: (plaintext: string) => Promise<string>;
+  decryptSecret: (ciphertext: string) => Promise<string>;
   getPlaylistTracks: (playlistId: string) => Promise<any[]>;
   addTrackToPlaylist: (playlistId: string, track: any) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
@@ -264,6 +266,8 @@ const api: NorziBridge = {
   authSaveGoogleConfig: (clientId, clientSecret) => ipcRenderer.invoke('auth:saveGoogleConfig', clientId, clientSecret),
   authUpdateProfile: (payload) => ipcRenderer.invoke('auth:updateProfile', payload),
   authLogout: () => ipcRenderer.invoke('auth:logout'),
+  encryptSecret: (plaintext) => ipcRenderer.invoke('auth:encryptSecret', plaintext),
+  decryptSecret: (ciphertext) => ipcRenderer.invoke('auth:decryptSecret', ciphertext),
 
   discordGetStatus: () => ipcRenderer.invoke('discord:status'),
   discordSetConfig: (enabled, clientId) => ipcRenderer.invoke('discord:setConfig', enabled, clientId),

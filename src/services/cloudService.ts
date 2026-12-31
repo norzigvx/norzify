@@ -1,5 +1,6 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { Track, UserAccount } from '../types';
+import { sanitizeHexColor, sanitizeSafeImageUrl, sanitizeText } from '../utils/sanitize';
 
 export const SUPABASE_URL = 'https://npncfsowrcdmriidzmhd.supabase.co';
 export const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_yatXrBCKpwxHI-101VmPjw_dOmMzd7h';
@@ -208,18 +209,18 @@ export interface CloudStatsSnapshot {
 function mapProfileToUser(p: CloudProfile): UserAccount {
   return {
     id: p.id,
-    numericId: p.numeric_id,
+    numericId: sanitizeText(p.numeric_id, 16) || '00000',
     email: p.email || '',
-    displayName: p.display_name,
-    username: p.username,
-    bio: p.bio || '',
-    statusText: p.status_text || '',
-    avatarUrl: p.avatar_url || null,
-    bannerUrl: p.banner_url || null,
-    backgroundUrl: p.background_url || null,
-    accentColor: p.accent_color || '#FFFFFF',
+    displayName: sanitizeText(p.display_name, 48) || 'User',
+    username: sanitizeText(p.username, 32) || 'user',
+    bio: sanitizeText(p.bio, 300),
+    statusText: sanitizeText(p.status_text, 100),
+    avatarUrl: sanitizeSafeImageUrl(p.avatar_url),
+    bannerUrl: sanitizeSafeImageUrl(p.banner_url),
+    backgroundUrl: sanitizeSafeImageUrl(p.background_url),
+    accentColor: sanitizeHexColor(p.accent_color, '#FFFFFF'),
     provider: p.provider === 'google' ? 'google' : 'email',
-    badge: p.badge || '',
+    badge: sanitizeText(p.badge, 512),
     createdAt: new Date(p.created_at).getTime() || Date.now()
   };
 }
@@ -450,16 +451,27 @@ export async function saveCurrentAccountSession(user: UserAccount): Promise<Save
     const sess = data.session;
     const prev = getSavedAccounts();
     const existing = prev.find((a) => a.id === user.id || (a.email && a.email === user.email));
+    const protect = async (raw: string | undefined, fallback: string): Promise<string> => {
+      if (!raw) return fallback;
+      if (raw.startsWith('dpapi:')) return raw;
+      if (typeof window !== 'undefined' && window.norzi?.encryptSecret) {
+        const enc = await window.norzi.encryptSecret(raw).catch(() => '');
+        if (enc) return enc;
+      }
+      return raw;
+    };
+    const encAccess = await protect(sess?.access_token, existing?.accessToken || '');
+    const encRefresh = await protect(sess?.refresh_token, existing?.refreshToken || '');
     const entry: SavedAccountEntry = {
       id: user.id,
       email: user.email || existing?.email || '',
       username: user.username || existing?.username || 'user',
       displayName: user.displayName || existing?.displayName || user.username || 'User',
-      avatarUrl: user.avatarUrl ?? existing?.avatarUrl ?? null,
-      accentColor: user.accentColor || existing?.accentColor || '#FFFFFF',
+      avatarUrl: sanitizeSafeImageUrl(user.avatarUrl ?? existing?.avatarUrl ?? null),
+      accentColor: sanitizeHexColor(user.accentColor || existing?.accentColor, '#FFFFFF'),
       provider: user.provider === 'google' ? 'google' : existing?.provider || 'email',
-      accessToken: sess?.access_token || existing?.accessToken || '',
-      refreshToken: sess?.refresh_token || existing?.refreshToken || '',
+      accessToken: encAccess,
+      refreshToken: encRefresh,
       lastUsedAt: Date.now()
     };
     const next = [entry, ...prev.filter((a) => a.id !== entry.id && a.email !== entry.email)].slice(0, 8);
@@ -483,12 +495,22 @@ export function removeSavedAccount(accountId: string): SavedAccountEntry[] {
 }
 
 export async function switchToSavedAccount(entry: SavedAccountEntry): Promise<UserAccount> {
+  const unprotect = async (val: string | undefined): Promise<string> => {
+    if (!val) return '';
+    if (val.startsWith('dpapi:') && typeof window !== 'undefined' && window.norzi?.decryptSecret) {
+      return (await window.norzi.decryptSecret(val).catch(() => '')) || '';
+    }
+    return val;
+  };
+  const accessToken = await unprotect(entry.accessToken);
+  const refreshToken = await unprotect(entry.refreshToken);
+
   // 1. Try restoring session via saved access/refresh token
-  if (entry.accessToken && entry.refreshToken) {
+  if (accessToken && refreshToken) {
     try {
       const { data, error } = await supabase.auth.setSession({
-        access_token: entry.accessToken,
-        refresh_token: entry.refreshToken
+        access_token: accessToken,
+        refresh_token: refreshToken
       });
       if (!error && data.session?.user) {
         const fresh = await getCloudCurrentUser();
@@ -503,9 +525,9 @@ export async function switchToSavedAccount(entry: SavedAccountEntry): Promise<Us
   }
 
   // 2. Try refreshing via refreshToken directly
-  if (entry.refreshToken) {
+  if (refreshToken) {
     try {
-      const { data, error } = await supabase.auth.refreshSession({ refresh_token: entry.refreshToken });
+      const { data, error } = await supabase.auth.refreshSession({ refresh_token: refreshToken });
       if (!error && data.session?.user) {
         const fresh = await getCloudCurrentUser();
         if (fresh) {
@@ -550,9 +572,9 @@ export async function updateCloudProfile(patch: Partial<UserAccount>): Promise<U
   if (!uid) return null;
 
   const dbPatch: Record<string, any> = {};
-  if (patch.displayName !== undefined) dbPatch.display_name = patch.displayName;
+  if (patch.displayName !== undefined) dbPatch.display_name = sanitizeText(patch.displayName, 48) || 'User';
   if (patch.username !== undefined) {
-    const cleanUsername = patch.username.toLowerCase().replace(/[^a-z0-9_]/g, '');
+    const cleanUsername = patch.username.toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 32);
     if (cleanUsername.length < 2) {
       throw new Error('Юзернейм должен содержать минимум 2 символа (a-z, 0-9, _)');
     }
@@ -568,19 +590,28 @@ export async function updateCloudProfile(patch: Partial<UserAccount>): Promise<U
     }
     dbPatch.username = cleanUsername;
   }
-  if (patch.statusText !== undefined) dbPatch.status_text = patch.statusText;
-  if (patch.bio !== undefined) dbPatch.bio = patch.bio;
-  if (patch.badge !== undefined) dbPatch.badge = patch.badge;
-  if (patch.accentColor !== undefined) dbPatch.accent_color = patch.accentColor;
-  // Only store publicly reachable URLs in cloud (not 127.0.0.1 local files)
-  if (patch.avatarUrl !== undefined && (!patch.avatarUrl || !patch.avatarUrl.includes('127.0.0.1'))) {
-    dbPatch.avatar_url = patch.avatarUrl;
+  if (patch.statusText !== undefined) dbPatch.status_text = sanitizeText(patch.statusText, 100);
+  if (patch.bio !== undefined) dbPatch.bio = sanitizeText(patch.bio, 300);
+  if (patch.badge !== undefined) dbPatch.badge = sanitizeText(patch.badge, 512);
+  if (patch.accentColor !== undefined) dbPatch.accent_color = sanitizeHexColor(patch.accentColor, '#FFFFFF');
+  // Strictly allow only safe HTTPS URLs (blocks javascript:/file:/data:text/html and 127.0.0.1 local paths)
+  if (patch.avatarUrl !== undefined) {
+    const safe = patch.avatarUrl ? sanitizeSafeImageUrl(patch.avatarUrl) : null;
+    if (!patch.avatarUrl || (safe && safe.startsWith('https://'))) {
+      dbPatch.avatar_url = safe;
+    }
   }
-  if (patch.bannerUrl !== undefined && (!patch.bannerUrl || !patch.bannerUrl.includes('127.0.0.1'))) {
-    dbPatch.banner_url = patch.bannerUrl;
+  if (patch.bannerUrl !== undefined) {
+    const safe = patch.bannerUrl ? sanitizeSafeImageUrl(patch.bannerUrl) : null;
+    if (!patch.bannerUrl || (safe && safe.startsWith('https://'))) {
+      dbPatch.banner_url = safe;
+    }
   }
-  if (patch.backgroundUrl !== undefined && (!patch.backgroundUrl || !patch.backgroundUrl.includes('127.0.0.1'))) {
-    dbPatch.background_url = patch.backgroundUrl;
+  if (patch.backgroundUrl !== undefined) {
+    const safe = patch.backgroundUrl ? sanitizeSafeImageUrl(patch.backgroundUrl) : null;
+    if (!patch.backgroundUrl || (safe && safe.startsWith('https://'))) {
+      dbPatch.background_url = safe;
+    }
   }
 
   const { data: updated, error } = await supabase
@@ -610,16 +641,43 @@ export async function uploadCloudImage(localUrl: string, kind: 'avatar' | 'banne
     if (blob.size <= 0 || blob.size > 15 * 1024 * 1024) {
       throw new Error('Размер изображения должен быть до 15 МБ');
     }
-    const lowerUrl = localUrl.toLowerCase();
-    const rawType = (blob.type || '').toLowerCase().split(';')[0].trim();
-    if (rawType && !['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif', 'application/octet-stream'].includes(rawType)) {
-      throw new Error('Поддерживаются только изображения JPG, PNG, WebP и GIF');
+    // Verify real image magic bytes (prevents spoofed MIME/HTML/SVG upload!)
+    const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+    const isPngBytes =
+      header.length >= 8 &&
+      header[0] === 0x89 &&
+      header[1] === 0x50 &&
+      header[2] === 0x4e &&
+      header[3] === 0x47;
+    const isJpegBytes =
+      header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff;
+    const isGifBytes =
+      header.length >= 6 &&
+      header[0] === 0x47 &&
+      header[1] === 0x49 &&
+      header[2] === 0x46 &&
+      header[3] === 0x38;
+    const isWebpBytes =
+      header.length >= 12 &&
+      header[0] === 0x52 &&
+      header[1] === 0x49 &&
+      header[2] === 0x46 &&
+      header[3] === 0x46 &&
+      header[8] === 0x57 &&
+      header[9] === 0x45 &&
+      header[10] === 0x42 &&
+      header[11] === 0x50;
+    if (!isPngBytes && !isJpegBytes && !isGifBytes && !isWebpBytes) {
+      throw new Error('Поддерживаются только реальные изображения JPG, PNG, WebP и GIF');
     }
-    const isGif = rawType === 'image/gif' || lowerUrl.endsWith('.gif');
-    const isPng = rawType === 'image/png' || lowerUrl.endsWith('.png');
-    const isWebp = rawType === 'image/webp' || lowerUrl.endsWith('.webp');
-    const ext = isGif ? 'gif' : isPng ? 'png' : isWebp ? 'webp' : 'jpg';
-    const contentType = isGif ? 'image/gif' : isPng ? 'image/png' : isWebp ? 'image/webp' : 'image/jpeg';
+    const ext = isGifBytes ? 'gif' : isPngBytes ? 'png' : isWebpBytes ? 'webp' : 'jpg';
+    const contentType = isGifBytes
+      ? 'image/gif'
+      : isPngBytes
+        ? 'image/png'
+        : isWebpBytes
+          ? 'image/webp'
+          : 'image/jpeg';
     const filePath = `${uid}/${kind}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.${ext}`;
 
     const { error } = await supabase.storage.from('avatars').upload(filePath, blob, {
@@ -1733,20 +1791,23 @@ export async function createListeningRoom(params: CreateRoomParams): Promise<Lis
   const randPart = Array.from(randBytes, (b) => alphabet[b % alphabet.length]).join('');
   const code = `NRZ-${randPart}`;
   const nowIso = getSyncedServerIso();
+  const safeHostName = sanitizeText(params.hostName, 48, 'Участник');
+  const safeTitle = sanitizeText(params.title, 72) || `Комната ${safeHostName}`;
+  const safeMaxMembers = Math.max(2, Math.min(50, Math.round(Number(params.maxMembers) || 10)));
   const { data: room, error } = await supabase
     .from('listening_rooms')
     .insert({
       id: code,
       host_id: uid,
-      host_name: params.hostName,
-      title: params.title.trim() || `Комната ${params.hostName}`,
-      max_members: params.maxMembers,
-      is_public: params.isPublic,
-      require_approval: params.requireApproval,
+      host_name: safeHostName,
+      title: safeTitle,
+      max_members: safeMaxMembers,
+      is_public: Boolean(params.isPublic),
+      require_approval: Boolean(params.requireApproval),
       members_count: 1,
       track_json: params.track,
-      is_playing: params.isPlaying,
-      position_sec: params.posSec,
+      is_playing: Boolean(params.isPlaying),
+      position_sec: Math.max(0, Number(params.posSec) || 0),
       updated_at: nowIso
     })
     .select('*')

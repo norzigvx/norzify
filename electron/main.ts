@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, shell, Tray } from 'electron';
 import path from 'path';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -1278,6 +1278,30 @@ function registerIpcHandlers(): void {
     }
   );
   ipcMain.handle('auth:logout', () => authService.logout());
+  ipcMain.handle('auth:encryptSecret', (_, plaintext: string) => {
+    try {
+      if (typeof plaintext !== 'string' || !plaintext) return '';
+      if (safeStorage.isEncryptionAvailable()) {
+        return `dpapi:${safeStorage.encryptString(plaintext).toString('base64')}`;
+      }
+      return plaintext;
+    } catch {
+      return '';
+    }
+  });
+  ipcMain.handle('auth:decryptSecret', (_, ciphertext: string) => {
+    try {
+      if (typeof ciphertext !== 'string' || !ciphertext) return '';
+      if (ciphertext.startsWith('dpapi:')) {
+        if (!safeStorage.isEncryptionAvailable()) return '';
+        const buf = Buffer.from(ciphertext.slice('dpapi:'.length), 'base64');
+        return safeStorage.decryptString(buf);
+      }
+      return ciphertext;
+    } catch {
+      return '';
+    }
+  });
 
   // ==================== DISCORD RICH PRESENCE ====================
   ipcMain.handle('discord:status', () => discordRpc.getStatus());

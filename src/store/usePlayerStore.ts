@@ -21,6 +21,7 @@ import { AudioEngine } from '../audio/AudioEngine';
 import { DEFAULT_HOTKEYS, HotkeyAction, HotkeyMap } from '../utils/hotkeys';
 import { CoverPalette, extractCoverPalette } from '../utils/colorExtractor';
 import { getThemeBloomColor, isCoverDrivenTheme } from '../utils/themeColors';
+import { sanitizeSafeImageUrl, sanitizeSafeTrackSourceUrl, sanitizeText } from '../utils/sanitize';
 import {
   adjustRoomMembers,
   cleanupStaleRoomSessions,
@@ -466,7 +467,8 @@ function saveLastPlaybackState(
   queue: Track[],
   queueIndex: number,
   currentTime: number,
-  duration: number
+  duration: number,
+  accountId: string | null = null
 ) {
   if (!track) return;
   try {
@@ -492,6 +494,7 @@ function saveLastPlaybackState(
     localStorage.setItem(
       LAST_PLAYBACK_KEY,
       JSON.stringify({
+        accountId: accountId || 'guest',
         track: compact(track),
         queue: safeQueue,
         queueIndex: safeIdx,
@@ -504,7 +507,7 @@ function saveLastPlaybackState(
   }
 }
 
-function loadLastPlaybackState(): {
+function loadLastPlaybackState(expectedAccountId: string | null = null): {
   track: Track;
   queue: Track[];
   queueIndex: number;
@@ -516,10 +519,50 @@ function loadLastPlaybackState(): {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed?.track?.id || !parsed?.track?.title) return null;
+    const expected = expectedAccountId || 'guest';
+    if (parsed.accountId && parsed.accountId !== expected) return null;
     return parsed;
   } catch {
     return null;
   }
+}
+
+function persistSettingsToLocal(settings: AppSettings): void {
+  try {
+    // Account-owned subscriptions (`followedArtists`) are STRICTLY cloud-only and NEVER persisted locally
+    const { followedArtists: _omit, ...deviceOnly } = settings;
+    localStorage.setItem('norzify_settings', JSON.stringify(deviceOnly));
+  } catch {
+    // ignore
+  }
+}
+
+function sanitizeRoomTrackPayload(raw: any): Track | null {
+  if (!raw || typeof raw !== 'object' || !raw.id || !raw.title) return null;
+  const src: Track['source'] =
+    raw.source === 'youtube' || raw.source === 'local' ? raw.source : 'soundcloud';
+  const safeSourceUrl = sanitizeSafeTrackSourceUrl(raw.sourceUrl);
+  if (src !== 'local' && !safeSourceUrl) return null;
+  const cleaned: Track = {
+    id: sanitizeText(raw.id, 180),
+    title: sanitizeText(raw.title, 200, 'Без названия'),
+    artist: sanitizeText(raw.artist, 140, 'Неизвестный исполнитель'),
+    album: sanitizeText(raw.album, 160),
+    duration: Number.isFinite(Number(raw.duration)) ? Math.max(0, Math.min(86400, Number(raw.duration))) : 0,
+    source: src,
+    sourceUrl: safeSourceUrl,
+    localPath: null,
+    coverUrl: sanitizeSafeImageUrl(raw.coverUrl),
+    isOfflineReady: false,
+    isLiked: false,
+    replayGainDb: Number.isFinite(Number(raw.replayGainDb)) ? Number(raw.replayGainDb) : 0,
+    addedAt: Number(raw.addedAt) || Date.now(),
+    lastPlayedAt: null,
+    playCount: 0
+  };
+  if ((raw as any)._roomFx) (cleaned as any)._roomFx = (raw as any)._roomFx;
+  if ((raw as any)._roomMeta) (cleaned as any)._roomMeta = (raw as any)._roomMeta;
+  return cleaned;
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
@@ -611,16 +654,19 @@ const DEFAULT_SETTINGS: AppSettings = {
 };
 
 function loadSettings(): AppSettings {
-  const defaults: AppSettings = { ...DEFAULT_SETTINGS };
+  const defaults: AppSettings = { ...DEFAULT_SETTINGS, followedArtists: [] };
   try {
     const raw = localStorage.getItem('norzify_settings') || localStorage.getItem('norzi_settings');
     if (raw) {
-      const parsed = { ...defaults, ...JSON.parse(raw) };
+      const parsedRaw = JSON.parse(raw);
+      const hadLocalFollowed = Array.isArray(parsedRaw?.followedArtists) && parsedRaw.followedArtists.length > 0;
+      const parsed: AppSettings = { ...defaults, ...parsedRaw, followedArtists: [] };
+      let dirty = hadLocalFollowed;
       // One-time migration from legacy 100% default to new 95% default
       if (!localStorage.getItem('norzify_scale95_migrated')) {
         if (parsed.uiScale === 1) {
           parsed.uiScale = 0.95;
-          localStorage.setItem('norzify_settings', JSON.stringify(parsed));
+          dirty = true;
         }
         localStorage.setItem('norzify_scale95_migrated', '1');
       }
@@ -629,16 +675,19 @@ function loadSettings(): AppSettings {
         parsed.coverBloom = true;
         parsed.coverBloomStrength = 0.3;
         parsed.bloomIntensity = 2.0;
-        localStorage.setItem('norzify_settings', JSON.stringify(parsed));
+        dirty = true;
         localStorage.setItem('norzify_bloom_v23_migrated', '1');
       }
       // One-time migration to default 'Обычный' (pulse) progress bar
       if (!localStorage.getItem('norzify_progress_v34_migrated')) {
         if (parsed.progressStyle === 'glow') {
           parsed.progressStyle = 'pulse';
-          localStorage.setItem('norzify_settings', JSON.stringify(parsed));
+          dirty = true;
         }
         localStorage.setItem('norzify_progress_v34_migrated', '1');
+      }
+      if (dirty) {
+        persistSettingsToLocal(parsed);
       }
       return parsed;
     }
@@ -966,9 +1015,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             return;
           }
 
+          const sanitizedIncoming = sanitizeRoomTrackPayload(r.track_json);
+          if (!sanitizedIncoming) return;
+
           const incomingTrack: Track = {
-            ...r.track_json,
-            isLiked: resolveLocalLikeState(get().library, r.track_json, false),
+            ...sanitizedIncoming,
+            isLiked: resolveLocalLikeState(get().library, sanitizedIncoming, false),
             localPath: null,
             isOfflineReady: false
           };
@@ -1097,6 +1149,9 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         return;
       }
 
+      const safeSenderName = sanitizeText(ev.senderName, 48, 'Участник');
+      const safeEvTrack = ev.track ? sanitizeRoomTrackPayload(ev.track) : null;
+
       // Instant participant leave broadcast -> immediately remove user from participants list
       if (ev.action === 'leave' && !isFromHost) {
         set((s) => {
@@ -1108,8 +1163,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
               : null
           };
         });
-        if (ev.senderName) {
-          get().setToast(`${ev.senderName} вышел из комнаты`);
+        if (safeSenderName) {
+          get().setToast(`${safeSenderName} вышел из комнаты`);
         }
         void get().refreshRoomParticipants();
         return;
@@ -1165,15 +1220,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
         hostSuppressHeartbeatUntil = Date.now() + 8000;
-        const persistTrack = ev.track
+        const persistTrack = safeEvTrack
           ? ({
-              ...ev.track,
+              ...safeEvTrack,
               _roomMeta: {
-                ...((ev.track as any)._roomMeta || {}),
+                ...((safeEvTrack as any)._roomMeta || {}),
                 allowGuestControl: true,
                 lastControlId: ev.controlId,
                 lastActorId: ev.senderId,
-                lastActorName: ev.senderName
+                lastActorName: safeSenderName
               }
             } as any)
           : curRoom.track_json;
@@ -1182,32 +1237,32 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
       const synthRoom: ListeningRoom = {
         ...curRoom,
-        track_json: ev.track || curRoom.track_json,
+        track_json: safeEvTrack || curRoom.track_json,
         is_playing: effectivePlaying,
         position_sec: safePos,
         updated_at: getSyncedServerIso()
       };
 
       let actorToast: string | undefined;
-      if (ev.action === 'play' && isRoomPlayableTrack(ev.track)) {
-        actorToast = `${ev.senderName} включил: ${ev.track.title}`;
+      if (ev.action === 'play' && isRoomPlayableTrack(safeEvTrack)) {
+        actorToast = `${safeSenderName} включил: ${safeEvTrack.title}`;
       } else if (ev.action === 'toggle') {
         actorToast = ev.isPlaying
-          ? `${ev.senderName} возобновил воспроизведение`
-          : `${ev.senderName} поставил на паузу`;
+          ? `${safeSenderName} возобновил воспроизведение`
+          : `${safeSenderName} поставил на паузу`;
       } else if (ev.action === 'seek') {
         const mins = Math.floor(safePos / 60);
         const secs = Math.floor(safePos % 60).toString().padStart(2, '0');
-        actorToast = `${ev.senderName} перемотал на ${mins}:${secs}`;
+        actorToast = `${safeSenderName} перемотал на ${mins}:${secs}`;
       } else if (ev.action === 'fx') {
-        const incomingFx = (ev.track as any)?._roomFx;
+        const incomingFx = (safeEvTrack as any)?._roomFx || (ev.track as any)?._roomFx;
         if (incomingFx?.audioFx) {
           const desc = describeFxChange(
             get().audioFx,
             incomingFx.audioFx,
             Number(incomingFx.playbackRate) || 1.0
           );
-          if (desc) actorToast = `${ev.senderName} ${desc}`;
+          if (desc) actorToast = `${safeSenderName} ${desc}`;
         }
       }
 
@@ -1565,8 +1620,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         await get().refreshLibrary();
       }
 
-      // Restore last played track & exact pause position from previous session
-      const savedPb = loadLastPlaybackState();
+      // Restore last played track & exact pause position ONLY if it belongs to the active account
+      const savedPb = loadLastPlaybackState(resolvedUser?.id || null);
       if (savedPb?.track && !get().currentTrack) {
         restoredPendingLoad = true;
         restoredSeekSec = Math.max(0, Number(savedPb.currentTime) || 0);
@@ -1607,14 +1662,14 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           const s = get();
           if (s.currentTrack) {
             const ct = restoredPendingLoad ? s.currentTime : audioEngine.getCurrentTime() || s.currentTime;
-            saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration);
+            saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration, s.user?.id || null);
           }
         }, 3_000);
         const flushExitBeacon = () => {
           const s = get();
           if (s.currentTrack) {
             const ct = restoredPendingLoad ? s.currentTime : audioEngine.getCurrentTime() || s.currentTime;
-            saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration);
+            saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration, s.user?.id || null);
           }
           markCloudOfflineBeacon(s.activeRoom?.id || null, Boolean(s.isRoomHost));
         };
@@ -1623,7 +1678,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
             const s = get();
             if (s.currentTrack) {
               const ct = restoredPendingLoad ? s.currentTime : audioEngine.getCurrentTime() || s.currentTime;
-              saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration);
+              saveLastPlaybackState(s.currentTrack, s.queue, s.queueIndex, ct, s.duration, s.user?.id || null);
             }
             if (s.activeRoom) {
               await get().leaveListeningRoom().catch(() => {});
@@ -2168,7 +2223,8 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         get().queue,
         get().queueIndex,
         audioEngine.getCurrentTime() || get().currentTime,
-        get().duration
+        get().duration,
+        get().user?.id || null
       );
       const { user: u, activeRoom: rm, isRoomHost: host, currentTrack: ct } = get();
       if (u && ct) {
@@ -2246,12 +2302,12 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       if (restoredPendingLoad) {
         restoredSeekSec = sec;
         set({ currentTime: sec });
-        saveLastPlaybackState(get().currentTrack, get().queue, get().queueIndex, sec, get().duration);
+        saveLastPlaybackState(get().currentTrack, get().queue, get().queueIndex, sec, get().duration, get().user?.id || null);
         return;
       }
       audioEngine.seek(sec);
       set({ currentTime: sec });
-      saveLastPlaybackState(get().currentTrack, get().queue, get().queueIndex, sec, get().duration);
+      saveLastPlaybackState(get().currentTrack, get().queue, get().queueIndex, sec, get().duration, get().user?.id || null);
       lastSmtcPosUpdate = 0;
       syncMediaSessionPosition(sec, get().duration);
       const { currentTrack, isPlaying, duration, user: u, activeRoom: rm, isRoomHost: host } = get();
@@ -2392,11 +2448,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     updateSettings: (patch) => {
       const next = { ...get().settings, ...patch };
-      try {
-        localStorage.setItem('norzify_settings', JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      persistSettingsToLocal(next);
       if (patch.theme !== undefined || patch.customTheme !== undefined) {
         const themeBloom = getThemeBloomColor(next.theme, next.customTheme);
         set({
@@ -2408,18 +2460,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       } else {
         set({ settings: next });
       }
-      if (patch.followedArtists !== undefined) {
+      if (patch.followedArtists !== undefined && get().user) {
         pushCloudFollowedArtists(next.followedArtists || []).catch(() => {});
       }
     },
 
     resetDesignSettings: () => {
-      const next = { ...DEFAULT_SETTINGS };
-      try {
-        localStorage.setItem('norzify_settings', JSON.stringify(next));
-      } catch {
-        // ignore
-      }
+      const preservedFollowed = get().settings.followedArtists || [];
+      const next = { ...DEFAULT_SETTINGS, followedArtists: preservedFollowed };
+      persistSettingsToLocal(next);
       set({ settings: next });
       get().setToast('Дизайн сброшен к стандарту');
     },
@@ -2629,24 +2678,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     syncAccountPlaylists: async (accountId) => {
       if (!window.norzi || !accountId) return;
-      // 1. Remove temporary guest playlists when entering a cloud account
-      await window.norzi.clearGuestPlaylists().catch(() => {});
+      // 1. STRICT ACCOUNT ISOLATION: wipe ALL previous account's SQLite personal state
+      // (likes, playlists, history, dislikes, skips, play counts, streaming cache)
+      // while strictly preserving local music files (source='local') & offline audio vault!
+      await window.norzi.clearAccountLocalState().catch(() => {});
 
-      // 2. One-time migration for pre-v1.4 legacy local playlists
-      const claimed = await window.norzi.claimLegacyPlaylists(accountId).catch(() => []);
-      if (claimed.length > 0) {
-        for (const item of claimed) {
-          await upsertCloudPlaylist({
-            id: item.playlist.id,
-            name: item.playlist.name,
-            description: item.playlist.description,
-            coverUrl: item.playlist.coverUrl,
-            tracks: item.tracks
-          }).catch(() => {});
-        }
-      }
-
-      // 3. Pull FULL authoritative cloud account state (playlists, likes, history, dislikes, search history)
+      // 2. Pull FULL authoritative cloud state for THIS account ONLY.
+      // NEVER upload local device leftovers into another account's cloud!
       const cloud = await pullFullCloudAccountState();
       if (cloud) {
         // Playlists
@@ -2666,61 +2704,36 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           get().setToast(`Ошибка облака плейлистов: ${cloud.playlistError}`);
         }
 
-        // My Likes (NEVER overwrite cloud with empty local array!)
-        if (cloud.likes !== null && cloud.likes.length > 0) {
-          await window.norzi.replaceLikedTracks(cloud.likes);
-        } else if (cloud.likes === null) {
-          const localLikes = await window.norzi.getPlaylistTracks('my-likes').catch(() => []);
-          if (localLikes.length > 0) {
-            pushCloudLikes(localLikes).catch(() => {});
-          }
-        } else {
-          // Cloud explicitly has 0 likes -> clear local likes to match cloud account
-          await window.norzi.replaceLikedTracks([]);
-        }
+        // My Likes (strictly cloud-authoritative)
+        await window.norzi.replaceLikedTracks(cloud.likes || []);
 
-        // Listening History
-        if (cloud.history !== null && cloud.history.length > 0) {
-          await window.norzi.replaceHistory(cloud.history);
-        } else if (cloud.history === null) {
-          const localHist = await window.norzi.getHistoryWithTimestamps(150).catch(() => []);
-          if (localHist.length > 0) {
-            pushCloudHistory(localHist).catch(() => {});
-          }
-        }
+        // Listening History (strictly cloud-authoritative)
+        await window.norzi.replaceHistory(cloud.history || []);
 
-        // Dislikes
-        if (cloud.dislikes !== null && cloud.dislikes.length > 0) {
-          await window.norzi.replaceDislikes(cloud.dislikes);
-        } else if (cloud.dislikes === null) {
-          const localDis = await window.norzi.getAllDislikes().catch(() => []);
-          if (localDis.length > 0) {
-            pushCloudDislikes(localDis).catch(() => {});
-          }
-        }
+        // Dislikes (strictly cloud-authoritative)
+        await window.norzi.replaceDislikes(cloud.dislikes || []);
 
-        // Search History
-        if (cloud.searchHistory !== null) {
-          try {
+        // Search History (strictly cloud-authoritative)
+        try {
+          if (cloud.searchHistory && cloud.searchHistory.length > 0) {
             localStorage.setItem('norzify_search_history', JSON.stringify(cloud.searchHistory));
-            window.dispatchEvent(new Event('norzify:search-history-updated'));
-          } catch {
-            // ignore
+          } else {
+            localStorage.removeItem('norzify_search_history');
           }
+          window.dispatchEvent(new Event('norzify:search-history-updated'));
+        } catch {
+          // ignore
         }
 
-        // Followed Artists (Cloud Sync)
-        if (cloud.followedArtists !== null) {
-          const nextSettings = { ...get().settings, followedArtists: cloud.followedArtists };
-          try {
-            localStorage.setItem('norzify_settings', JSON.stringify(nextSettings));
-          } catch {
-            // ignore
-          }
-          set({ settings: nextSettings });
-        } else if ((get().settings.followedArtists?.length || 0) > 0) {
-          pushCloudFollowedArtists(get().settings.followedArtists).catch(() => {});
-        }
+        // Followed Artists (100% Cloud-only — NEVER persisted in localStorage!)
+        const cloudFollowed = Array.isArray(cloud.followedArtists) ? cloud.followedArtists : [];
+        set((s) => ({
+          settings: { ...s.settings, followedArtists: cloudFollowed }
+        }));
+      } else {
+        set((s) => ({
+          settings: { ...s.settings, followedArtists: [] }
+        }));
       }
 
       await syncCloudStatsWithLocal().catch(() => {});
@@ -2730,7 +2743,56 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
 
     setUser: (user) => {
       const prevId = get().user?.id || null;
-      set({ user });
+      const isAccountChange = prevId !== (user?.id || null);
+
+      if (isAccountChange) {
+        // Immediately wipe in-memory & localStorage personal state so ZERO data leaks between accounts!
+        try {
+          localStorage.removeItem('norzify_search_history');
+          localStorage.removeItem(LAST_PLAYBACK_KEY);
+          localStorage.removeItem('norzify_wave_lang');
+          window.dispatchEvent(new Event('norzify:search-history-updated'));
+        } catch {
+          // ignore
+        }
+        const shouldStopPlayback = Boolean(prevId);
+        if (shouldStopPlayback) {
+          audioEngine.pause();
+        }
+        set((s) => ({
+          user,
+          settings: { ...s.settings, followedArtists: [] },
+          sharedPlaylists: [],
+          activePlaylistTracks: [],
+          recentTracks: [],
+          homeRecs: { tracks: [], albums: [] },
+          waveTracks: [],
+          waveSeedTrack: null,
+          isWaveActive: false,
+          waveLanguage: 'auto' as WaveLanguage,
+          searchResults: [],
+          searchArtists: [],
+          searchAlbums: [],
+          searchPlaylists: [],
+          activeArtistProfile: null,
+          activeFriendId: null,
+          tasteMapUserId: null,
+          stats: { totalSeconds: 0, totalPlays: 0, favoriteTrack: null, topArtists: [] },
+          ...(shouldStopPlayback
+            ? {
+                currentTrack: null,
+                queue: [],
+                queueIndex: -1,
+                isPlaying: false,
+                currentTime: 0,
+                duration: 0
+              }
+            : {})
+        }));
+      } else {
+        set({ user });
+      }
+
       if (sharedPlUnsub) {
         sharedPlUnsub();
         sharedPlUnsub = null;
@@ -2819,6 +2881,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         sharedPlUnsub = null;
       }
       await get().leaveListeningRoom();
+      audioEngine.pause();
       await Promise.all([
         window.norzi?.authLogout(),
         window.norzi?.clearAccountLocalState(),
@@ -2826,11 +2889,35 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       ]);
       try {
         localStorage.removeItem('norzify_search_history');
+        localStorage.removeItem(LAST_PLAYBACK_KEY);
+        localStorage.removeItem('norzify_wave_lang');
         window.dispatchEvent(new Event('norzify:search-history-updated'));
       } catch {}
       set((s) => ({
         user: null,
+        settings: { ...s.settings, followedArtists: [] },
         sharedPlaylists: [],
+        activePlaylistTracks: [],
+        recentTracks: [],
+        homeRecs: { tracks: [], albums: [] },
+        waveTracks: [],
+        waveSeedTrack: null,
+        isWaveActive: false,
+        waveLanguage: 'auto' as WaveLanguage,
+        searchResults: [],
+        searchArtists: [],
+        searchAlbums: [],
+        searchPlaylists: [],
+        activeArtistProfile: null,
+        activeFriendId: null,
+        tasteMapUserId: null,
+        stats: { totalSeconds: 0, totalPlays: 0, favoriteTrack: null, topArtists: [] },
+        currentTrack: null,
+        queue: [],
+        queueIndex: -1,
+        isPlaying: false,
+        currentTime: 0,
+        duration: 0,
         activeView: s.activeView === 'playlist' && s.activePlaylistId !== 'my-likes' ? 'home' : s.activeView,
         activePlaylistId: s.activePlaylistId !== 'my-likes' ? null : s.activePlaylistId
       }));
