@@ -1334,7 +1334,7 @@ export const TasteConstellation3D: React.FC<TasteConstellation3DProps> = ({
             onClick={() => setCompareMode((v) => !v)}
             className={`absolute right-6 top-5 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
               compareMode
-                ? 'bg-emerald-400/20 border-emerald-400/50 text-emerald-200 shadow-[0_0_20px_rgba(52,211,153,0.3)]'
+                ? 'bg-white border-white text-black'
                 : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/[0.12] text-zinc-200 hover:text-white'
             }`}
           >

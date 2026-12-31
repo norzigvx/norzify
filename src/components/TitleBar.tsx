@@ -474,7 +474,7 @@ export const TitleBar: React.FC = () => {
             }}
             className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
               settings.gameMode
-                ? 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/40 shadow-[0_0_14px_rgba(52,211,153,0.35)]'
+                ? 'bg-white text-black'
                 : 'text-zinc-400 hover:text-white hover:bg-white/[0.09]'
             }`}
             title={settings.gameMode ? 'Игровой режим: ВКЛ (макс. FPS)' : 'Игровой режим (FPS Boost для игр)'}

@@ -1471,12 +1471,12 @@ export interface FriendTastePreview {
 export async function getFriendsTastePreviews(
   friendIds: string[]
 ): Promise<Record<string, FriendTastePreview>> {
-  const uniqueIds = Array.from(new Set(friendIds.filter(Boolean))).slice(0, 30);
+  const uniqueIds = Array.from(new Set(friendIds.filter(Boolean))).slice(0, 40);
   if (uniqueIds.length === 0) return {};
   try {
     const { data: rows } = await supabase
       .from('user_stats')
-      .select('user_id, listening_seconds, tracks_json')
+      .select('user_id, listening_seconds, tracks_json, likes_json')
       .in('user_id', uniqueIds);
     const out: Record<string, FriendTastePreview> = {};
     for (const row of (rows || []) as any[]) {
@@ -1490,30 +1490,57 @@ export async function getFriendsTastePreviews(
           !x.__tasteShelf &&
           !x.__roomTimeTogether &&
           !x.__artistExploration &&
+          !x.__followedArtists &&
           x.title
       );
-      const artistMap = new Map<string, { plays: number; coverUrl: string | null }>();
+      const rawLikes: any[] = Array.isArray(row.likes_json) ? row.likes_json : [];
+
+      // Compute EXACT same artist list as TasteConstellation3D:
+      // exclude comma/feat artists, normalize artist key, deduplicate tracks, strictly plays > 5!
+      const artistByKey = new Map<
+        string,
+        { artist: string; plays: number; coverUrl: string | null; seenTrackKeys: Set<string> }
+      >();
       let newestTrackRaw: any = null;
       let newestAt = -1;
-      for (const t of rawTracks) {
+
+      const ingestForTasteMap = (t: any, defaultPlays: number) => {
+        if (!t || !t.title) return;
         const a = String(t.artist || '').trim();
-        const plays = Math.max(1, Number(t.playCount) || 0);
-        if (a && a.toLowerCase() !== 'unknown artist') {
-          const prev = artistMap.get(a) || { plays: 0, coverUrl: null };
-          prev.plays += plays;
-          if (!prev.coverUrl && t.coverUrl) prev.coverUrl = String(t.coverUrl);
-          artistMap.set(a, prev);
+        if (!a || a.toLowerCase() === 'unknown artist' || a.includes(',')) return;
+        const aKey = normalizeExplorationArtistKey(a);
+        if (!aKey) return;
+        const tKey = normalizeExplorationTrackKey(String(t.title || ''));
+        let entry = artistByKey.get(aKey);
+        if (!entry) {
+          entry = { artist: a, plays: 0, coverUrl: null, seenTrackKeys: new Set() };
+          artistByKey.set(aKey, entry);
         }
+        if (tKey && entry.seenTrackKeys.has(tKey)) return;
+        if (tKey) entry.seenTrackKeys.add(tKey);
+        entry.plays += Math.max(defaultPlays, Number(t.playCount) || 0);
+        if (!entry.coverUrl && t.coverUrl) entry.coverUrl = String(t.coverUrl);
+      };
+
+      for (const t of rawTracks) {
+        ingestForTasteMap(t, 0);
         const lp = Number(t.lastPlayedAt) || Number(t.addedAt) || 0;
         if (lp > newestAt) {
           newestAt = lp;
           newestTrackRaw = t;
         }
       }
-      const topArtists = Array.from(artistMap.entries())
-        .map(([artist, v]) => ({ artist, plays: v.plays, coverUrl: v.coverUrl }))
+      for (const lk of rawLikes) {
+        ingestForTasteMap(lk, 1);
+      }
+
+      // Strictly ONLY artists that actually appear on the user's 3D Taste Map (plays > 5)
+      const topArtists = Array.from(artistByKey.values())
+        .filter((v) => v.plays > 5)
         .sort((a, b) => b.plays - a.plays)
-        .slice(0, 6);
+        .slice(0, 6)
+        .map((v) => ({ artist: v.artist, plays: v.plays, coverUrl: v.coverUrl }));
+
       const recentTrack: Track | null = newestTrackRaw
         ? {
             id: String(newestTrackRaw.id),

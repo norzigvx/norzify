@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   SlidersHorizontal,
@@ -889,35 +890,27 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
     return () => window.removeEventListener('mousemove', onMove);
   }, [activeAccountBg, settings.gameMode]);
 
-  useEffect(() => {
-    if (!minimalModal || !onClose) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [minimalModal, onClose]);
-
   const minimalNavItems: Array<{
     key: string;
+    group: 'appearance' | 'account' | 'app';
     tab: SettingsTab;
     subTab?: AppearanceSubTab;
     label: string;
     desc: string;
     icon: React.ReactNode;
   }> = [
-    { key: 'navigation', tab: 'appearance', subTab: 'navigation', label: 'Навигация', desc: 'Боковая панель, вкладки и расположение поиска.', icon: <Layout className="w-4 h-4" /> },
-    { key: 'interface', tab: 'appearance', subTab: 'interface', label: 'Интерфейс', desc: 'Шрифты, масштаб, плотность списков и обложки.', icon: <SlidersHorizontal className="w-4 h-4" /> },
-    { key: 'effects', tab: 'appearance', subTab: 'effects', label: 'Фон и эффекты', desc: 'Параметры фона, анимаций и отображения.', icon: <Sparkles className="w-4 h-4" /> },
-    { key: 'themes', tab: 'appearance', subTab: 'themes', label: 'Темы', desc: 'Выбор темы оформления и пользовательские пресеты.', icon: <Palette className="w-4 h-4" /> },
-    { key: 'wave', tab: 'appearance', subTab: 'wave', label: 'Волна', desc: 'Оформление и поведение Моей волны.', icon: <Radio className="w-4 h-4" /> },
-    { key: 'miniplayer', tab: 'appearance', subTab: 'miniplayer', label: 'Мини-плеер', desc: 'Нижняя панель управления воспроизведением.', icon: <Disc3 className="w-4 h-4" /> },
-    { key: 'fullscreen', tab: 'appearance', subTab: 'fullscreen', label: 'Fullscreen', desc: 'Полноэкранный режим, текст песен и ползунок.', icon: <Maximize2 className="w-4 h-4" /> },
-    { key: 'account', tab: 'account', label: 'Аккаунт', desc: 'Профиль, оформление карточки и облачная синхронизация.', icon: <User className="w-4 h-4" /> },
-    { key: 'vpn', tab: 'vpn', label: 'VPN', desc: 'Локальный прокси для SoundCloud и YouTube (только для Norzify).', icon: <Shield className="w-4 h-4" /> },
-    { key: 'hotkeys', tab: 'hotkeys', label: 'Управление', desc: 'Горячие клавиши плеера и навигации.', icon: <Keyboard className="w-4 h-4" /> },
-    { key: 'audio', tab: 'audio', label: 'Аудио и система', desc: 'Воспроизведение, кроссфейд, кэш и поведение приложения.', icon: <Volume2 className="w-4 h-4" /> },
-    { key: 'about', tab: 'about', label: 'О программе', desc: 'Версия Norzify, обновления и информация о сборке.', icon: <Info className="w-4 h-4" /> }
+    { key: 'navigation', group: 'appearance', tab: 'appearance', subTab: 'navigation', label: 'Навигация', desc: 'Боковая панель, вкладки и расположение поиска.', icon: <Layout className="w-4 h-4" /> },
+    { key: 'interface', group: 'appearance', tab: 'appearance', subTab: 'interface', label: 'Интерфейс', desc: 'Шрифты, масштаб, плотность списков и обложки.', icon: <SlidersHorizontal className="w-4 h-4" /> },
+    { key: 'effects', group: 'appearance', tab: 'appearance', subTab: 'effects', label: 'Фон и эффекты', desc: 'Параметры фона, анимаций и отображения.', icon: <Sparkles className="w-4 h-4" /> },
+    { key: 'themes', group: 'appearance', tab: 'appearance', subTab: 'themes', label: 'Темы', desc: 'Выбор темы оформления и пользовательские пресеты.', icon: <Palette className="w-4 h-4" /> },
+    { key: 'wave', group: 'appearance', tab: 'appearance', subTab: 'wave', label: 'Волна', desc: 'Оформление и поведение Моей волны.', icon: <Radio className="w-4 h-4" /> },
+    { key: 'miniplayer', group: 'appearance', tab: 'appearance', subTab: 'miniplayer', label: 'Мини-плеер', desc: 'Нижняя панель управления воспроизведением.', icon: <Disc3 className="w-4 h-4" /> },
+    { key: 'fullscreen', group: 'appearance', tab: 'appearance', subTab: 'fullscreen', label: 'Fullscreen', desc: 'Полноэкранный режим, текст песен и ползунок.', icon: <Maximize2 className="w-4 h-4" /> },
+    { key: 'account', group: 'account', tab: 'account', label: 'Профиль', desc: 'Профиль, оформление карточки и облачная синхронизация.', icon: <User className="w-4 h-4" /> },
+    { key: 'vpn', group: 'account', tab: 'vpn', label: 'VPN', desc: 'Локальный прокси для SoundCloud и YouTube (только для Norzify).', icon: <Shield className="w-4 h-4" /> },
+    { key: 'hotkeys', group: 'app', tab: 'hotkeys', label: 'Управление', desc: 'Горячие клавиши плеера и навигации.', icon: <Keyboard className="w-4 h-4" /> },
+    { key: 'audio', group: 'app', tab: 'audio', label: 'Аудио и система', desc: 'Воспроизведение, кроссфейд, кэш и поведение приложения.', icon: <Volume2 className="w-4 h-4" /> },
+    { key: 'about', group: 'app', tab: 'about', label: 'О программе', desc: 'Версия Norzify, обновления и информация о сборке.', icon: <Info className="w-4 h-4" /> }
   ];
 
   const activeMinimalNav =
@@ -4821,272 +4814,263 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
     const resolvedBloomBase = isCoverDrivenTheme(settings.theme)
       ? coverBloomColor || '#FFFFFF'
       : getThemeBloomColor(settings.theme, settings.customTheme) || '#FFFFFF';
-    const modalBloom = colorToRgba(resolvedBloomBase, isLightModal ? 0.22 : 0.30);
-    const modalBloomSoft = colorToRgba(resolvedBloomBase, isLightModal ? 0.10 : 0.14);
-    const modalBorderBloom = colorToRgba(resolvedBloomBase, isLightModal ? 0.24 : 0.28);
+    const modalBloom = colorToRgba(resolvedBloomBase, isLightModal ? 0.16 : 0.22);
+    const modalBloomSoft = colorToRgba(resolvedBloomBase, isLightModal ? 0.07 : 0.10);
+
+    const drawerBg = isSolidModal
+      ? minPal.modalBg
+      : isLightModal
+        ? '#F4F6FA'
+        : '#09090C';
+    const drawerSidebarBg = isSolidModal
+      ? minPal.modalSidebar
+      : isLightModal
+        ? '#ECEFF5'
+        : '#070709';
+    const drawerCardBg = isSolidModal
+      ? minPal.modalCard
+      : isLightModal
+        ? '#FFFFFF'
+        : '#111115';
+    const drawerBorder = isSolidModal
+      ? isLightModal
+        ? 'rgba(0,0,0,0.09)'
+        : minPal.border
+      : isLightModal
+        ? 'rgba(0,0,0,0.09)'
+        : 'rgba(255,255,255,0.08)';
+
+    const navGroups: Array<{ id: 'appearance' | 'account' | 'app'; title: string }> = [
+      { id: 'appearance', title: 'Оформление' },
+      { id: 'account', title: 'Аккаунт' },
+      { id: 'app', title: 'Приложение' }
+    ];
 
     return (
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: 0.18 }}
-        onClick={() => onClose?.()}
-        className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 ${
-          isSolidModal
-            ? isLightModal
-              ? 'bg-black/35'
-              : 'bg-black/78'
-            : isLightModal
-              ? 'bg-black/35 backdrop-blur-md'
-              : 'bg-black/70 backdrop-blur-md'
-        }`}
-      >
-        <motion.div
+      <>
+        <div
+          data-settings-drawer="true"
           data-minimal-settings-modal="true"
           data-settings-modal="true"
-          initial={{ opacity: 0, scale: 0.965, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.965, y: 10 }}
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-          onClick={(e) => e.stopPropagation()}
-          style={
-            isSolidModal
-              ? {
-                  backgroundColor: minPal.modalBg,
-                  borderColor: isLightModal ? 'rgba(0,0,0,0.10)' : minPal.border,
-                  boxShadow: isBrand ? '0 28px 80px rgba(0, 0, 0, 0.85)' : undefined
-                }
-              : isNoBloom
-                ? {
-                    boxShadow: '0 28px 90px rgba(0, 0, 0, 0.78)'
-                  }
-                : isLightModal
-                  ? {
-                      boxShadow: `0 28px 90px rgba(0, 0, 0, 0.16), 0 0 65px ${modalBloom}`,
-                      borderColor: modalBorderBloom
-                    }
-                  : {
-                      boxShadow: `0 32px 100px rgba(0, 0, 0, 0.85), 0 0 72px ${modalBloom}`,
-                      borderColor: modalBorderBloom
-                    }
-          }
-          className={`relative w-[min(1440px,95vw)] h-[min(880px,92vh)] rounded-[20px] border flex flex-col overflow-hidden ${
-            isSolidModal
-              ? isLightModal
-                ? 'text-zinc-900'
-                : 'text-white'
-              : isLightModal
-                ? 'bg-[#f6f7fa]/92 backdrop-blur-2xl border-black/[0.10] text-zinc-900'
-                : 'bg-[#08080d]/92 backdrop-blur-2xl border-white/[0.12]'
+          style={{
+            backgroundColor: drawerBg,
+            borderRightColor: drawerBorder
+          }}
+          className={`relative w-full h-full flex overflow-hidden border-r ${
+            isLightModal ? 'text-zinc-900' : 'text-white'
           }`}
         >
-          {/* Ambient Theme/Cover Bloom inside Modal (ONLY on bloom themes, strictly matching theme color) */}
+          {/* Subtle Ambient Theme Bloom (ONLY on bloom themes, zero bloom on Minimal & Spotify/SoundCloud/Yandex) */}
           {!isNoBloom && (
             <div
               aria-hidden="true"
               style={{
-                background: `radial-gradient(ellipse 68% 45% at 58% 0%, ${modalBloom} 0%, ${modalBloomSoft} 38%, transparent 72%)`,
-                transition: 'background 0.8s ease'
+                background: `radial-gradient(ellipse 75% 42% at 62% 0%, ${modalBloom} 0%, ${modalBloomSoft} 40%, transparent 72%)`,
+                transition: 'background 0.7s ease'
               }}
               className="pointer-events-none absolute inset-0 z-0"
             />
           )}
 
-          {/* Top Modal Header Bar */}
-          <div
-            style={
-              isSolidModal
-                ? {
-                    backgroundColor: minPal.modalBg,
-                    borderBottomColor: isLightModal ? 'rgba(0,0,0,0.08)' : minPal.border
-                  }
-                : undefined
-            }
-            className={`relative z-10 h-[56px] shrink-0 px-6 flex items-center justify-between border-b ${
-              isSolidModal
-                ? ''
-                : isLightModal
-                  ? 'border-black/[0.08] bg-white/70'
-                  : 'border-white/[0.08] bg-white/[0.02]'
-            }`}
+          {/* ==================== LEFT NAVIGATION RAIL (ACCOUNT CARD + GROUPED MENU) ==================== */}
+          <aside
+            style={{
+              backgroundColor: drawerSidebarBg,
+              borderRightColor: drawerBorder
+            }}
+            className="relative z-10 w-[218px] sm:w-[232px] shrink-0 border-r flex flex-col min-h-0 overflow-hidden"
           >
-            <h1 className={`text-[15px] font-semibold tracking-[-0.01em] ${isLightModal ? 'text-zinc-900' : 'text-white'}`}>
-              Настройки
-            </h1>
-            <button
-              type="button"
-              onClick={() => onClose?.()}
-              className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
-                isLightModal
-                  ? 'text-zinc-500 hover:text-zinc-900 hover:bg-black/[0.06]'
-                  : 'text-[#7E7E86] hover:text-white hover:bg-white/[0.07]'
-              }`}
-              title="Закрыть настройки"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* 2-Column Body: Left Vertical Nav + Right Scrollable Cards */}
-          <div className="relative z-10 flex-1 flex min-h-0 overflow-hidden">
-            <nav
-              style={
-                isSolidModal
-                  ? {
-                      backgroundColor: minPal.modalSidebar,
-                      borderRightColor: isLightModal ? 'rgba(0,0,0,0.08)' : minPal.border
-                    }
-                  : undefined
-              }
-              className={`w-[224px] shrink-0 border-r p-3 overflow-y-auto flex flex-col gap-0.5 ${
-                isSolidModal
-                  ? ''
-                  : isLightModal
-                    ? 'border-black/[0.08] bg-white/55'
-                    : 'border-white/[0.08] bg-black/35'
-              }`}
-            >
-              {minimalNavItems.map((item) => {
-                const active = activeMinimalNav.key === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      setTab(item.tab);
-                      if (item.subTab) setSubTab(item.subTab);
-                    }}
-                    style={
-                      isBrand && active
-                        ? {
-                            backgroundColor: 'rgba(255,255,255,0.09)',
-                            boxShadow: `inset 3px 0 0 ${minPal.accent || minPal.btnBg}`
-                          }
-                        : undefined
-                    }
-                    className={`w-full px-3 py-2.5 rounded-[10px] text-[13px] flex items-center gap-3 text-left transition-colors cursor-pointer ${
-                      active
-                        ? isLightModal
-                          ? 'bg-black/[0.08] text-zinc-900 font-semibold'
-                          : isBrand
-                            ? 'text-white font-semibold'
-                            : isMinimal
-                              ? 'bg-white/[0.07] text-white font-medium'
-                              : 'bg-white/[0.11] text-white font-semibold'
-                        : isLightModal
-                          ? 'text-zinc-600 hover:text-zinc-900 hover:bg-black/[0.04]'
-                          : isBrand
-                            ? 'text-[#A7A7A7] hover:text-white hover:bg-white/[0.05]'
-                            : 'text-[#7E7E86] hover:text-[#DCDCE0] hover:bg-white/[0.04]'
+            {/* Top Account Mini-Card (inspired by clean desktop drawer UX) */}
+            <div className="p-3 pb-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => (user ? setTab('account') : openAuthModal('login'))}
+                style={{
+                  backgroundColor: drawerCardBg,
+                  borderColor: drawerBorder
+                }}
+                className={`w-full p-2.5 rounded-2xl border flex items-center gap-3 text-left transition-colors cursor-pointer ${
+                  isLightModal ? 'hover:bg-black/[0.03]' : 'hover:bg-white/[0.04]'
+                }`}
+              >
+                <div
+                  className={`w-10 h-10 rounded-full overflow-hidden shrink-0 flex items-center justify-center font-bold text-sm ${
+                    isLightModal ? 'bg-black/[0.08] text-zinc-800' : 'bg-white/[0.10] text-white'
+                  }`}
+                >
+                  {user?.avatarUrl ? (
+                    <img src={user.avatarUrl} alt="" className="w-full h-full object-cover" />
+                  ) : user ? (
+                    (user.displayName || user.username || 'N').slice(0, 1).toUpperCase()
+                  ) : (
+                    <User className="w-4 h-4 text-zinc-400" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div
+                    className={`text-[13.5px] font-bold truncate leading-tight ${
+                      isLightModal ? 'text-zinc-900' : 'text-white'
                     }`}
                   >
-                    <span
-                      style={isBrand && active ? { color: minPal.accent || minPal.btnBg } : undefined}
-                      className={
-                        active
-                          ? isLightModal
-                            ? 'text-zinc-900 shrink-0'
-                            : 'text-white shrink-0'
-                          : isLightModal
-                            ? 'text-zinc-500 shrink-0'
-                            : isBrand
-                              ? 'text-[#A7A7A7] shrink-0'
-                              : 'text-[#6E6E76] shrink-0'
-                      }
+                    {user ? user.displayName || user.username : 'Войти в аккаунт'}
+                  </div>
+                  <div
+                    className={`text-[11.5px] truncate mt-0.5 ${
+                      isLightModal ? 'text-zinc-500' : 'text-[#8A8A94]'
+                    }`}
+                  >
+                    {user ? `@${user.username}` : 'Облако и друзья'}
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {/* Grouped Vertical Navigation */}
+            <nav className="flex-1 overflow-y-auto px-3 py-2 pb-5 space-y-4">
+              {navGroups.map((grp) => {
+                const items = minimalNavItems.filter((it) => it.group === grp.id);
+                return (
+                  <div key={grp.id} className="space-y-1">
+                    <div
+                      className={`px-2.5 pb-1 text-[11px] font-semibold tracking-[0.02em] ${
+                        isLightModal ? 'text-zinc-500' : 'text-[#6E6E78]'
+                      }`}
                     >
-                      {item.icon}
-                    </span>
-                    <span className="truncate">{item.label}</span>
-                  </button>
+                      {grp.title}
+                    </div>
+                    <div className="space-y-0.5">
+                      {items.map((item) => {
+                        const active = activeMinimalNav.key === item.key;
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => {
+                              setTab(item.tab);
+                              if (item.subTab) setSubTab(item.subTab);
+                            }}
+                            style={
+                              isBrand && active
+                                ? {
+                                    backgroundColor: 'rgba(255,255,255,0.09)',
+                                    boxShadow: `inset 3px 0 0 ${minPal.accent || minPal.btnBg}`
+                                  }
+                                : undefined
+                            }
+                            className={`w-full px-3 py-2 rounded-xl text-[13px] flex items-center gap-2.5 text-left transition-colors cursor-pointer ${
+                              active
+                                ? isLightModal
+                                  ? 'bg-black/[0.08] text-zinc-950 font-semibold'
+                                  : isBrand
+                                    ? 'text-white font-semibold'
+                                    : 'bg-white/[0.09] text-white font-semibold'
+                                : isLightModal
+                                  ? 'text-zinc-600 hover:text-zinc-950 hover:bg-black/[0.04]'
+                                  : isBrand
+                                    ? 'text-[#A7A7A7] hover:text-white hover:bg-white/[0.05]'
+                                    : 'text-[#8C8C96] hover:text-white hover:bg-white/[0.04]'
+                            }`}
+                          >
+                            <span
+                              style={isBrand && active ? { color: minPal.accent || minPal.btnBg } : undefined}
+                              className={
+                                active
+                                  ? isLightModal
+                                    ? 'text-zinc-900 shrink-0'
+                                    : 'text-white shrink-0'
+                                  : isLightModal
+                                    ? 'text-zinc-500 shrink-0'
+                                    : 'text-[#74747E] shrink-0'
+                              }
+                            >
+                              {item.icon}
+                            </span>
+                            <span className="truncate">{item.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 );
               })}
             </nav>
+          </aside>
 
-            <div
-              style={isSolidModal ? { backgroundColor: minPal.modalBg } : undefined}
-              className={`relative flex-1 overflow-y-auto p-6 min-w-0 ${
-                isSolidModal ? '' : isLightModal ? 'bg-transparent' : 'settings-3d-deck bg-transparent'
-              }`}
+          {/* ==================== RIGHT SETTINGS CONTENT COLUMN ==================== */}
+          <div className="relative z-10 flex-1 min-w-0 flex flex-col overflow-hidden">
+            {/* User's Custom Profile Background inside Account tab */}
+            <AnimatePresence>
+              {activeAccountBg && (
+                <motion.div
+                  key={activeAccountBg}
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.35 }}
+                  className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
+                >
+                  <img
+                    src={activeAccountBg}
+                    alt=""
+                    style={{
+                      filter: `blur(${settings.profileBgBlur ?? 6}px)`,
+                      transform: `translate3d(${(-accountBgParallax.x).toFixed(1)}px, ${(-accountBgParallax.y).toFixed(1)}px, 0) scale(${(1.06 + (settings.profileBgBlur ?? 6) * 0.004).toFixed(3)})`
+                    }}
+                    className="w-full h-full object-cover opacity-45 transition-transform duration-300 ease-out"
+                  />
+                  <div
+                    style={{ backgroundColor: `rgba(0, 0, 0, ${Math.max(0.5, settings.profileBgDim ?? 0.55)})` }}
+                    className="absolute inset-0"
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Sticky Clean Section Header + Explicit Close (X) Button */}
+            <header
+              style={{ borderBottomColor: drawerBorder }}
+              className="relative z-10 shrink-0 px-6 pt-5 pb-4 border-b flex items-start justify-between gap-4"
             >
-              {/* User's Custom Profile Background inside Account tab */}
-              <AnimatePresence>
-                {activeAccountBg && (
-                  <motion.div
-                    key={activeAccountBg}
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    transition={{ duration: 0.35 }}
-                    className="pointer-events-none absolute inset-0 z-0 overflow-hidden"
-                  >
-                    <img
-                      src={activeAccountBg}
-                      alt=""
-                      style={{
-                        filter: `blur(${settings.profileBgBlur ?? 6}px)`,
-                        transform: `translate3d(${(-accountBgParallax.x).toFixed(1)}px, ${(-accountBgParallax.y).toFixed(1)}px, 0) scale(${(1.06 + (settings.profileBgBlur ?? 6) * 0.004).toFixed(3)})`
-                      }}
-                      className="w-full h-full object-cover opacity-45 transition-transform duration-300 ease-out"
-                    />
-                    <div
-                      style={{ backgroundColor: `rgba(0, 0, 0, ${Math.max(0.5, settings.profileBgDim ?? 0.55)})` }}
-                      className="absolute inset-0"
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              <div className="relative z-10">
-                {/* Section Header Card */}
-                <div
-                  style={
-                    isSolidModal
-                      ? {
-                          backgroundColor: minPal.modalCard,
-                          borderColor: isLightModal ? 'rgba(0,0,0,0.08)' : minPal.border
-                        }
-                      : undefined
-                  }
-                  className={`rounded-[14px] border px-6 py-5 mb-4 flex items-start justify-between gap-4 ${
-                    isSolidModal
-                      ? ''
-                      : isLightModal
-                        ? 'bg-white/80 border-black/[0.08]'
-                        : 'mono-surface border-white/[0.10]'
+              <div className="min-w-0">
+                <h1
+                  className={`text-[22px] font-bold tracking-[-0.02em] leading-tight ${
+                    isLightModal ? 'text-zinc-950' : 'text-white'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <h2
-                      className={`text-[20px] font-bold tracking-[-0.02em] leading-tight ${
-                        isLightModal ? 'text-zinc-900' : 'text-white'
-                      }`}
-                    >
-                      {activeMinimalNav.label}
-                    </h2>
-                    <p
-                      className={`text-[13px] mt-1.5 leading-relaxed ${
-                        isLightModal ? 'text-zinc-600' : isBrand ? 'text-[#B3B3B3]' : 'text-[#7E7E86]'
-                      }`}
-                    >
-                      {activeMinimalNav.desc}
-                    </p>
-                  </div>
-                  <div
-                    style={isBrand ? { color: minPal.accent || minPal.btnBg } : undefined}
-                    className={`${isLightModal ? 'text-zinc-500' : 'text-[#7E7E86]'} shrink-0 mt-0.5`}
-                  >
-                    {activeMinimalNav.icon}
-                  </div>
-                </div>
-
-                {settingsTabsBody}
+                  {activeMinimalNav.label}
+                </h1>
+                <p
+                  className={`text-[12.5px] mt-1 leading-snug ${
+                    isLightModal ? 'text-zinc-600' : isBrand ? 'text-[#B3B3B3]' : 'text-[#84848F]'
+                  }`}
+                >
+                  {activeMinimalNav.desc}
+                </p>
               </div>
+              <button
+                type="button"
+                data-settings-close="true"
+                onClick={() => onClose?.()}
+                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
+                  isLightModal
+                    ? 'bg-black/[0.05] hover:bg-black/[0.11] text-zinc-700 hover:text-zinc-950'
+                    : 'bg-white/[0.06] hover:bg-white/[0.14] text-zinc-300 hover:text-white'
+                }`}
+                title="Закрыть настройки"
+                aria-label="Закрыть настройки"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </header>
+
+            {/* Scrollable Settings Body (live-syncs every click directly to the right app stage!) */}
+            <div className="relative z-10 flex-1 overflow-y-auto overflow-x-hidden px-5 sm:px-6 py-5 min-w-0">
+              {settingsTabsBody}
             </div>
           </div>
-        </motion.div>
-        {settingsModals}
-      </motion.div>
+        </div>
+        {typeof document !== 'undefined' ? createPortal(settingsModals, document.body) : settingsModals}
+      </>
     );
   }
 

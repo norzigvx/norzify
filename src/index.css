@@ -1406,8 +1406,8 @@ html[data-brand-theme='true'] body {
   color: #ffffff;
 }
 
-/* Strip ALL bloom, blur, neon shadows & cursor halos outside isolated user profiles ([data-theme='oled']), update badge & playlist flyout */
-html[data-brand-theme='true'] :is(*):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not([data-playlist-flyout='true']):not([data-minimal-settings-modal='true']):not(canvas) {
+/* Strip ALL bloom, blur, neon shadows & cursor halos outside isolated user profiles ([data-theme='oled']), update badge, live app stage & playlist flyout */
+html[data-brand-theme='true'] :is(*):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not([data-playlist-flyout='true']):not([data-minimal-settings-modal='true']):not([data-live-app-stage='shifted']):not(canvas) {
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -2022,8 +2022,8 @@ html[data-theme='minimal-white'] :is(.hover\:bg-white\/\[0\.05\]:hover, .hover\:
   background-color: rgba(0, 0, 0, 0.08) !important;
 }
 
-/* Strip ALL box-shadow glows & backdrop-blur outside isolated user profiles ([data-theme='oled']), playlist flyout and the white update badge */
-html[data-minimal='true'] :is(*):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not([data-playlist-flyout='true']):not(canvas) {
+/* Strip ALL box-shadow glows & backdrop-blur outside isolated user profiles ([data-theme='oled']), playlist flyout, live app stage and the white update badge */
+html[data-minimal='true'] :is(*):not([data-theme='oled']):not([data-theme='oled'] *):not([data-update-badge='true']):not([data-update-badge='true'] *):not([data-playlist-flyout='true']):not([data-live-app-stage='shifted']):not(canvas) {
   box-shadow: none !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
@@ -2084,4 +2084,45 @@ html[data-minimal='true'] [data-minimal-settings-modal='true'] section.mono-surf
 
 html[data-minimal='true'] [data-minimal-settings-modal='true'] input[type='range'] {
   accent-color: var(--min-btn-bg);
+}
+
+/* ==================== SLIDE-OUT LEFT SETTINGS DRAWER RESPONSIVE LAYOUT ==================== */
+/* Inside the ~560px drawer content column, stack wide outer grids into clean full-width cards
+   while keeping compact swatch/theme/font grids balanced & readable with zero overflow. */
+[data-settings-drawer='true'] .xl\:grid-cols-2,
+[data-settings-drawer='true'] .xl\:grid-cols-12 {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+[data-settings-drawer='true'] [class*='xl:col-span-'] {
+  grid-column: span 1 / span 1 !important;
+}
+
+[data-settings-drawer='true'] .lg\:grid-cols-6 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+[data-settings-drawer='true'] .xl\:grid-cols-4,
+[data-settings-drawer='true'] .lg\:grid-cols-4,
+[data-settings-drawer='true'] .md\:grid-cols-4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+[data-settings-drawer='true'] .xl\:grid-cols-3 {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+}
+
+[data-settings-drawer='true'] .sm\:grid-cols-5 {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+}
+
+[data-settings-drawer='true'] section.mono-surface {
+  border-radius: 18px;
+}
+
+/* Crisp elevated card styling inside the slide-out drawer on dark bloom/OLED themes (matches editorial reference) */
+html:not([data-minimal='true']):not([data-brand-theme='true']):not([data-theme='pure-white']):not([data-theme^='white-']) [data-settings-drawer='true'] section.mono-surface:not([data-theme='oled']):not([data-theme='oled'] *) {
+  background: rgba(255, 255, 255, 0.032) !important;
+  border: 1px solid rgba(255, 255, 255, 0.075) !important;
+  box-shadow: none !important;
 }

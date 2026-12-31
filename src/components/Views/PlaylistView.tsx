@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   Play,
   Shuffle,
@@ -13,25 +14,37 @@ import {
   Copy,
   Layers,
   ImagePlus,
-  Clock,
-  CheckCircle2,
-  Users,
-  Lock
+  Users
 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { TrackList } from '../TrackList';
 import { TiltCard3D } from '../TiltCard3D';
 import { extractCoverPalette } from '../../utils/colorExtractor';
-import { getThemeBloomRgb, isCoverDrivenTheme } from '../../utils/themeColors';
+import {
+  getSolidThemePalette,
+  getThemeBloomRgb,
+  isCoverDrivenTheme,
+  isLightThemeId,
+  isNoBloomTheme
+} from '../../utils/themeColors';
 
 type PlaylistSort = 'default' | 'title' | 'artist' | 'duration' | 'popular';
 
-function formatTotalDuration(totalSec: number): string {
+function formatDurationParts(totalSec: number): { value: string; unit: string } {
   const s = Math.max(0, Math.floor(totalSec));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
-  if (h > 0) return `${h} ч ${m} мин`;
-  return `${m} мин`;
+  if (h > 0) return { value: `${h}ч ${m}м`, unit: 'длительность' };
+  if (m > 0) return { value: `${m} мин`, unit: 'длительность' };
+  return { value: `${s} сек`, unit: 'длительность' };
+}
+
+function cleanUserDescription(desc: string | null | undefined): string {
+  const raw = (desc || '').trim();
+  if (!raw) return '';
+  // Suppress legacy auto-generated import descriptions (note: JS \b is ASCII-only, so match Cyrillic explicitly)
+  if (/^(импортировано|imported)(?:[\s(:]|$)/i.test(raw)) return '';
+  return raw;
 }
 
 export const PlaylistView: React.FC = () => {
@@ -65,7 +78,7 @@ export const PlaylistView: React.FC = () => {
   const [deduping, setDeduping] = useState(false);
   const [coverRgb, setCoverRgb] = useState<[number, number, number]>([255, 255, 255]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     try {
       const saved = activePlaylistId ? localStorage.getItem(`norzi_pl_sort_${activePlaylistId}`) : null;
       if (saved === 'default' || saved === 'title' || saved === 'artist' || saved === 'duration' || saved === 'popular') {
@@ -86,6 +99,9 @@ export const PlaylistView: React.FC = () => {
   const effectiveCoverUrl = playlist?.coverUrl || activePlaylistTracks[0]?.coverUrl || null;
   const coverDriven = isCoverDrivenTheme(settings.theme);
   const themeRgb = getThemeBloomRgb(settings.theme, settings.customTheme);
+  const isLight = isLightThemeId(settings.theme);
+  const noBloom = isNoBloomTheme(settings.theme);
+  const solidPal = noBloom ? getSolidThemePalette(settings.theme) : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -110,11 +126,6 @@ export const PlaylistView: React.FC = () => {
   }, [effectiveCoverUrl, coverDriven, settings.theme, settings.customTheme?.bloomColor]);
 
   const plRgba = (alpha: number) => `rgba(${coverRgb[0]}, ${coverRgb[1]}, ${coverRgb[2]}, ${alpha})`;
-  const bloomBtnStyle: React.CSSProperties = {
-    background: `radial-gradient(circle at 22% 18%, ${plRgba(0.24)} 0%, rgba(255,255,255,0.04) 72%)`,
-    borderColor: plRgba(0.26),
-    boxShadow: `0 6px 20px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.08)`
-  };
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -158,6 +169,8 @@ export const PlaylistView: React.FC = () => {
   }
 
   const isLikes = playlist.id === 'my-likes';
+  const userDesc = cleanUserDescription(playlist.description);
+  const durMeta = formatDurationParts(totalSec);
 
   const handleShufflePlay = () => {
     if (filtered.length === 0) return;
@@ -218,201 +231,252 @@ export const PlaylistView: React.FC = () => {
     duration: 'По длительности'
   };
 
+  const secondaryBtnCls = isLight
+    ? 'bg-black/[0.06] hover:bg-black/[0.11] text-zinc-900'
+    : 'bg-white/[0.07] hover:bg-white/[0.14] text-white';
+
   return (
     <div className="relative h-full flex flex-col py-6 min-h-0 overflow-hidden sidebar-safe-pad-x">
-      {/* Subtle Playlist Cover Ambient Bloom */}
-      <div
-        style={{
-          background: `radial-gradient(ellipse 65% 42% at 18% 8%, ${plRgba(0.22)} 0%, transparent 72%)`
-        }}
-        className="pointer-events-none absolute inset-x-0 top-0 h-72 z-0"
-      />
-
-      {/* Playlist Header */}
-      <div className="relative z-10 flex flex-col sm:flex-row sm:items-end gap-6 mb-5">
-        <TiltCard3D
-          maxTilt={14}
-          lift={4}
-          glowColor={plRgba(0.28)}
-          borderGlowColor={plRgba(0.82)}
-          onClick={() => !isLikes && !isShared && setPlaylistCover(playlist.id)}
+      {/* Subtle Cover Ambient Wash (bloom themes only) */}
+      {!noBloom && (
+        <div
+          aria-hidden="true"
           style={{
-            boxShadow: `0 22px 50px rgba(0,0,0,0.55), 0 0 38px ${plRgba(0.26)}`
+            background: `radial-gradient(ellipse 68% 48% at 18% 8%, ${plRgba(isLight ? 0.16 : 0.22)} 0%, transparent 72%)`
           }}
-          className={`group w-40 h-40 rounded-2xl overflow-hidden border shrink-0 flex items-center justify-center ${
-            isLikes
-              ? 'bg-white text-black border-white'
-              : isShared
-                ? 'bg-zinc-950 border-cyan-400/40'
-                : 'bg-zinc-950 border-white/[0.12] cursor-pointer'
-          }`}
-        >
-          {playlist.coverUrl ? (
-            <img src={playlist.coverUrl} alt={playlist.name} className="w-full h-full object-cover" />
-          ) : isLikes ? (
-            <Heart className="w-16 h-16 fill-black text-black" />
-          ) : isShared ? (
-            <Users className="w-12 h-12 text-cyan-300" />
-          ) : (
-            <Music2 className="w-12 h-12 text-zinc-600" />
-          )}
-          {!isLikes && !isShared && (
-            <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center gap-1 transition-opacity">
-              <ImagePlus className="w-5 h-5 text-white" />
-              <span className="text-[10px] text-zinc-200 font-medium">Обложка</span>
-            </div>
-          )}
-        </TiltCard3D>
+          className="pointer-events-none absolute inset-x-0 top-0 h-80 z-0"
+        />
+      )}
 
-        <div className="min-w-0 flex-1">
-          {isShared && (
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-[11px] font-semibold text-cyan-200 mb-2">
-              <Users className="w-3.5 h-3.5 text-cyan-300" />
-              <span>Плейлист друга @{playlist.sharedByUsername}</span>
-              <span className="text-cyan-400/70">·</span>
-              <Lock className="w-3 h-3" />
-              <span>Только прослушивание</span>
-            </div>
-          )}
-          <div className="text-[11px] font-mono uppercase tracking-widest text-zinc-400 mb-1">
-            {isLikes
-              ? 'Плейлист по умолчанию · Лайки'
-              : isShared
-                ? `Синхронизирован с ${playlist.sharedByName || playlist.sharedByUsername} · удаление запрещено`
-                : 'Смешанный плейлист · Local / YT / SC'}
-          </div>
-          <h1 className="text-3xl font-druk text-white truncate">{playlist.name}</h1>
-          {playlist.description && (
-            <p className="text-xs text-zinc-400 mt-1 line-clamp-2">{playlist.description}</p>
-          )}
-
-          {/* Meta stats pills */}
-          <div className="flex flex-wrap items-center gap-2 mt-2.5 text-[11px] text-zinc-400">
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08] text-zinc-200">
-              <Music2 className="w-3 h-3 text-zinc-400" />
-              {activePlaylistTracks.length} треков
-            </span>
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/[0.08]">
-              <Clock className="w-3 h-3 text-zinc-400" />
-              {formatTotalDuration(totalSec)}
-            </span>
-            {offlineCount > 0 && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-400/20 text-emerald-300">
-                <CheckCircle2 className="w-3 h-3" />
-                {offlineCount} оффлайн
-              </span>
+      {/* ==================== EDITORIAL PLAYLIST HERO CARD ==================== */}
+      <motion.section
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        style={
+          solidPal
+            ? { backgroundColor: solidPal.surface, borderColor: solidPal.border }
+            : undefined
+        }
+        className="relative z-10 rounded-[28px] mono-surface p-5 sm:p-7 mb-5 overflow-hidden"
+      >
+        <div className="flex flex-col md:flex-row md:items-end gap-6 sm:gap-7">
+          {/* Large Sculpted Cover Artwork */}
+          <TiltCard3D
+            maxTilt={11}
+            lift={4}
+            glowColor={plRgba(0.24)}
+            borderGlowColor={plRgba(0.68)}
+            onClick={() => !isLikes && !isShared && setPlaylistCover(playlist.id)}
+            style={
+              noBloom
+                ? undefined
+                : { boxShadow: `0 22px 48px rgba(0,0,0,0.48), 0 0 32px ${plRgba(0.20)}` }
+            }
+            className={`group relative w-44 h-44 sm:w-48 sm:h-48 rounded-[22px] overflow-hidden shrink-0 flex items-center justify-center ${
+              isLikes
+                ? 'bg-[#1a1117]'
+                : isLight
+                  ? 'bg-black/[0.06]'
+                  : 'bg-zinc-900'
+            } ${!isLikes && !isShared ? 'cursor-pointer' : ''}`}
+          >
+            {playlist.coverUrl ? (
+              <img src={playlist.coverUrl} alt={playlist.name} className="w-full h-full object-cover" />
+            ) : isLikes ? (
+              <div
+                data-keep-gradient="true"
+                className="w-full h-full bg-gradient-to-br from-rose-500/35 via-rose-950/55 to-[#120d14] flex items-center justify-center"
+              >
+                <Heart className="w-20 h-20 fill-white text-white drop-shadow-[0_10px_24px_rgba(244,63,94,0.45)]" />
+              </div>
+            ) : effectiveCoverUrl ? (
+              <img src={effectiveCoverUrl} alt={playlist.name} className="w-full h-full object-cover" />
+            ) : (
+              <Music2 className="w-14 h-14 text-zinc-500" />
             )}
-          </div>
-
-          {/* Action Buttons with Playlist Cover Bloom Inside */}
-          <div className="flex flex-wrap items-center gap-2 mt-4">
-            <button
-              onClick={() => filtered.length > 0 && playTrack(filtered[0], filtered)}
-              style={{
-                background: `linear-gradient(135deg, #ffffff 0%, ${plRgba(0.92)} 180%)`,
-                boxShadow: `0 10px 28px ${plRgba(0.32)}`
-              }}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-full text-black hover:brightness-105 text-xs font-bold transition-all cursor-pointer"
-            >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              Слушать всё
-            </button>
-
-            <button
-              onClick={handleShufflePlay}
-              disabled={filtered.length === 0}
-              style={bloomBtnStyle}
-              className="flex items-center gap-1.5 px-4 py-2.5 rounded-full border backdrop-blur-xl hover:brightness-125 text-xs font-medium text-white transition-all disabled:opacity-40 cursor-pointer"
-              title="Перемешать и сразу включить"
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-              Шаффл
-            </button>
-
-            <button
-              onClick={() => addManyToQueue(filtered)}
-              disabled={filtered.length === 0}
-              style={bloomBtnStyle}
-              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-full border backdrop-blur-xl hover:brightness-125 text-xs font-medium text-zinc-100 transition-all disabled:opacity-40 cursor-pointer"
-              title="Добавить весь плейлист в очередь"
-            >
-              <ListPlus className="w-3.5 h-3.5" />
-              В очередь
-            </button>
-
-            <button
-              onClick={() => downloadPlaylistOffline(activePlaylistTracks)}
-              disabled={activePlaylistTracks.length === 0}
-              style={bloomBtnStyle}
-              className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-full border backdrop-blur-xl hover:brightness-125 text-xs font-medium text-zinc-100 transition-all disabled:opacity-40 cursor-pointer"
-              title="Скачать весь плейлист для оффлайна"
-            >
-              <DownloadCloud className="w-3.5 h-3.5" />
-              Скачать всё
-            </button>
-
-            <button
-              onClick={handleCopyTracklist}
-              disabled={activePlaylistTracks.length === 0}
-              style={bloomBtnStyle}
-              className="w-9 h-9 rounded-full border backdrop-blur-xl hover:brightness-125 text-zinc-200 hover:text-white flex items-center justify-center transition-all disabled:opacity-40 cursor-pointer"
-              title="Скопировать список треков"
-            >
-              <Copy className="w-3.5 h-3.5" />
-            </button>
 
             {!isLikes && !isShared && (
-              <>
-                <button
-                  onClick={handleRemoveDuplicates}
-                  disabled={deduping || activePlaylistTracks.length < 2}
-                  style={bloomBtnStyle}
-                  className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-full border backdrop-blur-xl hover:brightness-125 text-xs font-medium text-zinc-200 hover:text-white transition-all disabled:opacity-40 cursor-pointer"
-                  title="Найти и удалить повторяющиеся треки"
-                >
-                  <Layers className="w-3.5 h-3.5" />
-                  Без дублей
-                </button>
-
-                <button
-                  onClick={() => openPlaylistModal(playlist)}
-                  style={bloomBtnStyle}
-                  className="w-9 h-9 rounded-full border backdrop-blur-xl hover:brightness-125 text-zinc-200 hover:text-white flex items-center justify-center transition-all cursor-pointer"
-                  title="Редактировать плейлист"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                </button>
-
-                <button
-                  onClick={() => deletePlaylist(playlist.id)}
-                  style={bloomBtnStyle}
-                  className="w-9 h-9 rounded-full border backdrop-blur-xl hover:bg-rose-500/20 hover:border-rose-400/40 text-zinc-300 hover:text-rose-300 flex items-center justify-center transition-all cursor-pointer"
-                  title="Удалить плейлист"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </>
+              <div className="absolute inset-0 bg-black/55 opacity-0 group-hover:opacity-100 flex flex-col items-center justify-center gap-1.5 transition-opacity">
+                <ImagePlus className="w-5 h-5 text-white" />
+                <span className="text-[11px] text-white font-semibold">Сменить обложку</span>
+              </div>
             )}
+          </TiltCard3D>
+
+          {/* Right Column: Title, Clean Stat Panels & Prominent Controls */}
+          <div className="min-w-0 flex-1 flex flex-col gap-4">
+            <div className="space-y-1.5">
+              {isShared && (
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.08] text-[12px] font-semibold text-zinc-200 mb-1">
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Плейлист @{playlist.sharedByUsername}</span>
+                </div>
+              )}
+
+              <h1 className="text-3xl sm:text-5xl font-druk tracking-tight text-white truncate leading-[1.06]">
+                {playlist.name}
+              </h1>
+
+              {userDesc && (
+                <p className="text-[14px] text-zinc-400 line-clamp-2 max-w-2xl leading-relaxed">
+                  {userDesc}
+                </p>
+              )}
+            </div>
+
+            {/* Clean Sculpted Stat Panels (replaces tiny neural pills) */}
+            <div className="flex flex-wrap items-stretch gap-3">
+              <div
+                className={`px-4 py-2.5 rounded-2xl min-w-[104px] ${
+                  isLight ? 'bg-black/[0.045]' : 'bg-white/[0.05]'
+                }`}
+              >
+                <div className="text-[18px] font-bold text-white leading-tight tabular-nums">
+                  {activePlaylistTracks.length}
+                </div>
+                <div className="text-[11.5px] text-zinc-400 mt-0.5">
+                  {activePlaylistTracks.length === 1
+                    ? 'трек'
+                    : activePlaylistTracks.length >= 2 && activePlaylistTracks.length <= 4
+                      ? 'трека'
+                      : 'треков'}
+                </div>
+              </div>
+
+              <div
+                className={`px-4 py-2.5 rounded-2xl min-w-[122px] ${
+                  isLight ? 'bg-black/[0.045]' : 'bg-white/[0.05]'
+                }`}
+              >
+                <div className="text-[18px] font-bold text-white leading-tight tabular-nums">
+                  {durMeta.value}
+                </div>
+                <div className="text-[11.5px] text-zinc-400 mt-0.5">{durMeta.unit}</div>
+              </div>
+
+              {offlineCount > 0 && (
+                <div
+                  className={`px-4 py-2.5 rounded-2xl min-w-[104px] ${
+                    isLight ? 'bg-black/[0.045]' : 'bg-white/[0.05]'
+                  }`}
+                >
+                  <div className="text-[18px] font-bold text-white leading-tight tabular-nums">
+                    {offlineCount}
+                  </div>
+                  <div className="text-[11.5px] text-zinc-400 mt-0.5">оффлайн</div>
+                </div>
+              )}
+            </div>
+
+            {/* Action Row with Larger Prominent "Слушать всё" CTA */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => filtered.length > 0 && playTrack(filtered[0], filtered)}
+                disabled={filtered.length === 0}
+                className="h-12 px-7 rounded-2xl bg-white text-black hover:bg-zinc-200 disabled:opacity-40 text-[14.5px] font-bold inline-flex items-center gap-2.5 transition-all cursor-pointer"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Слушать всё</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleShufflePlay}
+                disabled={filtered.length === 0}
+                className={`h-12 px-5 rounded-2xl text-[13.5px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-40 cursor-pointer ${secondaryBtnCls}`}
+                title="Перемешать и сразу включить"
+              >
+                <Shuffle className="w-4 h-4" />
+                <span>Шаффл</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => addManyToQueue(filtered)}
+                disabled={filtered.length === 0}
+                className={`h-12 px-4 rounded-2xl text-[13.5px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-40 cursor-pointer ${secondaryBtnCls}`}
+                title="Добавить весь плейлист в очередь"
+              >
+                <ListPlus className="w-4 h-4" />
+                <span>В очередь</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => downloadPlaylistOffline(activePlaylistTracks)}
+                disabled={activePlaylistTracks.length === 0}
+                className={`h-12 px-4 rounded-2xl text-[13.5px] font-semibold inline-flex items-center gap-2 transition-colors disabled:opacity-40 cursor-pointer ${secondaryBtnCls}`}
+                title="Скачать весь плейлист для оффлайна"
+              >
+                <DownloadCloud className="w-4 h-4" />
+                <span>Скачать</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyTracklist}
+                disabled={activePlaylistTracks.length === 0}
+                className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${secondaryBtnCls}`}
+                title="Скопировать список треков"
+              >
+                <Copy className="w-4 h-4" />
+              </button>
+
+              {!isLikes && !isShared && (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleRemoveDuplicates}
+                    disabled={deduping || activePlaylistTracks.length < 2}
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-colors disabled:opacity-40 cursor-pointer ${secondaryBtnCls}`}
+                    title="Удалить дубликаты"
+                  >
+                    <Layers className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openPlaylistModal(playlist)}
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center transition-colors cursor-pointer ${secondaryBtnCls}`}
+                    title="Редактировать плейлист"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => deletePlaylist(playlist.id)}
+                    className={`w-11 h-11 rounded-2xl flex items-center justify-center hover:bg-rose-500/18 hover:text-rose-400 transition-colors cursor-pointer ${secondaryBtnCls}`}
+                    title="Удалить плейлист"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </motion.section>
 
-      {/* Filter & Sort bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+      {/* Filter & Sort Toolbar */}
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-3.5 h-3.5 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder="Поиск внутри плейлиста (перетаскивайте строки для порядка)..."
-            className="w-full h-9 pl-9 pr-3 rounded-xl mono-surface focus:border-white/35 focus:outline-none text-xs text-white placeholder-zinc-500"
+            placeholder="Поиск в плейлисте..."
+            className="w-full h-10 pl-10 pr-3.5 rounded-2xl mono-surface focus:border-white/30 focus:outline-none text-[13px] text-white placeholder-zinc-500"
           />
         </div>
 
         <button
+          type="button"
           onClick={cycleSort}
-          className="h-9 px-3.5 rounded-xl mono-surface hover:bg-white/[0.08] text-xs text-zinc-300 hover:text-white flex items-center gap-2 transition-colors"
+          className="h-10 px-4 rounded-2xl mono-surface hover:bg-white/[0.08] text-[13px] font-medium text-zinc-300 hover:text-white flex items-center gap-2 transition-colors cursor-pointer"
           title="Сменить сортировку"
         >
           <ArrowUpDown className="w-3.5 h-3.5 text-zinc-400" />
@@ -420,7 +484,8 @@ export const PlaylistView: React.FC = () => {
         </button>
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col">
+      {/* Tracks List */}
+      <div className="relative z-10 flex-1 min-h-0 flex flex-col">
         <TrackList
           tracks={filtered}
           playlistId={isShared ? undefined : playlist.id}
@@ -428,8 +493,8 @@ export const PlaylistView: React.FC = () => {
           onReorder={isShared ? undefined : (ordered) => reorderPlaylistTracks(playlist.id, ordered)}
           emptyText={
             isLikes
-              ? 'Нажимайте сердечко на любом треке, чтобы добавить его в My Likes'
-              : 'Плейлист пуст. Добавьте любые локальные, YouTube или SoundCloud треки через меню трека.'
+              ? 'Нажимайте сердечко на треках, чтобы они появились здесь'
+              : 'В этом плейлисте пока нет треков'
           }
         />
       </div>

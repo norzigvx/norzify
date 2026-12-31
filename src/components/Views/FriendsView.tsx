@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Search,
@@ -11,7 +11,9 @@ import {
   Loader2,
   Trash2,
   Send,
-  Plus
+  Plus,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { CosmicParticlesBackdrop } from '../CosmicParticlesBackdrop';
@@ -63,6 +65,98 @@ function isRecentlyOnline(lastSeen: string | null | undefined): boolean {
 }
 
 type SocialTab = 'friends' | 'rooms';
+
+const FriendsHorizontalRail: React.FC<{
+  children: React.ReactNode;
+  depKey?: string | number;
+}> = ({ children, depKey }) => {
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
+  const [canLeft, setCanLeft] = useState(false);
+  const [canRight, setCanRight] = useState(false);
+
+  const measure = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setCanLeft(el.scrollLeft > 8);
+    setCanRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 8);
+  }, []);
+
+  useEffect(() => {
+    measure();
+    const el = scrollerRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    const t = window.setTimeout(measure, 120);
+    return () => {
+      ro.disconnect();
+      window.clearTimeout(t);
+    };
+  }, [measure, depKey]);
+
+  const scrollByDir = (dir: -1 | 1) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const step = Math.max(320, Math.round(el.clientWidth * 0.72));
+    el.scrollBy({ left: dir * step, behavior: 'smooth' });
+  };
+
+  return (
+    <div className="relative group/rail">
+      <div
+        ref={scrollerRef}
+        onScroll={measure}
+        className="flex items-stretch gap-5 overflow-x-auto pb-3 pt-1 -mx-1 px-1 scroll-smooth [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        {children}
+      </div>
+
+      {/* Left Scroll Back Arrow (shown smoothly when scrolled right) */}
+      <AnimatePresence>
+        {canLeft && (
+          <motion.button
+            key="rail-left"
+            type="button"
+            initial={{ opacity: 0, x: -10, scale: 0.88 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: -10, scale: 0.88 }}
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            onClick={() => scrollByDir(-1)}
+            aria-label="Прокрутить назад"
+            title="Назад"
+            className="absolute left-2 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full bg-white text-black shadow-[0_10px_30px_rgba(0,0,0,0.45)] flex items-center justify-center cursor-pointer"
+          >
+            <ChevronLeft className="w-5 h-5 stroke-[2.4]" />
+          </motion.button>
+        )}
+      </AnimatePresence>
+
+      {/* Right Scroll Forward Arrow (shown smoothly when more items exist off-screen) */}
+      <AnimatePresence>
+        {canRight && (
+          <motion.button
+            key="rail-right"
+            type="button"
+            initial={{ opacity: 0, x: 10, scale: 0.88 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{ opacity: 0, x: 10, scale: 0.88 }}
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.92 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            onClick={() => scrollByDir(1)}
+            aria-label="Прокрутить дальше"
+            title="Дальше"
+            className="absolute right-2 top-1/2 -translate-y-1/2 z-30 w-11 h-11 rounded-full bg-white text-black shadow-[0_10px_30px_rgba(0,0,0,0.45)] flex items-center justify-center cursor-pointer"
+          >
+            <ChevronRight className="w-5 h-5 stroke-[2.4]" />
+          </motion.button>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+};
 
 export const FriendsView: React.FC = () => {
   const {
@@ -823,17 +917,29 @@ export const FriendsView: React.FC = () => {
                       Нажмите на карту, чтобы открыть в 3D
                     </span>
                   </div>
-                  <div className="flex items-stretch gap-5 overflow-x-auto pb-2 pt-1 -mx-1 px-1">
-                    {accepted.slice(0, 14).map((item) => (
-                      <FriendTasteMapCard
+                  <FriendsHorizontalRail depKey={accepted.length}>
+                    {accepted.map((item, idx) => (
+                      <motion.div
                         key={`tm-${item.id}`}
-                        friend={item.friend}
-                        preview={tastePreviews[item.friend.id]}
-                        myArtistKeys={myArtistKeys}
-                        onOpen={() => openUserTasteMap(item.friend.id)}
-                      />
+                        initial={{ opacity: 0, x: 20, scale: 0.96 }}
+                        whileInView={{ opacity: 1, x: 0, scale: 1 }}
+                        viewport={{ once: false, amount: 0.2 }}
+                        transition={{
+                          duration: 0.34,
+                          delay: Math.min(idx * 0.04, 0.2),
+                          ease: [0.22, 1, 0.36, 1]
+                        }}
+                        className="shrink-0"
+                      >
+                        <FriendTasteMapCard
+                          friend={item.friend}
+                          preview={tastePreviews[item.friend.id]}
+                          myArtistKeys={myArtistKeys}
+                          onOpen={() => openUserTasteMap(item.friend.id)}
+                        />
+                      </motion.div>
                     ))}
-                  </div>
+                  </FriendsHorizontalRail>
                 </section>
               )}
 

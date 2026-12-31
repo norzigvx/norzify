@@ -1010,7 +1010,7 @@ export const ArtistView: React.FC = () => {
                       : 'bg-black/45 border-white/20 text-white hover:bg-black/65'
                   }`}
                 >
-                  {isFollowed ? <Check className="w-4 h-4 text-emerald-400" /> : <Bell className="w-4 h-4" />}
+                  {isFollowed ? <Check className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
                   <span>{isFollowed ? 'Вы подписаны' : 'Подписаться'}</span>
                 </motion.button>
               </div>

@@ -1827,13 +1827,28 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     },
 
     setActiveView: async (view, playlistId = null) => {
+      const prevState = get();
+      const returningFromSettings = prevState.activeView === 'settings' && view !== 'settings';
+      const effectivePlaylistId =
+        view === 'settings'
+          ? prevState.activePlaylistId
+          : view === 'playlist'
+            ? playlistId ?? prevState.activePlaylistId
+            : playlistId;
       set((s) => ({
         activeView: view,
-        activePlaylistId: playlistId,
-        tasteMapUserId: view === 'taste-map' ? null : s.tasteMapUserId
+        activePlaylistId: effectivePlaylistId,
+        tasteMapUserId:
+          view === 'settings'
+            ? s.tasteMapUserId
+            : view === 'taste-map'
+              ? returningFromSettings
+                ? s.tasteMapUserId
+                : null
+              : s.tasteMapUserId
       }));
-      if (view === 'playlist' && playlistId) {
-        const shared = get().sharedPlaylists.find((p) => p.id === playlistId);
+      if (view === 'playlist' && effectivePlaylistId) {
+        const shared = get().sharedPlaylists.find((p) => p.id === effectivePlaylistId);
         if (shared) {
           const tracks = shared.remoteTracks || [];
           set({ activePlaylistTracks: tracks });
@@ -1845,7 +1860,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
           return;
         }
         if (window.norzi) {
-          const tracks = await window.norzi.getPlaylistTracks(playlistId);
+          const tracks = await window.norzi.getPlaylistTracks(effectivePlaylistId);
           set({ activePlaylistTracks: tracks });
           // Auto-prefetch top 3 online tracks in opened playlist for instant click-to-play
           for (const t of tracks.slice(0, 3)) {

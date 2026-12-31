@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { User } from 'lucide-react';
 import { CloudProfile, FriendTastePreview } from '../services/cloudService';
 import { AvatarFrameOverlay, decodeProfileFrames } from './ProfileFrames';
@@ -9,6 +9,35 @@ interface FriendTasteMapCardProps {
   preview?: FriendTastePreview;
   myArtistKeys: Set<string>;
   onOpen: () => void;
+}
+
+// Module-level cache of real artist avatars so Taste Map cards always display actual artist avatars (matching 3D Taste Map)
+const artistAvatarCache = new Map<string, string | null>();
+const artistAvatarInFlight = new Map<string, Promise<string | null>>();
+
+function fetchCachedArtistAvatar(name: string): Promise<string | null> {
+  const key = name.trim().toLowerCase();
+  if (!key) return Promise.resolve(null);
+  if (artistAvatarCache.has(key)) return Promise.resolve(artistAvatarCache.get(key) ?? null);
+  const existing = artistAvatarInFlight.get(key);
+  if (existing) return existing;
+  const fetcher = window.norzi?.getArtistAvatar
+    ? window.norzi
+        .getArtistAvatar(name)
+        .then((url) => {
+          const clean = url || null;
+          artistAvatarCache.set(key, clean);
+          artistAvatarInFlight.delete(key);
+          return clean;
+        })
+        .catch(() => {
+          artistAvatarCache.set(key, null);
+          artistAvatarInFlight.delete(key);
+          return null;
+        })
+    : Promise.resolve(null);
+  artistAvatarInFlight.set(key, fetcher);
+  return fetcher;
 }
 
 // Deterministic background star positions for the mini cosmos window
@@ -45,6 +74,34 @@ export const FriendTasteMapCard: React.FC<FriendTasteMapCardProps> = ({
   const { avatarFrame, nickGradient } = decodeProfileFrames(friend.badge);
   const accent = (friend.accent_color || '#ffffff').trim();
   const topArtists = preview?.topArtists || [];
+  const [avatars, setAvatars] = useState<Record<string, string | null>>({});
+
+  const artistNamesSig = topArtists
+    .slice(0, 5)
+    .map((a) => a.artist)
+    .join('|');
+
+  useEffect(() => {
+    let cancelled = false;
+    const list = topArtists.slice(0, 5);
+    if (list.length === 0) return;
+    list.forEach((a) => {
+      const key = a.artist.trim().toLowerCase();
+      if (artistAvatarCache.has(key)) {
+        const cached = artistAvatarCache.get(key) ?? null;
+        setAvatars((prev) => (prev[a.artist] === cached ? prev : { ...prev, [a.artist]: cached }));
+        return;
+      }
+      fetchCachedArtistAvatar(a.artist).then((url) => {
+        if (!cancelled && url) {
+          setAvatars((prev) => ({ ...prev, [a.artist]: url }));
+        }
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [artistNamesSig]);
 
   const matchPct = useMemo(() => {
     if (!topArtists.length || myArtistKeys.size === 0) return null;
@@ -55,14 +112,6 @@ export const FriendTasteMapCard: React.FC<FriendTasteMapCardProps> = ({
     if (shared === 0) return null;
     return Math.min(99, Math.round((shared / Math.min(topArtists.length, 6)) * 100));
   }, [topArtists, myArtistKeys]);
-
-  const artistSubtitle =
-    topArtists.length > 0
-      ? topArtists
-          .slice(0, 3)
-          .map((a) => a.artist)
-          .join(' · ')
-      : `@${friend.username}`;
 
   return (
     <button
@@ -111,10 +160,11 @@ export const FriendTasteMapCard: React.FC<FriendTasteMapCardProps> = ({
           className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-[238px] h-[146px] rounded-full border border-white/[0.06] transition-transform duration-700 ease-out group-hover:scale-[1.03] group-hover:-rotate-6"
         />
 
-        {/* Orbiting real artist planets */}
+        {/* Orbiting real Taste Map artist planets (with real artist avatars!) */}
         {topArtists.slice(0, 5).map((art, idx) => {
           const slot = ORBIT_SLOTS[idx];
           if (!slot) return null;
+          const imgUrl = avatars[art.artist] || art.coverUrl;
           return (
             <div
               key={`${art.artist}-${idx}`}
@@ -127,9 +177,9 @@ export const FriendTasteMapCard: React.FC<FriendTasteMapCardProps> = ({
               title={art.artist}
               className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full overflow-hidden bg-zinc-900 shadow-[0_6px_18px_rgba(0,0,0,0.65)] ring-1 ring-white/15 transition-transform duration-500 ease-out group-hover:scale-110 flex items-center justify-center z-10"
             >
-              {art.coverUrl ? (
+              {imgUrl ? (
                 <img
-                  src={art.coverUrl}
+                  src={imgUrl}
                   alt={art.artist}
                   loading="lazy"
                   decoding="async"
@@ -170,7 +220,7 @@ export const FriendTasteMapCard: React.FC<FriendTasteMapCardProps> = ({
         )}
       </div>
 
-      {/* Clean Native-Themed Footer (matches all dark, minimal & white themes) */}
+      {/* Clean Footer: User Nickname & @username ONLY (no artist names list) */}
       <div className="px-1.5 pb-1 min-w-0">
         <div
           style={getNickGradientStyle(nickGradient)}
@@ -178,7 +228,7 @@ export const FriendTasteMapCard: React.FC<FriendTasteMapCardProps> = ({
         >
           {friend.display_name}
         </div>
-        <div className="text-[13px] text-zinc-400 truncate mt-0.5">{artistSubtitle}</div>
+        <div className="text-[13px] text-zinc-400 truncate mt-0.5">@{friend.username}</div>
       </div>
     </button>
   );

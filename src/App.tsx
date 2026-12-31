@@ -6,6 +6,7 @@ import {
   getThemeBloomColor,
   isBrandTheme,
   isCoverDrivenTheme,
+  isLightThemeId,
   isMinimalTheme,
   isNoBloomTheme
 } from './utils/themeColors';
@@ -145,6 +146,25 @@ export const App: React.FC = () => {
   }
   const isSettingsModalOpen = activeView === 'settings';
   const renderedMainView = isSettingsModalOpen ? lastNonSettingsViewRef.current : activeView;
+
+  // Responsive width for the slide-out left Settings drawer so the live app always peeks ~36-42% on the right
+  const [drawerWidth, setDrawerWidth] = useState<number>(() => {
+    if (typeof window === 'undefined') return 780;
+    return Math.round(Math.max(520, Math.min(820, window.innerWidth * 0.60)));
+  });
+
+  useEffect(() => {
+    const onResize = () => {
+      setDrawerWidth(Math.round(Math.max(520, Math.min(820, window.innerWidth * 0.60))));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const closeSettingsDrawer = () => {
+    const target = lastNonSettingsViewRef.current || 'home';
+    setActiveView(target, target === 'playlist' ? activePlaylistId : null);
+  };
 
   // Sync Mini-Widget state is handled by the single store-subscribed effect below
 
@@ -661,135 +681,185 @@ export const App: React.FC = () => {
           ? `friend_${activeFriendId || 'none'}`
           : renderedMainView;
 
+  const isLightStage = isLightThemeId(settings.theme);
+  const stageBackdropBg = isNoBloomTheme(settings.theme)
+    ? getSolidThemePalette(settings.theme).bg
+    : isLightStage
+      ? '#ECEFF4'
+      : '#050507';
+
   return (
     <div
       data-theme={settings.theme}
       onDragOver={(e) => e.preventDefault()}
       onDrop={handleGlobalDrop}
+      style={{ backgroundColor: isSettingsModalOpen ? stageBackdropBg : undefined }}
       className="h-screen w-screen flex flex-col overflow-hidden relative"
     >
-      {/* Hide global theme background on profiles so app theme never tints user/friend profiles */}
-      {activeView !== 'profile' && activeView !== 'friend-profile' && <AnimatedBackground />}
       <SplashScreen visible={showSplash} />
 
       <motion.div
         initial={{ opacity: 0, y: -16 }}
         animate={showSplash ? { opacity: 0, y: -16 } : { opacity: 1, y: 0 }}
         transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-        className="shrink-0 z-30"
+        className="shrink-0 z-50"
       >
         <TitleBar />
       </motion.div>
 
-      <div
-        style={(() => {
-          const st = settings.sidebarStyle || 'classic';
-          const isTop = settings.sidebarPosition === 'top';
-          const isRight = settings.sidebarPosition === 'right';
-          const effW = isTop
-            ? 0
-            : st === 'zen-rail'
-              ? 84
-              : st === 'floating'
-                ? (sidebarCollapsed ? 76 : sidebarWidth) + 20
-                : sidebarCollapsed
-                  ? 76
-                  : sidebarWidth;
-          return {
-            '--sidebar-inset-left': !isTop && !isRight ? `${effW}px` : '0px',
-            '--sidebar-inset-right': !isTop && isRight ? `${effW}px` : '0px'
-          } as React.CSSProperties;
-        })()}
-        className={`flex-1 flex min-h-0 relative overflow-hidden z-10 ${
-          settings.sidebarPosition === 'top' ? 'flex-col' : 'flex-row'
-        }`}
-      >
-        <motion.div
-          initial={{
-            opacity: 0,
-            x: settings.sidebarPosition === 'top' ? 0 : settings.sidebarPosition === 'right' ? 24 : -24,
-            y: settings.sidebarPosition === 'top' ? -16 : 0
-          }}
-          animate={
-            showSplash
-              ? {
-                  opacity: 0,
-                  x: settings.sidebarPosition === 'top' ? 0 : settings.sidebarPosition === 'right' ? 24 : -24,
-                  y: settings.sidebarPosition === 'top' ? -16 : 0
-                }
-              : { opacity: 1, x: 0, y: 0 }
-          }
-          transition={{ duration: 0.5, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-          className={
-            settings.sidebarPosition === 'top'
-              ? 'w-full shrink-0 z-20'
-              : `absolute top-0 bottom-0 z-20 ${settings.sidebarPosition === 'right' ? 'right-0' : 'left-0'}`
-          }
-        >
-          <Sidebar />
-        </motion.div>
+      {/* ==================== SPLIT STAGE: LEFT SLIDE-OUT SETTINGS + LIVE APP SHIFTED RIGHT ==================== */}
+      <div className="relative flex-1 min-h-0 overflow-hidden">
+        {/* Left Slide-Out Settings Panel (stays open until user clicks the X button!) */}
+        <Suspense fallback={null}>
+          <AnimatePresence>
+            {isSettingsModalOpen && (
+              <motion.div
+                key="settings-slide-drawer"
+                initial={{ x: -drawerWidth - 28, opacity: 0.45 }}
+                animate={{ x: 0, opacity: 1 }}
+                exit={{ x: -drawerWidth - 28, opacity: 0.25 }}
+                transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+                style={{ width: drawerWidth }}
+                className="absolute inset-y-0 left-0 z-30 h-full will-change-transform"
+              >
+                <SettingsView minimalModal onClose={closeSettingsDrawer} />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </Suspense>
 
-        <motion.main
-          initial={{ opacity: 0, y: 20, scale: 0.985 }}
-          animate={showSplash ? { opacity: 0, y: 20, scale: 0.985 } : { opacity: 1, y: 0, scale: 1 }}
-          transition={{ duration: 0.55, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
-          className="flex-1 w-full min-w-0 relative overflow-hidden flex flex-col"
+        {/* Live Application Stage (ALL views + Sidebar + PlayerBar slide right smoothly & update in real time!) */}
+        <motion.div
+          data-live-app-stage={isSettingsModalOpen ? 'shifted' : 'normal'}
+          animate={
+            isSettingsModalOpen
+              ? { x: drawerWidth + 16, scale: 0.945, borderRadius: 24 }
+              : { x: 0, scale: 1, borderRadius: 0 }
+          }
+          transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
+          transformTemplate={({ x, scale }) => {
+            const zeroX = x === 0 || x === '0px' || x === '0';
+            const unitScale = scale === undefined || Number(scale) === 1;
+            if (zeroX && unitScale) return 'none';
+            return `translate3d(${typeof x === 'number' ? `${x}px` : x || '0px'}, 0px, 0px) scale(${scale ?? 1})`;
+          }}
+          style={{
+            transformOrigin: '0% 50%',
+            backgroundColor: 'var(--bg-base)',
+            boxShadow: isSettingsModalOpen
+              ? isLightStage
+                ? '-18px 0 60px rgba(0,0,0,0.14), 0 0 0 1px rgba(0,0,0,0.08)'
+                : '-22px 0 80px rgba(0,0,0,0.78), 0 0 0 1px rgba(255,255,255,0.09)'
+              : 'none'
+          }}
+          className="relative w-full h-full flex flex-col overflow-hidden z-20 will-change-transform"
         >
-          <motion.div
-            key={viewKey}
-            initial={{ opacity: 0, y: 12, scale: 0.994 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
-            className="relative z-10 flex-1 min-h-0 h-full"
+          {/* Hide global theme background on profiles so app theme never tints user/friend profiles */}
+          {renderedMainView !== 'profile' && renderedMainView !== 'friend-profile' && <AnimatedBackground />}
+
+          <div
+            style={(() => {
+              const st = settings.sidebarStyle || 'classic';
+              const isTop = settings.sidebarPosition === 'top';
+              const isRight = settings.sidebarPosition === 'right';
+              const effW = isTop
+                ? 0
+                : st === 'zen-rail'
+                  ? 84
+                  : st === 'floating'
+                    ? (sidebarCollapsed ? 76 : sidebarWidth) + 20
+                    : sidebarCollapsed
+                      ? 76
+                      : sidebarWidth;
+              return {
+                '--sidebar-inset-left': !isTop && !isRight ? `${effW}px` : '0px',
+                '--sidebar-inset-right': !isTop && isRight ? `${effW}px` : '0px'
+              } as React.CSSProperties;
+            })()}
+            className={`flex-1 flex min-h-0 relative overflow-hidden z-10 ${
+              settings.sidebarPosition === 'top' ? 'flex-col' : 'flex-row'
+            }`}
           >
-            <ViewErrorBoundary viewKey={viewKey}>
-              <Suspense fallback={null}>
-                {renderedMainView === 'home' && <HomeView />}
-                {renderedMainView === 'discover' && <DiscoverView />}
-                {renderedMainView === 'search' && <SearchView />}
-                {renderedMainView === 'taste-map' && <TasteMapView />}
-                {renderedMainView === 'library' && <LibraryView />}
-                {renderedMainView === 'offline' && <OfflineVaultView />}
-                {renderedMainView === 'playlist' && <PlaylistView />}
-                {renderedMainView === 'playlists-hub' && <PlaylistsHubView />}
-                {renderedMainView === 'stats' && <StatsView />}
-                {renderedMainView === 'settings' && <SettingsView />}
-                {renderedMainView === 'artist' && <ArtistView />}
-                {renderedMainView === 'profile' && <ProfileView />}
-                {renderedMainView === 'friends' && <FriendsView />}
-                {renderedMainView === 'friend-profile' && <FriendProfileView />}
-              </Suspense>
-            </ViewErrorBoundary>
-          </motion.div>
-        </motion.main>
+            <motion.div
+              initial={{
+                opacity: 0,
+                x: settings.sidebarPosition === 'top' ? 0 : settings.sidebarPosition === 'right' ? 24 : -24,
+                y: settings.sidebarPosition === 'top' ? -16 : 0
+              }}
+              animate={
+                showSplash
+                  ? {
+                      opacity: 0,
+                      x: settings.sidebarPosition === 'top' ? 0 : settings.sidebarPosition === 'right' ? 24 : -24,
+                      y: settings.sidebarPosition === 'top' ? -16 : 0
+                    }
+                  : { opacity: 1, x: 0, y: 0 }
+              }
+              transition={{ duration: 0.5, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
+              className={
+                settings.sidebarPosition === 'top'
+                  ? 'w-full shrink-0 z-20'
+                  : `absolute top-0 bottom-0 z-20 ${settings.sidebarPosition === 'right' ? 'right-0' : 'left-0'}`
+              }
+            >
+              <Sidebar />
+            </motion.div>
+
+            <motion.main
+              initial={{ opacity: 0, y: 20, scale: 0.985 }}
+              animate={showSplash ? { opacity: 0, y: 20, scale: 0.985 } : { opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.55, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="flex-1 w-full min-w-0 relative overflow-hidden flex flex-col"
+            >
+              <motion.div
+                key={viewKey}
+                initial={{ opacity: 0, y: 12, scale: 0.994 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
+                className="relative z-10 flex-1 min-h-0 h-full"
+              >
+                <ViewErrorBoundary viewKey={viewKey}>
+                  <Suspense fallback={null}>
+                    {renderedMainView === 'home' && <HomeView />}
+                    {renderedMainView === 'discover' && <DiscoverView />}
+                    {renderedMainView === 'search' && <SearchView />}
+                    {renderedMainView === 'taste-map' && <TasteMapView />}
+                    {renderedMainView === 'library' && <LibraryView />}
+                    {renderedMainView === 'offline' && <OfflineVaultView />}
+                    {renderedMainView === 'playlist' && <PlaylistView />}
+                    {renderedMainView === 'playlists-hub' && <PlaylistsHubView />}
+                    {renderedMainView === 'stats' && <StatsView />}
+                    {renderedMainView === 'settings' && <SettingsView />}
+                    {renderedMainView === 'artist' && <ArtistView />}
+                    {renderedMainView === 'profile' && <ProfileView />}
+                    {renderedMainView === 'friends' && <FriendsView />}
+                    {renderedMainView === 'friend-profile' && <FriendProfileView />}
+                  </Suspense>
+                </ViewErrorBoundary>
+              </motion.div>
+            </motion.main>
+          </div>
+
+          {/* Hide bottom PlayerBar smoothly until a track is playing/loaded */}
+          <AnimatePresence>
+            {hasCurrentTrack && (
+              <motion.div
+                key="player-bar-wrap"
+                initial={{ y: 96, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 96, opacity: 0 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+                className="shrink-0 z-30"
+              >
+                <PlayerBar />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
       </div>
 
-      {/* Hide bottom PlayerBar smoothly until a track is playing/loaded */}
-      <AnimatePresence>
-        {hasCurrentTrack && (
-          <motion.div
-            key="player-bar-wrap"
-            initial={{ y: 96, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 96, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-            className="shrink-0 z-30"
-          >
-            <PlayerBar />
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Overlays, Drawers & Modals */}
+      {/* Overlays, Drawers & Modals (outside shifted stage so they always span full window) */}
       <Suspense fallback={null}>
-        <AnimatePresence>
-          {isSettingsModalOpen && (
-            <SettingsView
-              minimalModal
-              onClose={() => setActiveView(lastNonSettingsViewRef.current || 'home')}
-            />
-          )}
-        </AnimatePresence>
         <QueueDrawer />
         <LyricsDrawer />
         <EqualizerModal />

@@ -672,7 +672,7 @@ export const FriendProfileView: React.FC = () => {
                 {user && profile.id === user.id && (
                   previewAsFriend ? (
                     <>
-                      <span className="h-9 px-3.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-200 text-xs font-semibold flex items-center gap-1.5">
+                      <span className="h-9 px-3.5 rounded-xl border border-white/[0.16] bg-white/[0.08] text-white text-xs font-semibold flex items-center gap-1.5">
                         <Check className="w-3.5 h-3.5 shrink-0" />
                         В друзьях
                       </span>
@@ -711,7 +711,7 @@ export const FriendProfileView: React.FC = () => {
                     </button>
                   ) : friendship?.status === 'pending' ? (
                     <span className="h-9 px-3.5 rounded-xl border border-white/15 bg-white/[0.06] text-zinc-200 text-xs font-semibold flex items-center gap-1.5">
-                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <Check className="w-3.5 h-3.5 text-white shrink-0" />
                       Запрос отправлен
                     </span>
                   ) : (
@@ -750,9 +750,9 @@ export const FriendProfileView: React.FC = () => {
                 {profile.active_room_id && (
                   <button
                     onClick={() => joinListeningRoom(profile.active_room_id!)}
-                    className="h-9 px-3.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 text-emerald-200 text-xs font-semibold flex items-center gap-1.5 hover:bg-emerald-500/25 transition-colors cursor-pointer"
+                    className="h-9 px-3.5 rounded-xl bg-white text-black hover:bg-zinc-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Radio className="w-3.5 h-3.5 animate-pulse shrink-0" />
+                    <Radio className="w-3.5 h-3.5 shrink-0" />
                     В комнату
                   </button>
                 )}

@@ -577,7 +577,7 @@ export class SpotifyImportService {
     this.db.createPlaylist(
       playlistId,
       resolved.name,
-      `Импортировано из SoundCloud (${finalTracks.length} треков)`,
+      '',
       finalCover,
       accountId
     );
@@ -706,7 +706,7 @@ export class SpotifyImportService {
     this.db.createPlaylist(
       playlistId,
       playlistName,
-      `Импортировано (${finalTracks.length}/${total} треков)`,
+      '',
       finalCover,
       accountId
     );
