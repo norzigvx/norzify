@@ -500,6 +500,24 @@ function registerIpcHandlers(): void {
   });
 
   let viralTiktokCache: { at: number; sig: string; tracks: DbTrack[] } | null = null;
+  const viralHistoryPath = path.join(app.getPath('userData'), 'viral_shown_history.json');
+  const readViralHistory = (): string[] => {
+    try {
+      if (!fs.existsSync(viralHistoryPath)) return [];
+      const arr = JSON.parse(fs.readFileSync(viralHistoryPath, 'utf-8'));
+      return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+  const writeViralHistory = (ids: string[]) => {
+    try {
+      fs.writeFileSync(viralHistoryPath, JSON.stringify(ids.slice(0, 90)), 'utf-8');
+    } catch {
+      // ignore disk write error
+    }
+  };
+
   ipcMain.handle('charts:viral-tiktok', async (_, force?: boolean) => {
     const now = Date.now();
     // Build user's taste profile (just like My Wave) from recent + liked tracks
@@ -524,21 +542,28 @@ function registerIpcHandlers(): void {
 
     const topUserArtists = [...artistWeight.values()]
       .sort((a, b) => b.score - a.score)
-      .slice(0, 5)
+      .slice(0, 8)
       .map((x) => x.name);
     const tasteSig = topUserArtists.slice(0, 3).join('|').toLowerCase();
 
+    // Only reuse short-lived cache within the same session (2.5 min) — app restarts & manual refresh always bring fresh picks!
     if (
       !force &&
       viralTiktokCache &&
       viralTiktokCache.sig === tasteSig &&
-      now - viralTiktokCache.at < 25 * 60 * 1000 &&
+      now - viralTiktokCache.at < 2.5 * 60 * 1000 &&
       viralTiktokCache.tracks.length >= 8
     ) {
       return viralTiktokCache.tracks;
     }
 
-    // Rotating pool of Russian TikTok & SoundCloud viral queries so "Обновить" always brings fresh tracks!
+    const persistedHistory = readViralHistory();
+    const prevShownIds = new Set<string>([
+      ...persistedHistory,
+      ...(viralTiktokCache ? viralTiktokCache.tracks.map((t) => t.id) : [])
+    ]);
+
+    // Large rotating pool of diverse queries so every restart & refresh discovers genuinely new tracks
     const allBaseQueries: string[] = [
       'русские хиты тикток 2025',
       'тикток тренды россия',
@@ -549,32 +574,61 @@ function registerIpcHandlers(): void {
       'тикток музыка 2026 россия',
       'форс тикток саундклауд',
       'русский андеграунд тикток',
-      'тренды тикток рэп'
+      'тренды тикток рэп',
+      'russian soundcloud underground 2025',
+      'русский трэп новинки 2026',
+      'ночной драйв русский рэп',
+      'russian hyperpop cloud rap',
+      'вирусные треки саундклауд',
+      'новый русский хип хоп 2025',
+      'грустный русский рэп тикток',
+      'фонк тренды тикток',
+      'тикток эдит музыка россия',
+      'russian plugg rage soundcloud',
+      'альтернативный русский рэп 2025',
+      'русский инди поп тикток',
+      'саундклауд релизы 2026',
+      'хиты рунета 2025'
     ];
     const shuffledBase = [...allBaseQueries].sort(() => Math.random() - 0.5);
     const queries: string[] = shuffledBase.slice(0, 5);
 
     const shuffledArtists = [...topUserArtists].sort(() => Math.random() - 0.5);
+    const suffixes = ['тикток', 'soundcloud', 'хит', 'type', '2025', '2026'];
     for (const a of shuffledArtists.slice(0, 3)) {
-      queries.push(`${a} тикток`);
-      queries.push(Math.random() > 0.5 ? `${a} soundcloud` : `${a} хит`);
+      const s1 = suffixes[Math.floor(Math.random() * suffixes.length)];
+      const s2 = suffixes[Math.floor(Math.random() * suffixes.length)];
+      queries.push(`${a} ${s1}`);
+      if (s2 !== s1) queries.push(`${a} ${s2}`);
     }
 
-    const prevShownIds = force && viralTiktokCache ? new Set(viralTiktokCache.tracks.map((t) => t.id)) : new Set<string>();
+    // Also pull SoundCloud related tracks from 2 random liked/recent SC tracks for genuine personalized discovery
+    const scSeeds = [...liked, ...recent]
+      .filter((t) => t.source === 'soundcloud' && t.sourceUrl && /^https?:\/\//.test(t.sourceUrl))
+      .sort(() => Math.random() - 0.5)
+      .slice(0, 2);
+
     const userArtistSet = new Set(topUserArtists.map((a) => a.toLowerCase()));
     const hasCyrillic = (s: string) => /[а-яё]/i.test(s || '');
 
     try {
-      const results = await Promise.all(
-        queries.map((q) => soundcloud.search(q, 14).catch(() => [] as DbTrack[]))
-      );
+      const [searchResults, relatedResults] = await Promise.all([
+        Promise.all(queries.map((q) => soundcloud.search(q, 16).catch(() => [] as DbTrack[]))),
+        Promise.all(scSeeds.map((seed) => soundcloud.getRelatedTracks(seed.sourceUrl!, 14).catch(() => [] as DbTrack[])))
+      ]);
+
+      const allLists: Array<{ list: DbTrack[]; isTaste: boolean }> = [
+        ...searchResults.map((list, idx) => ({ list, isTaste: idx >= 5 })),
+        ...relatedResults.map((list) => ({ list, isTaste: true }))
+      ];
+
       const seen = new Set<string>();
       const artistCount = new Map<string, number>();
-      const pool: Array<{ track: DbTrack; score: number }> = [];
+      const freshPool: Array<{ track: DbTrack; score: number }> = [];
+      const repeatPool: Array<{ track: DbTrack; score: number }> = [];
 
-      for (let qi = 0; qi < results.length; qi++) {
-        const isTasteQuery = qi >= 5;
-        for (const t of results[qi]) {
+      for (const { list, isTaste } of allLists) {
+        for (const t of list) {
           if (!t || !t.sourceUrl || !t.title) continue;
           if ((t.duration || 0) < 45 || (t.duration || 0) > 420) continue;
           if (soundcloud.isUrlKnownSnipped(t.sourceUrl)) continue;
@@ -589,32 +643,45 @@ function registerIpcHandlers(): void {
 
           const trackArtists = splitCollab(t.artist).map((x) => x.toLowerCase());
           const matchesTaste = trackArtists.some((a) => userArtistSet.has(a));
-          const ruBonus = hasCyrillic(t.title) || hasCyrillic(t.artist) ? 1_200_000 : 0;
-          if (!ruBonus && !matchesTaste && !isTasteQuery) continue;
+          const ruBonus = hasCyrillic(t.title) || hasCyrillic(t.artist) ? 900_000 : 0;
+          if (!ruBonus && !matchesTaste && !isTaste) continue;
 
           seen.add(key);
           artistCount.set(normArtist, (artistCount.get(normArtist) || 0) + 1);
 
           const plays = t.playbackCount || t.popularity || 0;
-          const repeatPenalty = prevShownIds.has(t.id) ? -4_500_000 : 0;
-          const jitter = Math.random() * 1_600_000;
+          const jitter = Math.random() * 5_500_000;
           const score =
-            (t.coverUrl ? 1_500_000 : 0) +
+            (t.coverUrl ? 1_200_000 : 0) +
             ruBonus +
-            (matchesTaste ? 1_400_000 : isTasteQuery ? 800_000 : 0) +
-            Math.min(plays, 4_000_000) +
-            repeatPenalty +
+            (matchesTaste ? 1_100_000 : isTaste ? 850_000 : 0) +
+            Math.min(plays, 2_500_000) +
             jitter;
-          pool.push({ track: t, score });
+
+          if (prevShownIds.has(t.id)) {
+            repeatPool.push({ track: t, score: score - 10_000_000 });
+          } else {
+            freshPool.push({ track: t, score });
+          }
         }
       }
 
-      pool.sort((a, b) => b.score - a.score);
-      const finalTracks = pool.slice(0, 20).map((p) => p.track);
-      if (finalTracks.length > 0) {
-        viralTiktokCache = { at: now, sig: tasteSig, tracks: finalTracks };
+      freshPool.sort((a, b) => b.score - a.score);
+      repeatPool.sort((a, b) => b.score - a.score);
+
+      // Pick fresh tracks first (with slight top-bucket shuffle so order stays lively), only fall back to repeats if < 20 fresh
+      const topFresh = freshPool.slice(0, 32).sort(() => Math.random() - 0.5);
+      const picked = [...topFresh.slice(0, 20), ...repeatPool].slice(0, 20).map((p) => p.track);
+
+      if (picked.length > 0) {
+        viralTiktokCache = { at: now, sig: tasteSig, tracks: picked };
+        const nextHistory = [
+          ...picked.map((t) => t.id),
+          ...persistedHistory.filter((id) => !picked.some((t) => t.id === id))
+        ].slice(0, 90);
+        writeViralHistory(nextHistory);
       }
-      return finalTracks;
+      return picked;
     } catch {
       return viralTiktokCache?.tracks || [];
     }
@@ -1098,6 +1165,20 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('artist:avatar', async (_, artistName: string) => {
     return soundcloud.getArtistAvatar(artistName).catch(() => null);
+  });
+
+  ipcMain.handle('tracks:hydratePlays', async (_, items: Array<{ id: string; sourceUrl: string }>) => {
+    const resolved = await soundcloud.hydrateMissingPlays(items || []).catch(() => ({} as Record<string, number>));
+    for (const [trackId, plays] of Object.entries(resolved)) {
+      if (plays > 0) {
+        try {
+          db.updateTrackPlaybackCount(trackId, plays);
+        } catch {
+          // ignore DB error
+        }
+      }
+    }
+    return resolved;
   });
 
   const isAllowedImageFile = (filePath?: string | null): boolean => {

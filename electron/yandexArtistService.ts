@@ -210,6 +210,7 @@ export async function fetchYandexArtistAlbums(artistName: string, limit = 36): P
         kind: isSingle ? 'release' : 'album',
         coverUrl: ymCover(a.coverUri || a.ogImage),
         year: a.year ? String(a.year) : a.releaseDate ? String(a.releaseDate).slice(0, 4) : '',
+        releaseDate: a.releaseDate ? String(a.releaseDate).slice(0, 10) : a.year ? `${a.year}-01-01` : '',
         trackCount: tc || 1,
         playbackCount: 0,
         tracks: []

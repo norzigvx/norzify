@@ -581,7 +581,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   bloom: 'soft',
   coverBloom: true,
   coverBloomStrength: 0.3,
-  lyricsAnim: 'kinetic',
+  lyricsAnim: 'words',
   uiScale: 0.95,
   fontSize: 'md',
   fontFamily: 'montserrat',
@@ -688,6 +688,14 @@ function loadSettings(): AppSettings {
           dirty = true;
         }
         localStorage.setItem('norzify_progress_v34_migrated', '1');
+      }
+      // One-time migration to word-by-word lyrics animation by default (instead of per-letter kinetic)
+      if (!localStorage.getItem('norzify_lyrics_words_v44_migrated')) {
+        if (parsed.lyricsAnim === 'kinetic') {
+          parsed.lyricsAnim = 'words';
+          dirty = true;
+        }
+        localStorage.setItem('norzify_lyrics_words_v44_migrated', '1');
       }
       if (dirty) {
         persistSettingsToLocal(parsed);

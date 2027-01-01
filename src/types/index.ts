@@ -137,6 +137,7 @@ export interface ArtistAlbum {
   title: string;
   coverUrl: string | null;
   year: string;
+  releaseDate?: string;
   trackCount: number;
   playbackCount?: number;
   tracks: Track[];
@@ -260,6 +261,7 @@ export interface AppSettings {
   coverBloom: boolean;
   coverBloomStrength: number;
   lyricsAnim: LyricsAnimStyle;
+  lyricsAnimMigratedV2?: boolean;
   uiScale: number;
   fontSize: FontSizeOption;
   fontFamily: FontFamilyOption;
@@ -410,6 +412,7 @@ export interface NorziAPI {
   }>;
   getViralTiktokTracks: (force?: boolean) => Promise<Track[]>;
   getLyrics: (title: string, artist: string, duration: number) => Promise<LyricsResult>;
+  hydrateTrackPlays?: (items: Array<{ id: string; sourceUrl: string }>) => Promise<Record<string, number>>;
   importSpotifyUrl: (
     url: string,
     accountId?: string

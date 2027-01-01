@@ -34,6 +34,42 @@ function formatFollowers(n: number): string {
   return 'Исполнитель';
 }
 
+function getAlbumSortTimestamp(item: ArtistAlbum): number {
+  const candidates: string[] = [];
+  if (item.releaseDate) candidates.push(String(item.releaseDate));
+  if (item.tracks?.length) {
+    for (const tr of item.tracks) {
+      if (tr?.releaseDate) candidates.push(String(tr.releaseDate));
+    }
+  }
+  for (const raw of candidates) {
+    const iso = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (iso) {
+      const ts = Date.UTC(parseInt(iso[1], 10), parseInt(iso[2], 10) - 1, parseInt(iso[3], 10));
+      if (Number.isFinite(ts)) return ts;
+    }
+    const compact = raw.trim().match(/^(\d{4})(\d{2})(\d{2})$/);
+    if (compact) {
+      const ts = Date.UTC(parseInt(compact[1], 10), parseInt(compact[2], 10) - 1, parseInt(compact[3], 10));
+      if (Number.isFinite(ts)) return ts;
+    }
+  }
+  const yrMatch = String(item.year || '').match(/(19|20)\d{2}/);
+  if (yrMatch) {
+    return Date.UTC(parseInt(yrMatch[0], 10), 0, 1);
+  }
+  return 0;
+}
+
+function sortByNewestFirst(items: ArtistAlbum[]): ArtistAlbum[] {
+  return [...items].sort((a, b) => {
+    const ta = getAlbumSortTimestamp(a);
+    const tb = getAlbumSortTimestamp(b);
+    if (tb !== ta) return tb - ta;
+    return (Number(b.playbackCount) || 0) - (Number(a.playbackCount) || 0);
+  });
+}
+
 function normalizeTitleKey(title: string, artist?: string): string {
   let s = (title || '').toLowerCase().replace(/ё/g, 'е');
   if (artist) {
@@ -470,15 +506,17 @@ export const ArtistView: React.FC = () => {
     const allItems = activeArtistProfile.albums || [];
     if (allItems.length === 0) return;
 
-    const albs: ArtistAlbum[] = [];
-    const rels: ArtistAlbum[] = [];
+    const albsRaw: ArtistAlbum[] = [];
+    const relsRaw: ArtistAlbum[] = [];
     for (const item of allItems) {
       const isRel =
         item.kind === 'release' ||
         (item.kind !== 'album' && (item.trackCount <= 1 || (item.tracks?.length === 1 && item.trackCount <= 1)));
-      if (isRel) rels.push(item);
-      else albs.push(item);
+      if (isRel) relsRaw.push(item);
+      else albsRaw.push(item);
     }
+    const albs = sortByNewestFirst(albsRaw);
+    const rels = sortByNewestFirst(relsRaw);
 
     const targets: ArtistAlbum[] = [];
     const aPages = Math.max(1, Math.ceil(albs.length / PAGE_SIZE));
@@ -626,7 +664,7 @@ export const ArtistView: React.FC = () => {
     return dedupTracksClient(sorted, profile.name);
   }, [profile.tracks, profile.name]);
 
-  // Split into Albums (multi-track) and Releases (singles, or fallback to artist's individual tracks)
+  // Split into Albums (multi-track) and Releases (singles, or fallback to artist's individual tracks) — strictly newest first!
   const { albumsOnly, releasesOnly } = useMemo(() => {
     const albs: ArtistAlbum[] = [];
     const rels: ArtistAlbum[] = [];
@@ -646,13 +684,17 @@ export const ArtistView: React.FC = () => {
           kind: 'release',
           coverUrl: tr.coverUrl,
           year: tr.releaseDate ? String(tr.releaseDate).slice(0, 4) : '',
+          releaseDate: tr.releaseDate ? String(tr.releaseDate).slice(0, 10) : '',
           trackCount: 1,
           playbackCount: Number(tr.playbackCount) || 0,
           tracks: [tr]
         });
       }
     }
-    return { albumsOnly: albs, releasesOnly: rels };
+    return {
+      albumsOnly: sortByNewestFirst(albs),
+      releasesOnly: sortByNewestFirst(rels)
+    };
   }, [profile.albums, sortedArtistTracks]);
 
   const albumsTotalPages = Math.max(1, Math.ceil(albumsOnly.length / PAGE_SIZE));
@@ -830,280 +872,335 @@ export const ArtistView: React.FC = () => {
   );
 
   return (
-    <div className="h-full overflow-y-auto py-6 space-y-8 sidebar-safe-pad-x">
-      {/* Top Bar: Back Button */}
-      <div className="flex items-center justify-between gap-3 -mb-3">
-        <button
-          type="button"
-          onClick={() => setActiveView('search')}
-          className={`h-9 inline-flex items-center gap-2 px-3.5 rounded-xl backdrop-blur-xl border text-xs font-semibold transition-colors cursor-pointer ${
-            isLightTheme
-              ? 'bg-black/[0.05] hover:bg-black/[0.10] border-black/[0.10] text-zinc-900'
-              : 'bg-white/[0.06] hover:bg-white/[0.12] border-white/[0.10] text-zinc-200 hover:text-white'
-          }`}
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Назад</span>
-        </button>
-      </div>
-
-      {/* ==================== ARTIST HERO: FULL-WIDTH CRISP BANNER BEHIND 3D PORTRAIT CARD + DUAL BLOOM ==================== */}
+    <div className="h-full overflow-y-auto pb-10">
+      {/* ==================== FULL-BLEED TOP ARTIST HERO (FADING SEAMLESSLY INTO ANY THEME + 3D AVATAR ON RIGHT) ==================== */}
       <motion.section
-        initial={{ opacity: 0, y: 12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-        className="relative shrink-0"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+        className="relative w-full min-h-[340px] sm:min-h-[395px] lg:min-h-[435px] flex flex-col justify-between overflow-visible shrink-0"
       >
-        {/* Dual Bloom Layer BEHIND the banner panel: cover bloom (left) + banner bloom (right) — toggleable in Settings */}
+        {/* Optional Ambient Theme/Cover Bloom behind the full-bleed banner (off on Minimal / Spotify / SC / YM) */}
         {showArtistBloom && (
           <div
             aria-hidden="true"
-            className="absolute -inset-2 rounded-[36px] pointer-events-none blur-2xl"
+            className="absolute inset-x-0 -top-6 h-[112%] pointer-events-none blur-3xl opacity-55"
             style={{
-              background: `radial-gradient(ellipse 46% 90% at 16% 50%, ${bloomRgba(bloomColor, isLightTheme ? 0.32 : 0.48)} 0%, transparent 72%), radial-gradient(ellipse 62% 95% at 74% 50%, ${bloomRgba(bannerBloomColor, isLightTheme ? 0.28 : 0.44)} 0%, transparent 74%)`
+              background: `radial-gradient(ellipse 52% 72% at 24% 48%, ${bloomRgba(bloomColor, isLightTheme ? 0.22 : 0.42)} 0%, transparent 72%), radial-gradient(ellipse 56% 78% at 78% 42%, ${bloomRgba(bannerBloomColor, isLightTheme ? 0.18 : 0.38)} 0%, transparent 74%)`
             }}
           />
         )}
 
-        {/* Full-Width Banner Panel sitting behind the portrait card */}
+        {/* Full-Bleed Edge-to-Edge Banner Layer with Smooth Bottom Alpha Dissolve into Page Background */}
         <div
+          aria-hidden="true"
+          className="absolute inset-0 overflow-hidden pointer-events-none select-none"
           style={{
-            boxShadow: showArtistBloom
-              ? isLightTheme
-                ? `0 20px 54px rgba(0,0,0,0.10), -18px 0 46px ${bloomRgba(bloomColor, 0.22)}, 18px 0 46px ${bloomRgba(bannerBloomColor, 0.20)}`
-                : `0 26px 68px rgba(0,0,0,0.65), -20px 0 54px ${bloomRgba(bloomColor, 0.30)}, 20px 0 54px ${bloomRgba(bannerBloomColor, 0.28)}`
-              : isLightTheme
-                ? '0 18px 46px rgba(0,0,0,0.10)'
-                : '0 24px 60px rgba(0,0,0,0.62)'
+            WebkitMaskImage:
+              'linear-gradient(180deg, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 52%, rgba(0,0,0,0.68) 74%, rgba(0,0,0,0.22) 90%, rgba(0,0,0,0) 100%)',
+            maskImage:
+              'linear-gradient(180deg, rgba(0,0,0,1) 0%, rgba(0,0,0,1) 52%, rgba(0,0,0,0.68) 74%, rgba(0,0,0,0.22) 90%, rgba(0,0,0,0) 100%)'
           }}
-          className={`relative rounded-[30px] overflow-hidden border p-4 sm:p-5 flex flex-col md:flex-row items-stretch gap-5 ${
-            isLightTheme ? 'border-black/[0.10] bg-zinc-200/80' : 'border-white/[0.11] bg-[#0b0b11]/90'
-          }`}
         >
-          {/* Crisp Background Banner Photo (NO blur, proportional scaling without stretching) */}
           {hasRealBanner ? (
             <img
               src={profile.bannerUrl!}
               alt={profile.name}
               onError={() => setBannerLoadFailed(true)}
-              className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+              className="w-full h-full object-cover object-center scale-[1.01]"
+            />
+          ) : profile.avatarUrl ? (
+            <img
+              src={profile.avatarUrl}
+              alt=""
+              className="w-full h-full object-cover object-center scale-[1.06] opacity-85"
             />
           ) : (
-            profile.avatarUrl && (
-              <img
-                src={profile.avatarUrl}
-                alt=""
-                className="absolute inset-0 w-full h-full object-cover object-center opacity-85 pointer-events-none select-none"
-              />
-            )
+            <div
+              className={`w-full h-full ${isLightTheme ? 'bg-zinc-200/70' : 'bg-zinc-900/75'}`}
+            />
           )}
 
-          {/* Strengthened Black-to-Transparent Gradient over the Banner */}
+          {/* Theme-aware directional readability scrim so title & controls always stay razor sharp */}
           <div
-            aria-hidden="true"
             data-keep-gradient="true"
-            className="absolute inset-0 pointer-events-none"
+            className="absolute inset-0"
             style={{
-              background:
-                'linear-gradient(180deg, rgba(0,0,0,0.22) 0%, rgba(0,0,0,0.40) 42%, rgba(0,0,0,0.92) 100%), linear-gradient(90deg, rgba(0,0,0,0.52) 0%, rgba(0,0,0,0.16) 38%, rgba(0,0,0,0.12) 100%)'
+              background: isLightTheme
+                ? 'linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.24) 44%, rgba(255,255,255,0.88) 84%, rgba(255,255,255,0.96) 100%), linear-gradient(90deg, rgba(255,255,255,0.58) 0%, rgba(255,255,255,0.16) 52%, rgba(255,255,255,0.06) 100%)'
+                : 'linear-gradient(180deg, rgba(0,0,0,0.34) 0%, rgba(0,0,0,0.18) 38%, rgba(0,0,0,0.72) 78%, rgba(0,0,0,0.92) 100%), linear-gradient(90deg, rgba(0,0,0,0.72) 0%, rgba(0,0,0,0.28) 52%, rgba(0,0,0,0.12) 100%)'
             }}
           />
+        </div>
 
-          {/* LEFT: Interactive 3D Portrait Artist Card (edge bloom + tilt + click to open Cosmic 3D Modal) */}
+        {/* Hero Top Row: Back Button & Compact Stats */}
+        <div className="relative z-10 flex items-center justify-between gap-3 pt-5 sidebar-safe-pad-x">
           <button
             type="button"
-            onClick={() => setCosmicCardOpen(true)}
-            onMouseMove={(e) => {
-              if (!allowCardTilt) return;
-              const r = e.currentTarget.getBoundingClientRect();
-              const px = (e.clientX - r.left) / r.width;
-              const py = (e.clientY - r.top) / r.height;
-              setCardTilt({
-                rx: (0.5 - py) * 14,
-                ry: (px - 0.5) * 16,
-                gx: Math.round(px * 100),
-                gy: Math.round(py * 100),
-                active: true
-              });
-            }}
-            onMouseLeave={() => setCardTilt({ rx: 0, ry: 0, gx: 50, gy: 50, active: false })}
-            style={{
-              transform: allowCardTilt
-                ? `perspective(900px) rotateX(${cardTilt.rx}deg) rotateY(${cardTilt.ry}deg) scale(${cardTilt.active ? 1.02 : 1})`
-                : undefined,
-              transition: cardTilt.active
-                ? 'transform 0.12s ease-out, box-shadow 0.2s ease-out'
-                : 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease-out',
-              boxShadow: showArtistBloom
-                ? cardTilt.active
-                  ? `0 24px 52px rgba(0,0,0,0.68), 0 0 38px ${bloomRgba(bloomColor, 0.44)}`
-                  : `0 18px 44px rgba(0,0,0,0.58), 0 0 26px ${bloomRgba(bloomColor, 0.24)}`
-                : '0 18px 44px rgba(0,0,0,0.58)'
-            }}
-            title="Нажмите, чтобы открыть карточку исполнителя"
-            className="group relative z-10 w-full md:w-[232px] lg:w-[254px] h-[296px] sm:h-[316px] shrink-0 rounded-[24px] overflow-hidden border border-white/[0.16] bg-zinc-950 text-left cursor-pointer will-change-transform"
+            onClick={() => setActiveView('search')}
+            className={`h-9 inline-flex items-center gap-2 px-3.5 rounded-full backdrop-blur-xl border text-xs font-semibold transition-colors cursor-pointer ${
+              isLightTheme
+                ? 'bg-white/75 hover:bg-white/95 border-black/[0.12] text-zinc-900 shadow-sm'
+                : 'bg-black/45 hover:bg-black/65 border-white/[0.15] text-zinc-100 hover:text-white'
+            }`}
           >
-            {profile.avatarUrl ? (
-              <img
-                src={profile.avatarUrl}
-                alt={profile.name}
-                className="absolute inset-0 w-full h-full object-cover object-center select-none transition-transform duration-500 group-hover:scale-[1.04]"
-              />
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center bg-zinc-900">
-                <Music2 className="w-14 h-14 text-zinc-600" />
-              </div>
-            )}
-
-            {/* Dynamic Cursor Specular Sheen + Edge Bloom Border */}
-            {showArtistBloom && (
-              <>
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 pointer-events-none transition-opacity duration-200"
-                  style={{
-                    opacity: cardTilt.active ? 1 : 0,
-                    background: `radial-gradient(240px circle at ${cardTilt.gx}% ${cardTilt.gy}%, ${bloomRgba(bloomColor, 0.28)} 0%, transparent 65%)`
-                  }}
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 rounded-[24px] pointer-events-none transition-opacity duration-200"
-                  style={{
-                    opacity: cardTilt.active ? 1 : 0.45,
-                    padding: '1.5px',
-                    background: `radial-gradient(220px circle at ${cardTilt.gx}% ${cardTilt.gy}%, ${bloomRgba(bloomColor, 0.95)}, ${bloomRgba(bloomColor, 0.25)} 55%, rgba(255,255,255,0.10) 100%)`,
-                    WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
-                    WebkitMaskComposite: 'xor',
-                    maskComposite: 'exclude'
-                  }}
-                />
-              </>
-            )}
-
-            {/* Subtle bottom gradient for crisp readability of nickname on the cover */}
-            <div
-              aria-hidden="true"
-              data-keep-gradient="true"
-              className="absolute inset-x-0 bottom-0 h-[58%] pointer-events-none"
-              style={{
-                background:
-                  'linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.48) 46%, rgba(0,0,0,0.92) 100%)'
-              }}
-            />
-
-            {/* Artist Name (max 2 lines) + Official Verified Badge (never wraps to new line) + Followers */}
-            <div className="keep-white absolute inset-x-0 bottom-0 z-10 p-4 sm:p-5 space-y-1.5">
-              <div className="flex items-end gap-1.5 min-w-0">
-                <h1
-                  style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
-                  className="text-lg sm:text-[20px] font-bold tracking-tight leading-[1.14] text-white line-clamp-2 break-words min-w-0"
-                >
-                  {profile.name}
-                </h1>
-                {profile.verified && (
-                  <span className="shrink-0 pb-[3px]">
-                    <VerifiedBadge size={19} />
-                  </span>
-                )}
-              </div>
-              <div className="text-[11px] font-medium text-white/75 flex items-center gap-1.5">
-                <Users className="w-3.5 h-3.5 text-white/70 shrink-0" />
-                <span className="truncate">{formatFollowers(profile.followers)}</span>
-              </div>
-            </div>
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Назад</span>
           </button>
 
-          {/* RIGHT: Content Area on top of the full-width blurred banner */}
-          <div className="relative z-10 flex-1 min-w-0 flex flex-col justify-between py-1 sm:py-1.5 pr-1">
-            {/* Top Row: Compact Stat Chips */}
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-xs font-medium text-white/95">
-                <Music2 className="w-3.5 h-3.5 text-white/80" />
-                <span>{sortedArtistTracks.length} треков</span>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <span
+              className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full backdrop-blur-md border text-xs font-medium ${
+                isLightTheme
+                  ? 'bg-white/75 border-black/[0.10] text-zinc-900'
+                  : 'bg-black/45 border-white/[0.15] text-white/95'
+              }`}
+            >
+              <Music2 className={`w-3.5 h-3.5 ${isLightTheme ? 'text-zinc-700' : 'text-white/80'}`} />
+              <span>{sortedArtistTracks.length} треков</span>
+            </span>
+            {hasAlbums && (
+              <span
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full backdrop-blur-md border text-xs font-medium ${
+                  isLightTheme
+                    ? 'bg-white/75 border-black/[0.10] text-zinc-900'
+                    : 'bg-black/45 border-white/[0.15] text-white/95'
+                }`}
+              >
+                <Disc3 className={`w-3.5 h-3.5 ${isLightTheme ? 'text-zinc-700' : 'text-white/80'}`} />
+                <span>{albumsOnly.length} альб.</span>
               </span>
-              {hasAlbums && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-xs font-medium text-white/95">
-                  <Disc3 className="w-3.5 h-3.5 text-white/80" />
-                  <span>{albumsOnly.length} альб.</span>
+            )}
+          </div>
+        </div>
+
+        {/* Hero Bottom Row: Big Bold Name + Followers + Norzify Controls (LEFT) & Interactive 3D Avatar (RIGHT) */}
+        <div className="relative z-10 mt-auto pt-14 sm:pt-20 pb-7 sidebar-safe-pad-x flex flex-col md:flex-row md:items-end justify-between gap-6">
+          {/* LEFT: Artist Name, Listeners, Bio & Action Controls */}
+          <div className={`min-w-0 flex-1 space-y-3 ${isLightTheme ? '' : 'keep-white'}`}>
+            <div className="flex items-end gap-2.5 min-w-0">
+              <h1
+                style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
+                className={`text-3xl sm:text-5xl lg:text-[54px] font-bold tracking-tight leading-[1.04] line-clamp-2 break-words min-w-0 ${
+                  isLightTheme ? 'text-zinc-950' : 'text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.48)]'
+                }`}
+              >
+                {profile.name}
+              </h1>
+              {profile.verified && (
+                <span className="shrink-0 pb-1.5">
+                  <VerifiedBadge size={25} />
                 </span>
               )}
             </div>
 
-            {/* Bottom Row: Bio + Action Buttons */}
-            <div className="mt-auto pt-6 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-              <div className="min-w-0 max-w-xl">
-                {profile.bio && (
-                  <p className="text-xs leading-relaxed line-clamp-2 text-white/85 drop-shadow-sm">
-                    {profile.bio}
-                  </p>
-                )}
+            <div className="space-y-1.5">
+              <div
+                className={`text-xs sm:text-sm font-semibold flex items-center gap-1.5 ${
+                  isLightTheme ? 'text-zinc-800' : 'text-white/85'
+                }`}
+              >
+                <Users className={`w-3.5 h-3.5 shrink-0 ${isLightTheme ? 'text-zinc-700' : 'text-white/75'}`} />
+                <span className="truncate">{formatFollowers(profile.followers)}</span>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                {sortedArtistTracks.length > 0 && (
-                  <>
-                    <motion.button
-                      whileHover={{ scale: 1.03 }}
-                      whileTap={{ scale: 0.96 }}
-                      onClick={() => playTrack(sortedArtistTracks[0], sortedArtistTracks)}
-                      className="h-11 px-6 rounded-2xl font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors bg-white text-black hover:bg-zinc-200 shadow-lg"
-                    >
-                      <Play className="w-4 h-4 fill-current" />
-                      <span>Слушать</span>
-                    </motion.button>
-
-                    <motion.button
-                      whileHover={{ scale: 1.03 }}
-                      whileTap={{ scale: 0.96 }}
-                      onClick={handleShuffleAll}
-                      className="h-11 px-4 rounded-2xl font-semibold text-xs flex items-center gap-2 border cursor-pointer transition-colors bg-black/45 hover:bg-black/65 backdrop-blur-md border-white/20 text-white"
-                      title="Перемешать треки исполнителя"
-                    >
-                      <Shuffle className="w-3.5 h-3.5" />
-                      <span>Вперемешку</span>
-                    </motion.button>
-                  </>
-                )}
-
-                <motion.button
-                  whileHover={{ scale: 1.03 }}
-                  whileTap={{ scale: 0.96 }}
-                  onClick={() => {
-                    if (!user) {
-                      openAuthModal('login');
-                      setToast('Войдите в аккаунт, чтобы подписываться на исполнителей');
-                      return;
-                    }
-                    const next = isFollowed
-                      ? followed.filter((a) => a.name.toLowerCase() !== profile.name.toLowerCase())
-                      : [
-                          {
-                            name: profile.name,
-                            avatarUrl: profile.avatarUrl || null,
-                            followedAt: Date.now()
-                          },
-                          ...followed
-                        ];
-                    updateSettings({ followedArtists: next });
-                    setToast(
-                      isFollowed ? `Вы отписались от ${profile.name}` : `Вы подписались на ${profile.name}`
-                    );
-                  }}
-                  className={`h-11 px-5 rounded-2xl font-semibold text-xs flex items-center gap-2 transition-colors border backdrop-blur-md cursor-pointer ${
-                    isFollowed
-                      ? 'bg-white/20 border-white/35 text-white hover:bg-white/30'
-                      : 'bg-black/45 border-white/20 text-white hover:bg-black/65'
+              {profile.bio && (
+                <p
+                  className={`text-xs leading-relaxed line-clamp-2 max-w-xl ${
+                    isLightTheme ? 'text-zinc-700' : 'text-white/75'
                   }`}
                 >
-                  {isFollowed ? <Check className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
-                  <span>{isFollowed ? 'Вы подписаны' : 'Подписаться'}</span>
-                </motion.button>
-              </div>
+                  {profile.bio}
+                </p>
+              )}
             </div>
+
+            {/* Action Buttons Row (Norzify style adapted cleanly for ALL themes) */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-1.5">
+              {sortedArtistTracks.length > 0 && (
+                <>
+                  <motion.button
+                    whileHover={{ scale: 1.03 }}
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => playTrack(sortedArtistTracks[0], sortedArtistTracks)}
+                    style={
+                      isLightTheme
+                        ? {
+                            backgroundColor: '#111113',
+                            color: '#ffffff',
+                            ...(showArtistBloom
+                              ? { boxShadow: `0 10px 28px ${bloomRgba(bloomColor, 0.24)}` }
+                              : {})
+                          }
+                        : showArtistBloom
+                          ? { boxShadow: `0 10px 30px ${bloomRgba(bloomColor, 0.36)}` }
+                          : undefined
+                    }
+                    className={`h-11 px-6 rounded-full font-bold text-xs flex items-center gap-2 cursor-pointer transition-colors shadow-lg ${
+                      isLightTheme
+                        ? 'hover:opacity-90'
+                        : 'bg-white text-black hover:bg-zinc-200'
+                    }`}
+                  >
+                    <Play className="w-4 h-4 fill-current" />
+                    <span>Слушать</span>
+                  </motion.button>
+
+                  <motion.button
+                    whileHover={{ scale: 1.04 }}
+                    whileTap={{ scale: 0.95 }}
+                    onClick={handleShuffleAll}
+                    className={`h-11 px-4 rounded-full font-semibold text-xs flex items-center gap-2 border backdrop-blur-md cursor-pointer transition-colors ${
+                      isLightTheme
+                        ? 'bg-white/80 hover:bg-white border-black/[0.14] text-zinc-900 shadow-sm'
+                        : 'bg-white/[0.09] hover:bg-white/[0.16] border-white/[0.18] text-white'
+                    }`}
+                    title="Перемешать треки исполнителя"
+                  >
+                    <Shuffle className="w-3.5 h-3.5" />
+                    <span>Вперемешку</span>
+                  </motion.button>
+                </>
+              )}
+
+              <motion.button
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.96 }}
+                onClick={() => {
+                  if (!user) {
+                    openAuthModal('login');
+                    setToast('Войдите в аккаунт, чтобы подписываться на исполнителей');
+                    return;
+                  }
+                  const next = isFollowed
+                    ? followed.filter((a) => a.name.toLowerCase() !== profile.name.toLowerCase())
+                    : [
+                        {
+                          name: profile.name,
+                          avatarUrl: profile.avatarUrl || null,
+                          followedAt: Date.now()
+                        },
+                        ...followed
+                      ];
+                  updateSettings({ followedArtists: next });
+                  setToast(
+                    isFollowed ? `Вы отписались от ${profile.name}` : `Вы подписались на ${profile.name}`
+                  );
+                }}
+                className={`h-11 px-5 rounded-full font-semibold text-xs flex items-center gap-2 transition-colors border backdrop-blur-md cursor-pointer ${
+                  isLightTheme
+                    ? isFollowed
+                      ? 'bg-zinc-900/12 border-zinc-900/30 text-zinc-950 hover:bg-zinc-900/18'
+                      : 'bg-white/80 hover:bg-white border-black/[0.14] text-zinc-900 shadow-sm'
+                    : isFollowed
+                      ? 'bg-white/20 border-white/35 text-white hover:bg-white/28'
+                      : 'bg-white/[0.09] hover:bg-white/[0.16] border-white/[0.18] text-white'
+                }`}
+              >
+                {isFollowed ? <Check className="w-4 h-4" /> : <Bell className="w-4 h-4" />}
+                <span>{isFollowed ? 'Вы подписаны' : 'Подписаться'}</span>
+              </motion.button>
+
+              <motion.button
+                type="button"
+                whileHover={{ scale: 1.05 }}
+                whileTap={{ scale: 0.94 }}
+                onClick={() => {
+                  navigator.clipboard?.writeText(profile.name).catch(() => {});
+                  setToast(`Скопировано: ${profile.name}`);
+                }}
+                title="Скопировать имя исполнителя"
+                className={`w-11 h-11 rounded-full border backdrop-blur-md flex items-center justify-center transition-colors cursor-pointer ${
+                  isLightTheme
+                    ? 'bg-white/80 hover:bg-white border-black/[0.14] text-zinc-800 shadow-sm'
+                    : 'bg-white/[0.09] hover:bg-white/[0.16] border-white/[0.18] text-white/90 hover:text-white'
+                }`}
+              >
+                <Copy className="w-4 h-4" />
+              </motion.button>
+            </div>
+          </div>
+
+          {/* RIGHT: Interactive 3D Artist Avatar Card (click to open Cosmic 3D Card Modal) */}
+          <div className="shrink-0 flex items-end justify-start md:justify-end">
+            <button
+              type="button"
+              onClick={() => setCosmicCardOpen(true)}
+              onMouseMove={(e) => {
+                if (!allowCardTilt) return;
+                const r = e.currentTarget.getBoundingClientRect();
+                const px = (e.clientX - r.left) / r.width;
+                const py = (e.clientY - r.top) / r.height;
+                setCardTilt({
+                  rx: (0.5 - py) * 14,
+                  ry: (px - 0.5) * 16,
+                  gx: Math.round(px * 100),
+                  gy: Math.round(py * 100),
+                  active: true
+                });
+              }}
+              onMouseLeave={() => setCardTilt({ rx: 0, ry: 0, gx: 50, gy: 50, active: false })}
+              style={{
+                transform: allowCardTilt
+                  ? `perspective(900px) rotateX(${cardTilt.rx}deg) rotateY(${cardTilt.ry}deg) scale(${cardTilt.active ? 1.03 : 1})`
+                  : undefined,
+                transition: cardTilt.active
+                  ? 'transform 0.12s ease-out, box-shadow 0.2s ease-out'
+                  : 'transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.35s ease-out',
+                boxShadow: showArtistBloom
+                  ? cardTilt.active
+                    ? `0 22px 48px rgba(0,0,0,0.58), 0 0 36px ${bloomRgba(bloomColor, 0.44)}`
+                    : `0 16px 38px rgba(0,0,0,0.48), 0 0 24px ${bloomRgba(bloomColor, 0.24)}`
+                  : isLightTheme
+                    ? '0 16px 38px rgba(0,0,0,0.16)'
+                    : '0 18px 42px rgba(0,0,0,0.55)'
+              }}
+              title="Нажмите, чтобы открыть карточку исполнителя"
+              className={`group relative w-[136px] h-[136px] sm:w-[164px] sm:h-[164px] lg:w-[184px] lg:h-[184px] rounded-[26px] overflow-hidden border bg-zinc-950 cursor-pointer will-change-transform ${
+                isLightTheme ? 'border-black/[0.14]' : 'border-white/[0.18]'
+              }`}
+            >
+              {profile.avatarUrl ? (
+                <img
+                  src={profile.avatarUrl}
+                  alt={profile.name}
+                  className="w-full h-full object-cover object-center select-none transition-transform duration-500 group-hover:scale-[1.06]"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-zinc-900">
+                  <Music2 className="w-12 h-12 text-zinc-600" />
+                </div>
+              )}
+
+              {showArtistBloom && (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 pointer-events-none transition-opacity duration-200"
+                    style={{
+                      opacity: cardTilt.active ? 1 : 0,
+                      background: `radial-gradient(200px circle at ${cardTilt.gx}% ${cardTilt.gy}%, ${bloomRgba(bloomColor, 0.30)} 0%, transparent 65%)`
+                    }}
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 rounded-[26px] pointer-events-none transition-opacity duration-200"
+                    style={{
+                      opacity: cardTilt.active ? 1 : 0.45,
+                      padding: '1.5px',
+                      background: `radial-gradient(190px circle at ${cardTilt.gx}% ${cardTilt.gy}%, ${bloomRgba(bloomColor, 0.95)}, ${bloomRgba(bloomColor, 0.25)} 55%, rgba(255,255,255,0.10) 100%)`,
+                      WebkitMask: 'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                      WebkitMaskComposite: 'xor',
+                      maskComposite: 'exclude'
+                    }}
+                  />
+                </>
+              )}
+            </button>
           </div>
         </div>
       </motion.section>
+
+      <div className="space-y-8 sidebar-safe-pad-x pt-4">
 
       {/* ==================== ALBUMS (LEFT, HIDDEN IF EMPTY) & RELEASES (RIGHT) — 3 PER PAGE ==================== */}
       {(hasAlbums || hasReleases) && (
@@ -1503,6 +1600,8 @@ export const ArtistView: React.FC = () => {
           </AnimatePresence>,
           document.body
         )}
+
+      </div>
 
       {/* ==================== COSMIC 3D ARTIST CARD SHOWCASE MODAL ==================== */}
       <ArtistCosmicCardModal

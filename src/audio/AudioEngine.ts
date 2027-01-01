@@ -412,9 +412,11 @@ export class AudioEngine {
     if (!this.decks) return;
     const audio = this.decks[this.activeIdx].audio;
     const dur = Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : this.fallbackDuration;
-    if (dur > 0 && Number.isFinite(seconds)) {
-      const maxSeek = dur > 1 ? dur - 0.15 : dur;
-      const clamped = Math.max(0, Math.min(maxSeek, seconds));
+    if (Number.isFinite(seconds) && seconds >= 0) {
+      const clamped =
+        dur > 0
+          ? Math.max(0, Math.min(dur > 2 ? dur - 0.5 : Math.max(0, dur - 0.15), seconds))
+          : Math.max(0, seconds);
       this.seekingTarget = { time: clamped, until: Date.now() + 900 };
       try {
         audio.currentTime = clamped;
@@ -431,6 +433,23 @@ export class AudioEngine {
     }
     const t = this.decks[this.activeIdx].audio.currentTime;
     return Number.isFinite(t) ? t : 0;
+  }
+
+  getDuration(): number {
+    if (!this.decks) return this.fallbackDuration || 0;
+    const d = this.decks[this.activeIdx].audio.duration;
+    return Number.isFinite(d) && d > 0 ? d : this.fallbackDuration || 0;
+  }
+
+  getPlaybackRate(): number {
+    return Number.isFinite(this.playbackRate) && this.playbackRate > 0 ? this.playbackRate : 1;
+  }
+
+  getOutputLatency(): number {
+    if (!this.ctx) return 0;
+    const base = Number((this.ctx as any).baseLatency) || 0;
+    const out = Number((this.ctx as any).outputLatency) || 0;
+    return Math.max(0, Math.min(0.35, base + out));
   }
 
   setVolume(v: number): void {

@@ -23,7 +23,7 @@ export const SyncedLyrics: React.FC<SyncedLyricsProps> = ({
   syncOffset = 0
 }) => {
   const { currentTrack, currentTime, duration, isPlaying, seek, coverBloomColor, settings } = usePlayerStore();
-  const lyricsAnim: LyricsAnimStyle = settings.lyricsAnim || 'kinetic';
+  const lyricsAnim: LyricsAnimStyle = settings.lyricsAnim || 'words';
   const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [liveTime, setLiveTime] = useState(() => audioEngine.getCurrentTime() || currentTime);
@@ -62,8 +62,9 @@ export const SyncedLyrics: React.FC<SyncedLyricsProps> = ({
     setLyrics(null);
     lineRefs.current = [];
 
+    const resolvedDur = Math.round(audioEngine.getDuration() || currentTrack.duration || duration || 0);
     window.norzi
-      .getLyrics(currentTrack.title, currentTrack.artist, currentTrack.duration || duration || 0)
+      .getLyrics(currentTrack.title, currentTrack.artist, resolvedDur)
       .then((res) => {
         if (!cancelled) {
           setLyrics(res);
@@ -82,8 +83,11 @@ export const SyncedLyrics: React.FC<SyncedLyricsProps> = ({
     };
   }, [currentTrack?.id]);
 
-  // Apply user syncOffset + 0.16s visual lead to compensate WebAudio buffer latency so words land on the beat
-  const effectiveTime = liveTime + syncOffset + 0.16;
+  // Compensate visual scroll/render latency & WebAudio output buffer so active lines & words land ON the beat (never lagging behind)
+  const outputLatency = audioEngine.getOutputLatency();
+  const playbackRate = audioEngine.getPlaybackRate();
+  const visualLead = Math.max(0.12, 0.28 - outputLatency * 0.5) * playbackRate;
+  const effectiveTime = liveTime + syncOffset + visualLead;
 
   const activeIndex = useMemo(() => {
     if (!lyrics?.synced || lyrics.lines.length === 0) return -1;
@@ -189,7 +193,7 @@ export const SyncedLyrics: React.FC<SyncedLyricsProps> = ({
         className={`h-full overflow-y-auto px-7 py-10 space-y-3 ${isCentered ? 'text-center' : 'text-left'}`}
       >
         <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-500 mb-3">
-          Обычный текст (без таймкодов)
+          Текст песни{lyrics.source ? ` · ${lyrics.source}` : ''}
         </div>
         {lyrics.plainText.split(/\r?\n/).map((line, i) => (
           <motion.p
@@ -242,9 +246,10 @@ export const SyncedLyrics: React.FC<SyncedLyricsProps> = ({
           const distance = Math.abs(idx - activeIndex);
 
           const nextTime = lyrics.lines[idx + 1]?.time ?? (duration || line.time + 4);
-          // Snappy vocal phrase sweep that finishes cleanly before the next line
-          const rawDur = Math.max(0.45, nextTime - line.time);
-          const phraseDur = Math.max(0.45, Math.min(rawDur * 0.86, Math.max(0.9, line.text.length * 0.068)));
+          // Tight vocal phrase timing calibrated to line duration and playback rate
+          const rawDur = Math.max(0.4, nextTime - line.time);
+          const estSpeechDur = Math.max(0.75, (line.text.length * 0.056) / playbackRate);
+          const phraseDur = Math.max(0.4, Math.min(rawDur * 0.84, estSpeechDur));
           const lineProgress = isActive
             ? Math.max(0, Math.min(1, (effectiveTime - line.time) / phraseDur))
             : isPast
@@ -295,7 +300,7 @@ export const SyncedLyrics: React.FC<SyncedLyricsProps> = ({
                 y: isActive && lyricsAnim === 'fade-up' ? -2 : 0,
                 opacity: isActive ? 1 : isPast ? 0.24 : distance === 1 ? 0.48 : 0.24
               }}
-              transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
               style={{
                 transformOrigin: isCentered ? 'center center' : 'left center',
                 filter: !isActive && distance >= 2 ? 'blur(0.75px)' : 'blur(0px)'
@@ -360,22 +365,23 @@ export const SyncedLyrics: React.FC<SyncedLyricsProps> = ({
                   }`}
                 >
                   {words.map((word, wIdx) => {
-                    const wordPos = lineProgress * (words.length + 0.8) - wIdx;
-                    const lit = smoothstep(wordPos / 1.15);
+                    // Start lighting word 0 right at line onset so words never feel behind the vocals
+                    const wordPos = lineProgress * (words.length + 0.35) - wIdx + 0.28;
+                    const lit = smoothstep(wordPos / 0.92);
                     const crest = Math.sin(lit * Math.PI);
-                    const liftY = -3.2 * crest - 0.8 * lit;
-                    const scale = 1 + 0.08 * crest;
+                    const liftY = -2.8 * crest - 0.6 * lit;
+                    const scale = 1 + 0.065 * crest;
                     return (
                       <span
                         key={wIdx}
                         style={{
                           display: 'inline-block',
-                          opacity: 0.32 + 0.68 * lit,
+                          opacity: 0.36 + 0.64 * lit,
                           color: '#FFFFFF',
                           transform: `translate3d(0, ${liftY.toFixed(2)}px, 0) scale(${scale.toFixed(3)})`,
                           textShadow:
                             lit > 0.25
-                              ? `0 0 ${(22 * lit).toFixed(1)}px ${coverBloomColor || 'rgba(255,255,255,0.6)'}`
+                              ? `0 0 ${(20 * lit).toFixed(1)}px ${coverBloomColor || 'rgba(255,255,255,0.6)'}`
                               : 'none',
                           willChange: 'transform, opacity'
                         }}

@@ -32,6 +32,7 @@ export interface ArtistAlbum {
   kind?: 'album' | 'release';
   coverUrl: string | null;
   year: string;
+  releaseDate?: string;
   trackCount: number;
   playbackCount?: number;
   tracks: DbTrack[];
@@ -199,6 +200,7 @@ export class SoundCloudService {
   private inFlightResolve = new Map<string, Promise<ResolvedStream>>();
   private artistAvatarCache = new Map<string, { url: string | null; expiresAt: number }>();
   private trackPlaysByTitle = new Map<string, number>();
+  private hydratedPlaysByUrl = new Map<string, number>();
   private proxyService?: ProxyService;
 
   getCachedPlaysByTitle(artist: string, title: string): number {
@@ -781,12 +783,15 @@ export class SoundCloudService {
         const rawCover = setItem.artwork_url || setTracks[0]?.coverUrl || null;
         const sumPlays = setTracks.reduce((acc, t) => acc + (Number(t.playbackCount) || 0), 0);
         const totalCnt = Number(setItem.track_count) || setTracks.length;
+        const rawRel = setItem.release_date || setItem.display_date || setItem.created_at || '';
+        const relIso = rawRel ? String(rawRel).slice(0, 10) : '';
         albums.push({
           id: `sc_alb_${aid}`,
           title: String(setItem.title || 'Album').trim(),
           kind: totalCnt <= 1 ? 'release' : 'album',
           coverUrl: rawCover ? String(rawCover).replace('-large.', '-t500x500.') : null,
-          year: setItem.created_at ? String(setItem.created_at).slice(0, 4) : '',
+          year: relIso ? relIso.slice(0, 4) : '',
+          releaseDate: relIso,
           trackCount: Math.max(Number(setItem.track_count) || 0, setTracks.length),
           playbackCount: sumPlays > 0 ? sumPlays : Number(setItem.playback_count) || 0,
           tracks: setTracks
@@ -1195,5 +1200,84 @@ export class SoundCloudService {
     const cached = this.streamCache.get(sourceUrl);
     if (cached && cached.expiresAt > Date.now()) return;
     this.resolveStream(sourceUrl).catch(() => {});
+  }
+
+  /**
+   * Resolves real SoundCloud playback_count for tracks whose stored playbackCount is 0/missing.
+   * Checks API /resolve first, then falls back to page HTML metadata if API omits playback_count.
+   */
+  async hydrateMissingPlays(
+    items: Array<{ id: string; sourceUrl: string }>
+  ): Promise<Record<string, number>> {
+    const out: Record<string, number> = {};
+    if (!Array.isArray(items) || items.length === 0) return out;
+    const cid = await this.ensureClientId();
+    const pending: Array<{ id: string; sourceUrl: string }> = [];
+
+    for (const it of items.slice(0, 24)) {
+      if (!it?.id || !it?.sourceUrl || !/^https?:\/\/(?:www\.|m\.)?soundcloud\.com\//i.test(it.sourceUrl)) {
+        continue;
+      }
+      const cached = this.hydratedPlaysByUrl.get(it.sourceUrl);
+      if (cached !== undefined) {
+        if (cached > 0) out[it.id] = cached;
+        continue;
+      }
+      pending.push(it);
+    }
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < pending.length) {
+        const it = pending[cursor++];
+        let plays = 0;
+        try {
+          if (cid) {
+            const res = await this.scFetch(
+              `https://api-v2.soundcloud.com/resolve?url=${encodeURIComponent(it.sourceUrl)}&client_id=${cid}`,
+              { signal: AbortSignal.timeout(4500) }
+            );
+            if (res.ok) {
+              const json: any = await res.json();
+              plays = Number(json?.playback_count) || 0;
+              if (plays <= 0 && json?.id) {
+                const trRes = await this.scFetch(
+                  `https://api-v2.soundcloud.com/tracks/${json.id}?client_id=${cid}`,
+                  { signal: AbortSignal.timeout(4000) }
+                ).catch(() => null);
+                if (trRes && trRes.ok) {
+                  const tj: any = await trRes.json();
+                  plays = Number(tj?.playback_count) || 0;
+                }
+              }
+            }
+          }
+          if (plays <= 0) {
+            const htmlRes = await this.scFetch(it.sourceUrl, {
+              headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
+              signal: AbortSignal.timeout(5000)
+            }).catch(() => null);
+            if (htmlRes && htmlRes.ok) {
+              const html = await htmlRes.text();
+              const m = html.match(/"playback_count"\s*:\s*(\d+)/);
+              if (m) plays = Number(m[1]) || 0;
+            }
+          }
+        } catch {
+          // keep 0
+        }
+        if (this.hydratedPlaysByUrl.size > 1500) {
+          const oldest = this.hydratedPlaysByUrl.keys().next().value;
+          if (oldest) this.hydratedPlaysByUrl.delete(oldest);
+        }
+        this.hydratedPlaysByUrl.set(it.sourceUrl, plays);
+        if (plays > 0) {
+          out[it.id] = plays;
+        }
+      }
+    };
+
+    await Promise.all(Array.from({ length: Math.min(4, pending.length) }, worker));
+    return out;
   }
 }

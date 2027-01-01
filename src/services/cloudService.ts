@@ -795,6 +795,7 @@ function compactTrackForCloud(t: Track) {
     source: t.source || 'soundcloud',
     sourceUrl: t.sourceUrl || null,
     coverUrl: t.coverUrl && !t.coverUrl.includes('127.0.0.1') ? t.coverUrl : null,
+    playbackCount: Number(t.playbackCount) || 0,
     releaseDate: t.releaseDate || null
   };
 }
@@ -816,6 +817,7 @@ function hydrateTrackFromCloud(raw: any, isLiked = false): Track {
     addedAt: Number(raw.addedAt) || Date.now(),
     lastPlayedAt: raw.lastPlayedAt ? Number(raw.lastPlayedAt) : null,
     playCount: Number(raw.playCount) || 0,
+    playbackCount: Number(raw.playbackCount) || 0,
     releaseDate: raw.releaseDate ? String(raw.releaseDate) : null
   };
 }

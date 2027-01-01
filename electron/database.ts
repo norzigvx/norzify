@@ -380,6 +380,15 @@ export class NorziDatabase {
     return row ? this.mapTrack(row) : null;
   }
 
+  updateTrackPlaybackCount(id: string, playbackCount: number): void {
+    const count = Math.floor(Number(playbackCount) || 0);
+    if (!id || count <= 0) return;
+    this.exec(
+      'UPDATE tracks SET playback_count = ? WHERE id = ? AND (playback_count IS NULL OR playback_count < ?)',
+      [count, id, count]
+    );
+  }
+
   getTrackByLocalPath(localPath: string): DbTrack | null {
     const row = this.queryOne('SELECT * FROM tracks WHERE local_path = ?', [localPath]);
     return row ? this.mapTrack(row) : null;

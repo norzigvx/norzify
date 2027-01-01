@@ -23,6 +23,7 @@ export interface NorziBridge {
   getAlbumTracks: (albumId: number | string, artistName?: string) => Promise<any[]>;
   getArtistProfile: (artistName: string, scUserId?: number) => Promise<any>;
   getArtistAvatar: (artistName: string) => Promise<string | null>;
+  hydrateTrackPlays: (items: Array<{ id: string; sourceUrl: string }>) => Promise<Record<string, number>>;
   setPlaylistCover: (id: string, coverFilePath: string) => Promise<string | null>;
   resolvePlaybackUrl: (track: any) => Promise<string>;
   prefetchStream: (sourceUrl: string) => void;
@@ -203,6 +204,7 @@ const api: NorziBridge = {
   getAlbumTracks: (albumId, artistName) => ipcRenderer.invoke('album:tracks', albumId, artistName),
   getArtistProfile: (artistName, scUserId) => ipcRenderer.invoke('artist:profile', artistName, scUserId),
   getArtistAvatar: (artistName) => ipcRenderer.invoke('artist:avatar', artistName),
+  hydrateTrackPlays: (items) => ipcRenderer.invoke('tracks:hydratePlays', items),
   setPlaylistCover: (id, coverFilePath) => ipcRenderer.invoke('playlist:setCover', id, coverFilePath),
   resolvePlaybackUrl: (track) => ipcRenderer.invoke('stream:resolve', track),
   prefetchStream: (sourceUrl) => ipcRenderer.send('stream:prefetch', sourceUrl),

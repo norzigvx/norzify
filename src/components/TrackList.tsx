@@ -45,6 +45,8 @@ interface ContextMenuState {
 }
 
 let globalHoverPrefetchTimer: ReturnType<typeof setTimeout> | null = null;
+const hydratedPlaysCache = new Map<string, number>();
+const attemptedPlayHydrateIds = new Set<string>();
 
 export const TrackList: React.FC<TrackListProps> = ({
   tracks,
@@ -59,6 +61,7 @@ export const TrackList: React.FC<TrackListProps> = ({
   const parentRef = useRef<HTMLDivElement>(null);
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null);
   const [dragIdx, setDragIdx] = useState<number | null>(null);
+  const [, setPlaysHydrateTick] = useState(0);
 
   const uniqueTracks = useMemo(() => {
     const seen = new Set<string>();
@@ -105,6 +108,48 @@ export const TrackList: React.FC<TrackListProps> = ({
       window.removeEventListener('scroll', close, true);
     };
   }, [ctxMenu]);
+
+  // Auto-hydrate missing SoundCloud playbackCount (where track currently displays "—")
+  useEffect(() => {
+    if (!showPlays || !window.norzi?.hydrateTrackPlays) return;
+    const missing = uniqueTracks
+      .filter(
+        (t) =>
+          t.source === 'soundcloud' &&
+          t.sourceUrl &&
+          /^https?:\/\/(?:www\.|m\.)?soundcloud\.com\//i.test(t.sourceUrl) &&
+          !(Number(t.playbackCount) > 0) &&
+          !hydratedPlaysCache.has(t.id) &&
+          !attemptedPlayHydrateIds.has(t.id)
+      )
+      .slice(0, 18)
+      .map((t) => ({ id: t.id, sourceUrl: t.sourceUrl! }));
+
+    if (missing.length === 0) return;
+    for (const m of missing) attemptedPlayHydrateIds.add(m.id);
+
+    let cancelled = false;
+    window.norzi
+      .hydrateTrackPlays(missing)
+      .then((resolved) => {
+        if (!resolved || typeof resolved !== 'object') return;
+        let updated = false;
+        for (const [id, plays] of Object.entries(resolved)) {
+          if (Number(plays) > 0) {
+            hydratedPlaysCache.set(id, Number(plays));
+            updated = true;
+          }
+        }
+        if (updated && !cancelled) {
+          setPlaysHydrateTick((v) => v + 1);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [uniqueTracks, showPlays]);
 
   const openContextMenu = (e: React.MouseEvent, track: Track) => {
     e.preventDefault();
@@ -247,7 +292,12 @@ export const TrackList: React.FC<TrackListProps> = ({
         {showPlays && (
           <div className="flex items-center justify-end gap-1.5 text-[11px] font-mono text-zinc-400">
             <Headphones className="w-3 h-3 text-zinc-500 shrink-0" />
-            <span className="truncate">{getDisplayPlays(track)}</span>
+            <span className="truncate">
+              {getDisplayPlays({
+                ...track,
+                playbackCount: Number(track.playbackCount) > 0 ? track.playbackCount : hydratedPlaysCache.get(track.id) || 0
+              })}
+            </span>
           </div>
         )}
 

@@ -1,17 +1,56 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Mic2, Maximize2, Minus, Plus, PanelRightOpen, PanelRightClose } from 'lucide-react';
 import { usePlayerStore } from '../../store/usePlayerStore';
 import { SyncedLyrics } from '../SyncedLyrics';
 
+const LYRICS_OFFSET_KEY = 'norzify_lyrics_offsets_v1';
+
+function readSavedOffset(trackId?: string): number {
+  if (!trackId) return 0;
+  try {
+    const map = JSON.parse(localStorage.getItem(LYRICS_OFFSET_KEY) || '{}');
+    const val = Number(map?.[trackId]);
+    return Number.isFinite(val) ? Math.max(-3, Math.min(3, val)) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeSavedOffset(trackId: string | undefined, offset: number): void {
+  if (!trackId) return;
+  try {
+    const map = JSON.parse(localStorage.getItem(LYRICS_OFFSET_KEY) || '{}');
+    if (Math.abs(offset) < 0.01) delete map[trackId];
+    else map[trackId] = Math.round(offset * 10) / 10;
+    const keys = Object.keys(map);
+    if (keys.length > 200) {
+      for (const k of keys.slice(0, keys.length - 200)) delete map[k];
+    }
+    localStorage.setItem(LYRICS_OFFSET_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const LyricsDrawer: React.FC = () => {
   const { lyricsDrawerOpen, setLyricsDrawerOpen, setImmersiveOpen, currentTrack, coverBloomColor } =
     usePlayerStore();
-  const [syncOffset, setSyncOffset] = useState(0);
+  const [syncOffset, setSyncOffset] = useState(() => readSavedOffset(currentTrack?.id));
   const [expanded, setExpanded] = useState(false);
 
+  useEffect(() => {
+    setSyncOffset(readSavedOffset(currentTrack?.id));
+  }, [currentTrack?.id]);
+
+  const updateOffset = (next: number) => {
+    const clamped = Math.max(-3, Math.min(3, Math.round(next * 10) / 10));
+    setSyncOffset(clamped);
+    writeSavedOffset(currentTrack?.id, clamped);
+  };
+
   const nudgeOffset = (delta: number) => {
-    setSyncOffset((prev) => Math.max(-2, Math.min(2, Math.round((prev + delta) * 10) / 10)));
+    updateOffset(syncOffset + delta);
   };
 
   return (
@@ -75,7 +114,7 @@ export const LyricsDrawer: React.FC = () => {
                     <Minus className="w-3 h-3" />
                   </button>
                   <button
-                    onClick={() => setSyncOffset(0)}
+                    onClick={() => updateOffset(0)}
                     className="px-1 hover:text-white"
                     title="Сбросить смещение"
                   >
