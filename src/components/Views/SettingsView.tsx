@@ -2588,11 +2588,11 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
                       <div className="text-xs text-zinc-400">Стиль появления и подсветки слов в плеере и Fullscreen</div>
                     </div>
                     <Segmented<LyricsAnimStyle>
-                      value={settings.lyricsAnim || 'words'}
+                      value={settings.lyricsAnim || 'fade-up'}
                       onChange={(lyricsAnim) => updateSettings({ lyricsAnim })}
                       options={[
-                        { id: 'words', label: 'По словам' },
                         { id: 'fade-up', label: 'По строкам' },
+                        { id: 'words', label: 'По словам' },
                         { id: 'karaoke', label: 'Караоке' },
                         { id: 'slide', label: 'Слайд' },
                         { id: 'minimal', label: 'Минимал' },

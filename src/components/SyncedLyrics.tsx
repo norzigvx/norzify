@@ -23,7 +23,7 @@ export const SyncedLyrics: React.FC<SyncedLyricsProps> = ({
   syncOffset = 0
 }) => {
   const { currentTrack, currentTime, duration, isPlaying, seek, coverBloomColor, settings } = usePlayerStore();
-  const lyricsAnim: LyricsAnimStyle = settings.lyricsAnim || 'words';
+  const lyricsAnim: LyricsAnimStyle = settings.lyricsAnim || 'fade-up';
   const [lyrics, setLyrics] = useState<LyricsResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [liveTime, setLiveTime] = useState(() => audioEngine.getCurrentTime() || currentTime);
@@ -324,9 +324,9 @@ export const SyncedLyrics: React.FC<SyncedLyricsProps> = ({
               ) : isActive && lyricsAnim === 'fade-up' ? (
                 <motion.span
                   key={`fadeup-${idx}`}
-                  initial={{ opacity: 0.25, y: 12, filter: 'blur(4px)' }}
+                  initial={{ opacity: 0.35, y: 8, filter: 'blur(2.5px)' }}
                   animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                  transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                   style={{
                     display: 'inline-block',
                     color: '#FFFFFF',
