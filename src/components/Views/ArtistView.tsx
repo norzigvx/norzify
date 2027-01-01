@@ -437,6 +437,9 @@ export const ArtistView: React.FC = () => {
   const [artistAccent, setArtistAccent] = useState<string | null>(null);
   const [bannerAccent, setBannerAccent] = useState<string | null>(null);
   const tracksSectionRef = useRef<HTMLElement | null>(null);
+  const resolvedAlbumsRef = useRef<Record<string, Track[]>>({});
+  const hydratingIdsRef = useRef<Set<string>>(new Set());
+  resolvedAlbumsRef.current = resolvedAlbums;
 
   const isLightTheme = isLightThemeId(settings.theme);
   const isMinimalTheme = isNoBloomTheme(settings.theme);
@@ -451,6 +454,8 @@ export const ArtistView: React.FC = () => {
   // Reset pagination/selection when switching artist
   useEffect(() => {
     setSelectedAlbum(null);
+    setResolvedAlbums({});
+    hydratingIdsRef.current.clear();
     setAlbumsPage(0);
     setReleasesPage(0);
     setCatalogModal(null);
@@ -458,6 +463,80 @@ export const ArtistView: React.FC = () => {
     setBannerLoadFailed(false);
     setCosmicCardOpen(false);
   }, [activeArtistProfile?.name, activeArtistProfile?.bannerUrl]);
+
+  // Background-hydrate visible unresolved albums & singles so their cards show exact summed track plays
+  useEffect(() => {
+    if (!activeArtistProfile || isArtistLoading || !window.norzi?.getAlbumTracks) return;
+    const allItems = activeArtistProfile.albums || [];
+    if (allItems.length === 0) return;
+
+    const albs: ArtistAlbum[] = [];
+    const rels: ArtistAlbum[] = [];
+    for (const item of allItems) {
+      const isRel =
+        item.kind === 'release' ||
+        (item.kind !== 'album' && (item.trackCount <= 1 || (item.tracks?.length === 1 && item.trackCount <= 1)));
+      if (isRel) rels.push(item);
+      else albs.push(item);
+    }
+
+    const targets: ArtistAlbum[] = [];
+    const aPages = Math.max(1, Math.ceil(albs.length / PAGE_SIZE));
+    const rPages = Math.max(1, Math.ceil(rels.length / PAGE_SIZE));
+    const sAlbPage = Math.min(albumsPage, aPages - 1);
+    const sRelPage = Math.min(releasesPage, rPages - 1);
+
+    targets.push(...albs.slice(sAlbPage * PAGE_SIZE, (sAlbPage + 1) * PAGE_SIZE));
+    targets.push(...rels.slice(sRelPage * PAGE_SIZE, (sRelPage + 1) * PAGE_SIZE));
+
+    if (catalogModal === 'albums') {
+      targets.push(...albs.slice(0, 12));
+    } else if (catalogModal === 'releases') {
+      targets.push(...rels.slice(0, 12));
+    }
+
+    const seen = new Set<string>();
+    const queue = targets.filter((it) => {
+      if (!it?.id || seen.has(it.id)) return false;
+      seen.add(it.id);
+      if (it.tracks && it.tracks.length > 0) return false;
+      if (it.id in resolvedAlbumsRef.current) return false;
+      if (hydratingIdsRef.current.has(it.id)) return false;
+      return true;
+    });
+
+    if (queue.length === 0) return;
+
+    let cancelled = false;
+    const artistName = activeArtistProfile.name;
+    let cursor = 0;
+
+    const worker = async () => {
+      while (!cancelled && cursor < queue.length) {
+        const item = queue[cursor++];
+        if (!item?.id || hydratingIdsRef.current.has(item.id)) continue;
+        hydratingIdsRef.current.add(item.id);
+        try {
+          const fetched = await window.norzi!.getAlbumTracks(item.id, artistName);
+          if (cancelled) return;
+          const clean = dedupTracksClient(fetched || [], artistName);
+          setResolvedAlbums((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: clean }));
+        } catch {
+          if (!cancelled) {
+            setResolvedAlbums((prev) => (prev[item.id] ? prev : { ...prev, [item.id]: [] }));
+          }
+        } finally {
+          hydratingIdsRef.current.delete(item.id);
+        }
+      }
+    };
+
+    Promise.all([worker(), worker()]).catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeArtistProfile, isArtistLoading, albumsPage, releasesPage, catalogModal]);
 
   // Extract artist cover + banner palettes ONLY for OLED / GLOW; other themes strictly use theme bloom color
   useEffect(() => {
@@ -568,7 +647,7 @@ export const ArtistView: React.FC = () => {
           coverUrl: tr.coverUrl,
           year: tr.releaseDate ? String(tr.releaseDate).slice(0, 4) : '',
           trackCount: 1,
-          playbackCount: tr.playbackCount || tr.playCount || 0,
+          playbackCount: Number(tr.playbackCount) || 0,
           tracks: [tr]
         });
       }
@@ -661,6 +740,13 @@ export const ArtistView: React.FC = () => {
 
   const renderCard = (item: ArtistAlbum, isRelease: boolean) => {
     const active = selectedAlbum?.id === item.id;
+    const itemTracks = item.tracks?.length
+      ? dedupTracksClient(item.tracks, profile.name)
+      : resolvedAlbums[item.id] || [];
+    const displayPlays =
+      itemTracks.length > 0
+        ? itemTracks.reduce((acc, t) => acc + (Number(t.playbackCount) || 0), 0)
+        : Number(item.playbackCount) || 0;
     return (
       <motion.button
         key={item.id}
@@ -710,10 +796,10 @@ export const ArtistView: React.FC = () => {
                 ? ' · Сингл'
                 : 'Сингл'}
           </span>
-          {item.playbackCount ? (
+          {displayPlays > 0 ? (
             <span className="inline-flex items-center gap-1 shrink-0 opacity-85">
               <Headphones className="w-3 h-3" />
-              {formatPlays(item.playbackCount)}
+              {formatPlays(displayPlays)}
             </span>
           ) : null}
         </div>

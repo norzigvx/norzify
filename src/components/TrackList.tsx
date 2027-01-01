@@ -79,6 +79,7 @@ export const TrackList: React.FC<TrackListProps> = ({
     isOnline,
     downloads,
     playlists,
+    settings,
     playTrack,
     togglePlay,
     toggleLike,
@@ -233,7 +234,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                 onSelectArtist={(name) => openArtistProfile(name)}
                 stopPropagation
               />
-              {formatReleaseDate(track.releaseDate) && (
+              {Boolean(settings.showTrackReleaseDate) && formatReleaseDate(track.releaseDate) && (
                 <span className="text-[10px] font-mono text-zinc-500 shrink-0">
                   · {formatReleaseDate(track.releaseDate)}
                 </span>

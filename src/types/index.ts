@@ -252,6 +252,7 @@ export interface AppSettings {
   bgPattern: BgPattern;
   bloomIntensity: number;
   artistBannerBloom?: boolean;
+  showTrackReleaseDate?: boolean;
   trackDensity: TrackDensity;
   animSpeed: AnimSpeed;
   vinylSpin: boolean;

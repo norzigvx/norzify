@@ -406,7 +406,13 @@ export const SearchView: React.FC = () => {
           <div className="relative z-10 flex-1 min-w-0 space-y-2 text-center sm:text-left">
             <div className="text-[10px] font-mono uppercase tracking-widest text-zinc-400">
               Альбом {openedAlbum.year ? `· ${openedAlbum.year}` : ''} · {albumTracks.length || openedAlbum.trackCount} трек.
-              {openedAlbum.playbackCount ? ` · ${formatPlays(openedAlbum.playbackCount)}` : ''}
+              {(() => {
+                const totalAlbumPlays =
+                  albumTracks.length > 0
+                    ? albumTracks.reduce((acc, t) => acc + (Number(t.playbackCount) || 0), 0)
+                    : Number(openedAlbum.playbackCount) || 0;
+                return totalAlbumPlays > 0 ? ` · ${formatPlays(totalAlbumPlays)}` : '';
+              })()}
             </div>
             <h1 className="text-2xl sm:text-3xl font-bold font-display text-white leading-tight">
               {openedAlbum.title}

@@ -379,9 +379,21 @@ export class SoundCloudService {
     const releaseDate = rawDate ? String(rawDate).slice(0, 10) : null;
     const plays = Number(item.playback_count) || 0;
     if (plays > 0) {
-      const pk = `${normArtistKey(mappedArtist)}::${normArtistKey(mappedTitle)}`;
-      const prev = this.trackPlaysByTitle.get(pk) || 0;
-      if (plays > prev) this.trackPlaysByTitle.set(pk, plays);
+      const primaryA = mappedArtist.split(/\s*(?:,|&|feat\.?|ft\.?|×|x\s)\s*/i)[0]?.trim() || mappedArtist;
+      const artistKeys = Array.from(new Set([normArtistKey(mappedArtist), normArtistKey(primaryA)].filter(Boolean)));
+      const strippedTitle = mappedTitle
+        .replace(/^[^-–—:|]{1,40}\s*[-–—:|]\s*/, '')
+        .replace(/[([{【][^)\]}】]*[)\]}】]/g, ' ')
+        .replace(/\b(feat\.?|ft\.?|featuring|prod\.?\s*by)\b.*$/i, ' ')
+        .trim();
+      const titleKeys = Array.from(new Set([normArtistKey(mappedTitle), normArtistKey(strippedTitle)].filter(Boolean)));
+      for (const ak of artistKeys) {
+        for (const tk of titleKeys) {
+          const pk = `${ak}::${tk}`;
+          const prev = this.trackPlaysByTitle.get(pk) || 0;
+          if (plays > prev) this.trackPlaysByTitle.set(pk, plays);
+        }
+      }
     }
 
     return {
@@ -733,28 +745,31 @@ export class SoundCloudService {
         seenAlb.add(aid);
 
         const rawTrackEntries: any[] = Array.isArray(setItem.tracks) ? setItem.tracks : [];
-        // SoundCloud only embeds full data for first 5 tracks in album listings; hydrate remaining stub IDs!
+        // SoundCloud only embeds full data for first 5 tracks in album listings; hydrate ALL remaining stub IDs in chunks of 40!
         const missingIds = rawTrackEntries
           .filter((t) => t && t.id && !t.title)
           .map((t) => Number(t.id))
-          .slice(0, 50);
+          .slice(0, 120);
 
         const hydratedMap = new Map<number, any>();
         if (missingIds.length > 0 && cid) {
-          try {
-            const hRes = await this.scFetch(
-              `https://api-v2.soundcloud.com/tracks?ids=${missingIds.join(',')}&client_id=${cid}`
-            );
-            if (hRes.ok) {
-              const hList: any[] = await hRes.json();
-              if (Array.isArray(hList)) {
-                for (const ht of hList) {
-                  if (ht?.id) hydratedMap.set(Number(ht.id), ht);
+          for (let ci = 0; ci < missingIds.length; ci += 40) {
+            const chunk = missingIds.slice(ci, ci + 40);
+            try {
+              const hRes = await this.scFetch(
+                `https://api-v2.soundcloud.com/tracks?ids=${chunk.join(',')}&client_id=${cid}`
+              );
+              if (hRes.ok) {
+                const hList: any[] = await hRes.json();
+                if (Array.isArray(hList)) {
+                  for (const ht of hList) {
+                    if (ht?.id) hydratedMap.set(Number(ht.id), ht);
+                  }
                 }
               }
+            } catch {
+              // ignore chunk error
             }
-          } catch {
-            // ignore
           }
         }
 
@@ -764,7 +779,7 @@ export class SoundCloudService {
           .map(({ _snipped, _true30sSnip, ...rest }) => rest);
 
         const rawCover = setItem.artwork_url || setTracks[0]?.coverUrl || null;
-        const sumPlays = setTracks.reduce((acc, t) => acc + (t.playbackCount || 0), 0);
+        const sumPlays = setTracks.reduce((acc, t) => acc + (Number(t.playbackCount) || 0), 0);
         const totalCnt = Number(setItem.track_count) || setTracks.length;
         albums.push({
           id: `sc_alb_${aid}`,
@@ -773,7 +788,7 @@ export class SoundCloudService {
           coverUrl: rawCover ? String(rawCover).replace('-large.', '-t500x500.') : null,
           year: setItem.created_at ? String(setItem.created_at).slice(0, 4) : '',
           trackCount: Math.max(Number(setItem.track_count) || 0, setTracks.length),
-          playbackCount: Number(setItem.playback_count) || sumPlays,
+          playbackCount: sumPlays > 0 ? sumPlays : Number(setItem.playback_count) || 0,
           tracks: setTracks
         });
       }

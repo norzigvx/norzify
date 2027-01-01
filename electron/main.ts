@@ -19,6 +19,7 @@ import {
   dedupTracksByTitle,
   fetchYandexArtistAlbums,
   fetchYandexArtistBanner,
+  normalizeTrackTitle,
   resolveYandexAlbumViaSoundCloud
 } from './yandexArtistService';
 import { getDefaultInstallDir, InstallOptions, runInstallation, runSilentUpdate } from './installerService';
@@ -986,7 +987,10 @@ function registerIpcHandlers(): void {
     if (rawId.startsWith('ym_alb_')) {
       return resolveYandexAlbumViaSoundCloud(soundcloud, rawId, artistName || '').catch(() => []);
     }
-    return soundcloud.getAlbumTracks(Number(albumId)).catch(() => []);
+    const numericId = Number(rawId.replace(/^sc_(?:alb|pl)_/, ''));
+    return Number.isFinite(numericId) && numericId > 0
+      ? soundcloud.getAlbumTracks(numericId).catch(() => [])
+      : [];
   });
 
   ipcMain.handle('artist:profile', async (_, artistName: string, scUserId?: number) => {
@@ -1032,10 +1036,11 @@ function registerIpcHandlers(): void {
     );
     profile.tracks = dedupTracksByTitle(profile.tracks, cleanName);
 
-    // Deduplicate tracks inside SC albums too
+    // Deduplicate tracks inside SC albums and compute exact sum of track plays
     for (const alb of profile.albums || []) {
       if (Array.isArray(alb.tracks) && alb.tracks.length > 0) {
         alb.tracks = dedupTracksByTitle(alb.tracks, cleanName);
+        alb.playbackCount = alb.tracks.reduce((acc, t) => acc + (Number(t.playbackCount) || 0), 0);
       }
     }
 
@@ -1058,6 +1063,34 @@ function registerIpcHandlers(): void {
         profile.bannerUrl = ymBanner;
       }
     }
+
+    // For Yandex singles (releases) without hydrated tracks yet, match instantly against already-loaded artist tracks
+    // so they immediately show the EXACT track playbackCount instead of 0 or bogus Yandex likesCount
+    const profileTrackByTitle = new Map<string, DbTrack>();
+    for (const tr of profile.tracks) {
+      const key = normalizeTrackTitle(tr.title, cleanName);
+      if (!key) continue;
+      const existing = profileTrackByTitle.get(key);
+      if (!existing || (Number(tr.playbackCount) || 0) > (Number(existing.playbackCount) || 0)) {
+        profileTrackByTitle.set(key, tr);
+      }
+    }
+    for (const alb of mergedAlbums) {
+      if (Array.isArray(alb.tracks) && alb.tracks.length > 0) {
+        alb.playbackCount = alb.tracks.reduce((acc, t) => acc + (Number(t.playbackCount) || 0), 0);
+        continue;
+      }
+      const isRel = alb.kind === 'release' || (alb.kind !== 'album' && (alb.trackCount || 0) <= 1);
+      if (isRel) {
+        const key = normalizeTrackTitle(alb.title, cleanName);
+        const matched = key ? profileTrackByTitle.get(key) : undefined;
+        if (matched && (Number(matched.playbackCount) || 0) > 0) {
+          alb.tracks = [{ ...matched, coverUrl: alb.coverUrl || matched.coverUrl }];
+          alb.playbackCount = Number(matched.playbackCount) || 0;
+        }
+      }
+    }
+
     profile.albums = mergedAlbums;
 
     return profile;

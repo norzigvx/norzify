@@ -868,7 +868,7 @@ export const PlayerBar: React.FC = () => {
                       textClassName="text-xs font-normal text-zinc-300/90 hover:text-white leading-none"
                       onSelectArtist={(name) => openArtistProfile(name)}
                     />
-                    {extractReleaseYear(currentTrack.releaseDate) && !isCapsuleFill && (
+                    {Boolean(settings.showTrackReleaseDate) && extractReleaseYear(currentTrack.releaseDate) && !isCapsuleFill && (
                       <span className="text-[10px] font-mono text-zinc-500 shrink-0">
                         · {extractReleaseYear(currentTrack.releaseDate)}
                       </span>

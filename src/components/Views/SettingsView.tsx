@@ -1382,6 +1382,26 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
 
                     <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
                       <div>
+                        <div className="text-sm font-medium text-white">Дата выхода треков</div>
+                        <div className="text-xs text-zinc-400">Показывать дату релиза у треков в списках и мини-плеере</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => updateSettings({ showTrackReleaseDate: !(settings.showTrackReleaseDate ?? false) })}
+                        className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 cursor-pointer ${
+                          (settings.showTrackReleaseDate ?? false) ? 'bg-white' : 'bg-white/15'
+                        }`}
+                      >
+                        <div
+                          className={`w-5 h-5 rounded-full transition-transform ${
+                            (settings.showTrackReleaseDate ?? false) ? 'translate-x-5 bg-black' : 'translate-x-0 bg-zinc-400'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/[0.06]">
+                      <div>
                         <div className="text-sm font-medium text-white">Скринсейвер (Ambient)</div>
                         <div className="text-xs text-zinc-400">Обложка и часы при бездействии</div>
                       </div>

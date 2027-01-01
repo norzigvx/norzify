@@ -574,6 +574,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   bgPattern: 'stars',
   bloomIntensity: 2.0,
   artistBannerBloom: true,
+  showTrackReleaseDate: false,
   trackDensity: 'comfortable',
   animSpeed: 'normal',
   vinylSpin: false,

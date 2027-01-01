@@ -211,7 +211,7 @@ export async function fetchYandexArtistAlbums(artistName: string, limit = 36): P
         coverUrl: ymCover(a.coverUri || a.ogImage),
         year: a.year ? String(a.year) : a.releaseDate ? String(a.releaseDate).slice(0, 4) : '',
         trackCount: tc || 1,
-        playbackCount: Number(a.likesCount) || 0,
+        playbackCount: 0,
         tracks: []
       };
     });
@@ -268,6 +268,9 @@ function scoreSoundCloudCandidate(
   return score;
 }
 
+const resolvedYmAlbumCache = new Map<string, { tracks: DbTrack[]; expiresAt: number }>();
+const inFlightYmAlbum = new Map<string, Promise<DbTrack[]>>();
+
 /**
  * Resolves EVERY track of a Yandex album:
  * 1) Prefers a strictly verified FULL ORIGINAL SoundCloud track (exact duration ±12%, zero remixes/mashups/30s previews).
@@ -280,137 +283,189 @@ export async function resolveYandexAlbumViaSoundCloud(
   artistName: string
 ): Promise<DbTrack[]> {
   const id = String(ymAlbumId).replace(/^ym_alb_/, '');
-  const data = await ymJson(`https://api.music.yandex.net/albums/${id}/with-tracks`, 9000);
-  const volumes: any[][] = data?.result?.volumes || [];
-  const ymTracks = volumes.flat().filter((t) => t && t.title);
-  const albumTitle = String(data?.result?.title || '');
-  const albumCover = ymCover(data?.result?.coverUri);
-  const albumYear = data?.result?.year ? String(data.result.year) : '';
+  const cacheKey = `${id}::${normCompact(artistName)}`;
+  const cached = resolvedYmAlbumCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.tracks;
+  }
+  const existingFlight = inFlightYmAlbum.get(cacheKey);
+  if (existingFlight) {
+    return existingFlight;
+  }
 
-  const results: (DbTrack | null)[] = new Array(ymTracks.length).fill(null);
-  let cursor = 0;
+  const promise = (async (): Promise<DbTrack[]> => {
+    const data = await ymJson(`https://api.music.yandex.net/albums/${id}/with-tracks`, 9000);
+    const volumes: any[][] = data?.result?.volumes || [];
+    const ymTracks = volumes.flat().filter((t) => t && t.title);
+    const albumTitle = String(data?.result?.title || '');
+    const albumCover = ymCover(data?.result?.coverUri);
+    const albumYear = data?.result?.year ? String(data.result.year) : '';
 
-  const worker = async () => {
-    while (cursor < ymTracks.length) {
-      const i = cursor++;
-      const t = ymTracks[i];
-      const allArtists = Array.isArray(t.artists)
-        ? t.artists.map((a: any) => String(a?.name || '').trim()).filter(Boolean)
-        : [];
-      const primaryArtist = allArtists[0] || artistName;
-      const fullArtistDisplay = allArtists.join(', ') || artistName;
-      const rawTitle = String(t.title || '').trim();
-      const fullTitle = rawTitle + (t.version ? ` (${String(t.version).trim()})` : '');
-      const targetTitleNorm = normalizeTrackTitle(rawTitle, primaryArtist);
-      const targetTitleCompact = normCompact(targetTitleNorm || rawTitle);
-      const targetArtistCompact = normCompact(primaryArtist);
-      const targetDurationSec = t.durationMs ? Math.round(Number(t.durationMs) / 1000) : 0;
-      const origHasVariantWord = VARIANT_PENALTY_RE.test(fullTitle);
+    const results: (DbTrack | null)[] = new Array(ymTracks.length).fill(null);
+    let cursor = 0;
 
-      const isStrictOriginalSc = (c: DbTrack): boolean => {
-        if (!c?.sourceUrl) return false;
-        // Never bind genuine <=30s Go+ previews (but allow full-length SC tracks like OG Buda!)
-        if (sc.isUrlTrue30sSnip(c.sourceUrl)) return false;
-        if (c.duration > 0 && c.duration < 45 && targetDurationSec > 55) return false;
-        // Strictly reject remixes, mashups, mixes, slowed/reverb, sped up, edits, covers, "Track A x Track B"
-        if (!origHasVariantWord && isDerivativeOrMashup(c.title, fullTitle, fullArtistDisplay)) {
-          return false;
+    const worker = async () => {
+      while (cursor < ymTracks.length) {
+        const i = cursor++;
+        const t = ymTracks[i];
+        const allArtists = Array.isArray(t.artists)
+          ? t.artists.map((a: any) => String(a?.name || '').trim()).filter(Boolean)
+          : [];
+        const primaryArtist = allArtists[0] || artistName;
+        const fullArtistDisplay = allArtists.join(', ') || artistName;
+        const rawTitle = String(t.title || '').trim();
+        const fullTitle = rawTitle + (t.version ? ` (${String(t.version).trim()})` : '');
+        const targetTitleNorm = normalizeTrackTitle(rawTitle, primaryArtist);
+        const targetTitleCompact = normCompact(targetTitleNorm || rawTitle);
+        const targetArtistCompact = normCompact(primaryArtist);
+        const targetDurationSec = t.durationMs ? Math.round(Number(t.durationMs) / 1000) : 0;
+        const origHasVariantWord = VARIANT_PENALTY_RE.test(fullTitle);
+
+        const isStrictOriginalSc = (c: DbTrack): boolean => {
+          if (!c?.sourceUrl) return false;
+          // Never bind genuine <=30s Go+ previews (but allow full-length SC tracks like OG Buda!)
+          if (sc.isUrlTrue30sSnip(c.sourceUrl)) return false;
+          if (c.duration > 0 && c.duration < 45 && targetDurationSec > 55) return false;
+          // Strictly reject remixes, mashups, mixes, slowed/reverb, sped up, edits, covers, "Track A x Track B"
+          if (!origHasVariantWord && isDerivativeOrMashup(c.title, fullTitle, fullArtistDisplay)) {
+            return false;
+          }
+          // Strict duration match against official Yandex album track duration (blocks 10:01 mixes & 1:59 cuts!)
+          if (targetDurationSec > 35 && c.duration > 0) {
+            const maxDiff = Math.max(14, targetDurationSec * 0.12);
+            if (Math.abs(c.duration - targetDurationSec) > maxDiff) return false;
+          }
+          return true;
+        };
+
+        const pickBest = (candidates: DbTrack[]) => {
+          let best: DbTrack | null = null;
+          let bestScore = -999;
+          for (const c of candidates) {
+            if (!isStrictOriginalSc(c)) continue;
+            const scVal = scoreSoundCloudCandidate(
+              c,
+              targetTitleNorm,
+              targetTitleCompact,
+              targetArtistCompact,
+              targetDurationSec,
+              origHasVariantWord
+            );
+            if (scVal > bestScore) {
+              bestScore = scVal;
+              best = c;
+            }
+          }
+          return { best, bestScore };
+        };
+
+        let searchPool: DbTrack[] = [];
+        try {
+          // Stage 1: Artist + exact title on SoundCloud
+          searchPool = await sc.search(`${primaryArtist} ${rawTitle}`, 10);
+          let picked = pickBest(searchPool);
+
+          // Stage 2: Title + Artist (if no strong verified original yet)
+          if (!picked.best || picked.bestScore < 105) {
+            const p2 = await sc.search(`${rawTitle} ${primaryArtist}`, 8).catch(() => []);
+            const c2 = pickBest([...searchPool, ...p2]);
+            if (c2.bestScore > picked.bestScore) picked = c2;
+            searchPool = [...searchPool, ...p2];
+          }
+
+          if (picked.best && picked.bestScore >= 95) {
+            results[i] = {
+              ...picked.best,
+              title: fullTitle || picked.best.title,
+              artist: fullArtistDisplay || picked.best.artist,
+              album: albumTitle || picked.best.album,
+              duration: targetDurationSec || picked.best.duration,
+              coverUrl: albumCover || picked.best.coverUrl
+            };
+            continue;
+          }
+        } catch {
+          // fall through to clean YouTube Official Audio resolver
         }
-        // Strict duration match against official Yandex album track duration (blocks 10:01 mixes & 1:59 cuts!)
-        if (targetDurationSec > 35 && c.duration > 0) {
-          const maxDiff = Math.max(14, targetDurationSec * 0.12);
-          if (Math.abs(c.duration - targetDurationSec) > maxDiff) return false;
-        }
-        return true;
-      };
 
-      const pickBest = (candidates: DbTrack[]) => {
-        let best: DbTrack | null = null;
-        let bestScore = -999;
-        for (const c of candidates) {
-          if (!isStrictOriginalSc(c)) continue;
-          const scVal = scoreSoundCloudCandidate(
-            c,
+        // No clean full original on SoundCloud (e.g. Go+ 30s preview artist) -> resolve exact studio audio from YouTube
+        // while preserving the album's EXACT cover art, title, artist & duration!
+        const ytPayload = encodeURIComponent(
+          JSON.stringify({
+            artist: fullArtistDisplay,
+            title: fullTitle,
+            duration: targetDurationSec
+          })
+        );
+        // Extract real source play count from the best matching official (even 30s-snipped) SoundCloud candidate first
+        let poolPlays = 0;
+        let bestPoolScore = 0;
+        for (const cand of searchPool) {
+          const pc = Number(cand.playbackCount) || 0;
+          if (pc <= 0) continue;
+          if (!origHasVariantWord && isDerivativeOrMashup(cand.title, fullTitle, fullArtistDisplay)) continue;
+          const s = scoreSoundCloudCandidate(
+            cand,
             targetTitleNorm,
             targetTitleCompact,
             targetArtistCompact,
             targetDurationSec,
             origHasVariantWord
           );
-          if (scVal > bestScore) {
-            bestScore = scVal;
-            best = c;
+          if (s >= 90 && (s > bestPoolScore || (s === bestPoolScore && pc > poolPlays))) {
+            bestPoolScore = s;
+            poolPlays = pc;
           }
         }
-        return { best, bestScore };
-      };
-
-      try {
-        // Stage 1: Artist + exact title on SoundCloud
-        let pool = await sc.search(`${primaryArtist} ${rawTitle}`, 10);
-        let picked = pickBest(pool);
-
-        // Stage 2: Title + Artist (if no strong verified original yet)
-        if (!picked.best || picked.bestScore < 105) {
-          const p2 = await sc.search(`${rawTitle} ${primaryArtist}`, 8).catch(() => []);
-          const c2 = pickBest([...pool, ...p2]);
-          if (c2.bestScore > picked.bestScore) picked = c2;
-          pool = [...pool, ...p2];
-        }
-
-        if (picked.best && picked.bestScore >= 95) {
-          results[i] = {
-            ...picked.best,
-            title: fullTitle || picked.best.title,
-            artist: fullArtistDisplay || picked.best.artist,
-            album: albumTitle || picked.best.album,
-            duration: targetDurationSec || picked.best.duration,
-            coverUrl: albumCover || picked.best.coverUrl
-          };
-          continue;
-        }
-      } catch {
-        // fall through to clean YouTube Official Audio resolver
-      }
-
-      // No clean full original on SoundCloud (e.g. Go+ 30s preview artist) -> resolve exact studio audio from YouTube
-      // while preserving the album's EXACT cover art, title, artist & duration!
-      const ytPayload = encodeURIComponent(
-        JSON.stringify({
-          artist: fullArtistDisplay,
+        const knownPlays =
+          poolPlays ||
+          sc.getCachedPlaysByTitle(primaryArtist, rawTitle) ||
+          sc.getCachedPlaysByTitle(artistName, rawTitle) ||
+          sc.getCachedPlaysByTitle(primaryArtist, targetTitleNorm) ||
+          0;
+        results[i] = {
+          id: `ym_yt_${id}_${t.id || i}`,
           title: fullTitle,
-          duration: targetDurationSec
-        })
-      );
-      const knownPlays =
-        sc.getCachedPlaysByTitle(primaryArtist, rawTitle) ||
-        sc.getCachedPlaysByTitle(artistName, rawTitle) ||
-        0;
-      results[i] = {
-        id: `ym_yt_${id}_${t.id || i}`,
-        title: fullTitle,
-        artist: fullArtistDisplay,
-        album: albumTitle || 'Album',
-        duration: targetDurationSec,
-        source: 'youtube',
-        sourceUrl: `ytorig://${ytPayload}`,
-        localPath: null,
-        coverUrl: albumCover,
-        isOfflineReady: false,
-        isLiked: false,
-        replayGainDb: 0,
-        addedAt: Date.now(),
-        lastPlayedAt: null,
-        playCount: 0,
-        playbackCount: knownPlays,
-        popularity: knownPlays,
-        isExplicit: Boolean(t.contentWarning === 'explicit'),
-        releaseDate: albumYear ? `${albumYear}-01-01` : null
-      };
-    }
-  };
+          artist: fullArtistDisplay,
+          album: albumTitle || 'Album',
+          duration: targetDurationSec,
+          source: 'youtube',
+          sourceUrl: `ytorig://${ytPayload}`,
+          localPath: null,
+          coverUrl: albumCover,
+          isOfflineReady: false,
+          isLiked: false,
+          replayGainDb: 0,
+          addedAt: Date.now(),
+          lastPlayedAt: null,
+          playCount: 0,
+          playbackCount: knownPlays,
+          popularity: knownPlays,
+          isExplicit: Boolean(t.contentWarning === 'explicit'),
+          releaseDate: albumYear ? `${albumYear}-01-01` : null
+        };
+      }
+    };
 
-  await Promise.all(Array.from({ length: 4 }, worker));
-  const resolved = results.filter((t): t is DbTrack => Boolean(t));
-  return dedupTracksByTitle(resolved, artistName);
+    await Promise.all(Array.from({ length: 4 }, worker));
+    const resolved = dedupTracksByTitle(
+      results.filter((t): t is DbTrack => Boolean(t)),
+      artistName
+    );
+    if (resolved.length > 0) {
+      if (resolvedYmAlbumCache.size > 160) {
+        const oldest = resolvedYmAlbumCache.keys().next().value;
+        if (oldest) resolvedYmAlbumCache.delete(oldest);
+      }
+      resolvedYmAlbumCache.set(cacheKey, { tracks: resolved, expiresAt: Date.now() + 30 * 60 * 1000 });
+    }
+    return resolved;
+  })();
+
+  inFlightYmAlbum.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    inFlightYmAlbum.delete(cacheKey);
+  }
 }
