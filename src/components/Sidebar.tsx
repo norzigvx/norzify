@@ -643,8 +643,8 @@ export const Sidebar: React.FC = () => {
               ? `0 20px 50px rgba(0,0,0,0.72), 0 0 ${Math.round(18 + zenBloom * 44)}px rgba(${zenBloomRgb}, ${(zenBloom * 0.42).toFixed(2)})`
               : '0 20px 50px rgba(0,0,0,0.72)'
         }}
-        className={`relative w-[64px] m-2.5 h-[calc(100%-20px)] rounded-[28px] flex flex-col items-center justify-between py-4 shrink-0 select-none overflow-visible ${
-          isBrand ? 'border' : isSolidNoBloom ? '' : 'backdrop-blur-2xl border border-white/[0.09]'
+        className={`relative w-[64px] m-2.5 h-[calc(100%-20px)] rounded-[28px] flex flex-col items-center justify-between py-4 shrink-0 select-none overflow-visible border ${
+          isBrand ? '' : isSolidNoBloom ? 'border-transparent' : 'backdrop-blur-2xl border-white/[0.09]'
         } ${zenPlFlyoutOpen ? 'z-40' : 'z-20'}`}
       >
         {/* Adjustable Glass Opacity Background Layer */}
@@ -760,10 +760,8 @@ export const Sidebar: React.FC = () => {
               const isPlHub = id === 'playlists-hub';
               const allZenPlaylists = isPlHub ? [...playlists, ...sharedPlaylists] : [];
               const btnEl = (
-                <motion.button
+                <button
                   key={isPlHub ? undefined : id}
-                  layout
-                  transition={{ type: 'spring', stiffness: 420, damping: 30 }}
                   type="button"
                   onClick={() => {
                     if (isPlHub) setZenPlFlyoutOpen(false);
@@ -778,19 +776,19 @@ export const Sidebar: React.FC = () => {
                         }
                       : undefined
                   }
-                  className={`relative rounded-2xl flex items-center justify-center transition-all cursor-pointer ${
+                  className={`relative rounded-2xl flex items-center justify-center transition-colors duration-150 cursor-pointer ${
                     isCenter
                       ? active
-                        ? 'w-12 h-12 text-white bg-white/[0.18] border border-white/30 scale-105'
+                        ? 'w-12 h-12 text-white bg-white/[0.18] border border-white/30'
                         : 'w-12 h-12 text-zinc-200 hover:text-white bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.14]'
                       : active
-                        ? 'w-10 h-10 text-white scale-105 bg-white/[0.10] shadow-[0_0_18px_rgba(255,255,255,0.16)]'
+                        ? 'w-10 h-10 text-white bg-white/[0.10] shadow-[0_0_18px_rgba(255,255,255,0.16)]'
                         : 'w-10 h-10 text-zinc-500 hover:text-zinc-200 hover:bg-white/[0.05]'
                   }`}
                   title={ZEN_LABELS[id] || id}
                 >
                   {renderZenIcon(id, active, isCenter)}
-                </motion.button>
+                </button>
               );
 
               if (!isPlHub) return btnEl;

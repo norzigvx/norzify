@@ -31,6 +31,8 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
   const theme = usePlayerStore((s) => s.settings.theme);
   const isMinimal = isMinimalTheme(theme);
   const isLight = isLightThemeId(theme);
+  const themeStateRef = useRef({ isMinimal, isLight });
+  themeStateRef.current = { isMinimal, isLight };
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mouseRef = useRef({ x: 0, y: 0, tx: 0, ty: 0 });
 
@@ -109,7 +111,8 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
 
       ctx.clearRect(0, 0, width, height);
 
-      if (!isMinimal) {
+      const { isMinimal: curMinimal, isLight: curLight } = themeStateRef.current;
+      if (!curMinimal) {
         const g1 = ctx.createRadialGradient(
           width * 0.18 + mouseRef.current.x * 1.4,
           height * 0.14 + mouseRef.current.y * 1.4,
@@ -138,7 +141,7 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
         ctx.fillRect(0, 0, width, height);
       }
 
-      const rgb = isLight ? '20,20,28' : '255,255,255';
+      const rgb = curLight ? '20,20,28' : '255,255,255';
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
         p.x += p.vx;
@@ -151,7 +154,7 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
         const px = p.x * width + mouseRef.current.x * p.z;
         const py = p.y * height + mouseRef.current.y * p.z;
         const twinkle = 0.65 + 0.35 * Math.sin(t * p.twinkleSpeed + p.twinklePhase);
-        const a = p.alpha * twinkle * (isLight ? 0.55 : 1);
+        const a = p.alpha * twinkle * (curLight ? 0.55 : 1);
 
         if (p.isDust) {
           const dg = ctx.createRadialGradient(px, py, 0, px, py, p.r * 2.8);
@@ -191,7 +194,7 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
       window.removeEventListener('mousemove', onMove);
       document.removeEventListener('visibilitychange', onVis);
     };
-  }, [gameMode, cosmicDust, isMinimal, isLight, starCount, dustCount]);
+  }, [gameMode, cosmicDust, starCount, dustCount]);
 
   if (gameMode || !cosmicDust) return null;
 

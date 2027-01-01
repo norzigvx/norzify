@@ -444,6 +444,7 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
     logoutUser,
     openAuthModal,
     setSettingsTab,
+    setSettingsFocus,
     setActiveView,
     setToast
   } = usePlayerStore();
@@ -917,6 +918,27 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
     minimalNavItems.find((item) =>
       tab === 'appearance' ? item.tab === 'appearance' && item.subTab === subTab : item.tab === tab
     ) || minimalNavItems[0];
+
+  // Live contextual spotlight sync for the right-shifted app stage
+  useEffect(() => {
+    if (!minimalModal) return;
+    if (tab === 'appearance') {
+      if (subTab === 'navigation') setSettingsFocus('navigation');
+      else if (subTab === 'effects') setSettingsFocus('effects');
+      else if (subTab === 'wave') setSettingsFocus('wave');
+      else if (subTab === 'miniplayer') setSettingsFocus('miniplayer');
+      else if (subTab === 'fullscreen') setSettingsFocus('fullscreen');
+      else setSettingsFocus('none');
+    } else {
+      setSettingsFocus('none');
+    }
+  }, [minimalModal, tab, subTab, setSettingsFocus]);
+
+  useEffect(() => {
+    return () => {
+      setSettingsFocus('none');
+    };
+  }, [setSettingsFocus]);
 
   const settingsTabsBody = (
         <AnimatePresence mode="wait">
@@ -4880,50 +4902,76 @@ export const SettingsView: React.FC<{ minimalModal?: boolean; onClose?: () => vo
             }}
             className="relative z-10 w-[218px] sm:w-[232px] shrink-0 border-r flex flex-col min-h-0 overflow-hidden"
           >
-            {/* Top Account Mini-Card (inspired by clean desktop drawer UX) */}
-            <div className="p-3 pb-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => (user ? setTab('account') : openAuthModal('login'))}
-                style={{
-                  backgroundColor: drawerCardBg,
-                  borderColor: drawerBorder
-                }}
-                className={`w-full p-2.5 rounded-2xl border flex items-center gap-3 text-left transition-colors cursor-pointer ${
-                  isLightModal ? 'hover:bg-black/[0.03]' : 'hover:bg-white/[0.04]'
-                }`}
-              >
-                <div
-                  className={`w-10 h-10 rounded-full overflow-hidden shrink-0 flex items-center justify-center font-bold text-sm ${
-                    isLightModal ? 'bg-black/[0.08] text-zinc-800' : 'bg-white/[0.10] text-white'
-                  }`}
-                >
-                  {user?.avatarUrl ? (
-                    <img src={user.avatarUrl} alt="" className="w-full h-full object-cover" />
-                  ) : user ? (
-                    (user.displayName || user.username || 'N').slice(0, 1).toUpperCase()
-                  ) : (
-                    <User className="w-4 h-4 text-zinc-400" />
-                  )}
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div
-                    className={`text-[13.5px] font-bold truncate leading-tight ${
-                      isLightModal ? 'text-zinc-900' : 'text-white'
+            {/* Top Account Mini-Card (with user's live Avatar Frame, Card Frame, Nick Gradient & Panel Theme!) */}
+            {(() => {
+              const uFrames = decodeProfileFrames(user?.badge);
+              const hasCustomPanel = Boolean(user && uFrames.panelTheme.mode !== 'default');
+              const hasCardFrame = Boolean(user && uFrames.cardFrame !== 'none');
+              const cardPanelStyle = hasCustomPanel ? getProfilePanelStyle(uFrames.panelTheme) : undefined;
+              const cardIsLight = hasCustomPanel ? isProfilePanelLight(uFrames.panelTheme) : isLightModal;
+              return (
+                <div className="p-3 pb-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => (user ? setTab('account') : openAuthModal('login'))}
+                    data-theme={hasCustomPanel || hasCardFrame ? 'oled' : undefined}
+                    data-keep-gradient={hasCustomPanel || hasCardFrame ? 'true' : undefined}
+                    style={
+                      hasCustomPanel
+                        ? cardPanelStyle
+                        : {
+                            backgroundColor: drawerCardBg,
+                            borderColor: drawerBorder
+                          }
+                    }
+                    className={`relative w-full p-2.5 rounded-2xl border flex items-center gap-3 text-left overflow-visible transition-colors cursor-pointer ${
+                      hasCustomPanel
+                        ? cardIsLight
+                          ? ''
+                          : 'keep-white'
+                        : isLightModal
+                          ? 'hover:bg-black/[0.03]'
+                          : 'hover:bg-white/[0.04]'
                     }`}
                   >
-                    {user ? user.displayName || user.username : 'Войти в аккаунт'}
-                  </div>
-                  <div
-                    className={`text-[11.5px] truncate mt-0.5 ${
-                      isLightModal ? 'text-zinc-500' : 'text-[#8A8A94]'
-                    }`}
-                  >
-                    {user ? `@${user.username}` : 'Облако и друзья'}
-                  </div>
+                    {hasCardFrame && <ProfileCardFrameOverlay frameId={uFrames.cardFrame} compact />}
+                    <div className="relative z-10 w-10 h-10 shrink-0">
+                      <div
+                        className={`w-10 h-10 rounded-full overflow-hidden flex items-center justify-center font-bold text-sm ${
+                          cardIsLight ? 'bg-black/[0.08] text-zinc-800' : 'bg-white/[0.10] text-white'
+                        }`}
+                      >
+                        {user?.avatarUrl ? (
+                          <img src={user.avatarUrl} alt="" className="w-full h-full object-cover" />
+                        ) : user ? (
+                          (user.displayName || user.username || 'N').slice(0, 1).toUpperCase()
+                        ) : (
+                          <User className="w-4 h-4 text-zinc-400" />
+                        )}
+                      </div>
+                      {user && <AvatarFrameOverlay frameId={uFrames.avatarFrame} />}
+                    </div>
+                    <div className="relative z-10 min-w-0 flex-1">
+                      <div
+                        style={user ? getNickGradientStyle(uFrames.nickGradient) : undefined}
+                        className={`text-[13.5px] font-bold truncate leading-tight ${
+                          cardIsLight ? 'text-zinc-900' : 'text-white'
+                        }`}
+                      >
+                        {user ? user.displayName || user.username : 'Войти в аккаунт'}
+                      </div>
+                      <div
+                        className={`text-[11.5px] truncate mt-0.5 ${
+                          cardIsLight ? 'text-zinc-600' : 'text-[#8A8A94]'
+                        }`}
+                      >
+                        {user ? `@${user.username}` : 'Облако и друзья'}
+                      </div>
+                    </div>
+                  </button>
                 </div>
-              </button>
-            </div>
+              );
+            })()}
 
             {/* Grouped Vertical Navigation */}
             <nav className="flex-1 overflow-y-auto px-3 py-2 pb-5 space-y-4">

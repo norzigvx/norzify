@@ -594,13 +594,25 @@ export const HomeView: React.FC = () => {
   const activeBloom = currentTrack ? coverBloomColor : isLightTheme ? 'rgb(120, 130, 210)' : 'rgb(165, 175, 255)';
   const showCoverInOrb = Boolean(isWaveActive && currentTrack && currentTrack.coverUrl);
   const [waveTextParallax, setWaveTextParallax] = useState({ x: 0, y: 0, rx: 0, ry: 0 });
+  const settingsFocus = usePlayerStore((s) => s.settingsFocus);
+  const isWaveSpotlight = settingsFocus === 'wave';
+  const homeScrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (isWaveSpotlight && homeScrollRef.current) {
+      homeScrollRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [isWaveSpotlight]);
 
   return (
     <div className="relative h-full overflow-hidden">
       <CosmicParticlesBackdrop />
-      <div className="relative z-10 h-full overflow-y-auto py-6 space-y-12 sidebar-safe-pad-x">
+      <div
+        ref={homeScrollRef}
+        className="relative z-10 h-full overflow-y-auto py-6 space-y-12 sidebar-safe-pad-x"
+      >
       {/* ==================== EXPANDED COSMIC «МОЯ ВОЛНА» PANEL ==================== */}
-      <section className="relative rounded-[34px] overflow-visible">
+      <section className="relative z-30 rounded-[34px] overflow-visible">
         <div
           ref={wavePanelRef}
           onMouseMove={(e) => {
@@ -1494,6 +1506,12 @@ export const HomeView: React.FC = () => {
         </div>
       </section>
 
+      {/* ==================== BELOW-WAVE SECTIONS (smoothly dimmed when Wave Settings spotlight is active) ==================== */}
+      <div
+        className={`space-y-12 transition-opacity duration-300 ${
+          isWaveSpotlight ? 'opacity-15 pointer-events-none select-none' : 'opacity-100'
+        }`}
+      >
       {/* ==================== ПОДПИСКИ НА ИСПОЛНИТЕЛЕЙ ==================== */}
       {(settings.followedArtists?.length || 0) > 0 && (
         <section className="space-y-3.5">
@@ -1671,6 +1689,7 @@ export const HomeView: React.FC = () => {
           </div>
         </section>
       )}
+      </div>
       </div>
     </div>
   );

@@ -89,6 +89,7 @@ interface PlayerState {
   authModalOpen: boolean;
   authModalMode: 'login' | 'register';
   settingsTab: 'appearance' | 'account' | 'vpn' | 'hotkeys' | 'audio' | 'about';
+  settingsFocus: 'none' | 'navigation' | 'effects' | 'wave' | 'miniplayer' | 'fullscreen';
   toastMessage: string | null;
 
   // Motion & Feedback
@@ -296,6 +297,7 @@ interface PlayerState {
   openAuthModal: (mode?: 'login' | 'register') => void;
   closeAuthModal: () => void;
   setSettingsTab: (tab: 'appearance' | 'account' | 'vpn' | 'hotkeys' | 'audio' | 'about') => void;
+  setSettingsFocus: (focus: 'none' | 'navigation' | 'effects' | 'wave' | 'miniplayer' | 'fullscreen') => void;
 }
 
 export let audioEngine: AudioEngine;
@@ -1447,6 +1449,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       } catch {}
       return 'appearance';
     })(),
+    settingsFocus: 'none',
     toastMessage: null,
 
     trackDirection: 1,
@@ -1838,6 +1841,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       set((s) => ({
         activeView: view,
         activePlaylistId: effectivePlaylistId,
+        settingsFocus: view === 'settings' ? s.settingsFocus : 'none',
         tasteMapUserId:
           view === 'settings'
             ? s.tasteMapUserId
@@ -3441,6 +3445,7 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
     setSettingsTab: (settingsTab) => {
       try { localStorage.setItem('norzify_settings_tab', settingsTab); } catch {}
       set({ settingsTab });
-    }
+    },
+    setSettingsFocus: (settingsFocus) => set({ settingsFocus })
   };
 });

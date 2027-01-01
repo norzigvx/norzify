@@ -57,11 +57,32 @@ interface Star3D {
   isDust: boolean;
 }
 
-export const ImmersiveMode: React.FC = () => {
+const FALLBACK_PREVIEW_TRACK = {
+  id: 'norzify-fs-preview',
+  title: 'Norzify Fullscreen',
+  artist: 'Выберите трек',
+  album: '',
+  duration: 180,
+  source: 'soundcloud' as const,
+  sourceUrl: null,
+  localPath: null,
+  coverUrl: null,
+  isOfflineReady: false,
+  isLiked: false,
+  replayGainDb: 0,
+  addedAt: 0,
+  lastPlayedAt: null,
+  playCount: 0
+};
+
+export const ImmersiveMode: React.FC<{ embeddedPreview?: boolean; previewWidth?: number }> = ({
+  embeddedPreview = false,
+  previewWidth
+}) => {
   const {
     immersiveOpen,
     setImmersiveOpen,
-    currentTrack,
+    currentTrack: storeTrack,
     trackDirection,
     coverBloomColor,
     isPlaying,
@@ -80,6 +101,9 @@ export const ImmersiveMode: React.FC = () => {
     openArtistProfile,
     updateSettings
   } = usePlayerStore();
+
+  const isActive = embeddedPreview || immersiveOpen;
+  const currentTrack = storeTrack || (embeddedPreview ? FALLBACK_PREVIEW_TRACK : null);
 
   const spaceCanvasRef = useRef<HTMLCanvasElement>(null);
   const vizCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -111,9 +135,9 @@ export const ImmersiveMode: React.FC = () => {
     settingsRef.current = settings;
   }, [settings]);
 
-  // Escape closes settings drawer first, then Fullscreen Mode
+  // Escape closes settings drawer first, then Fullscreen Mode (skip when embedded live in Settings)
   useEffect(() => {
-    if (!immersiveOpen) return;
+    if (!immersiveOpen || embeddedPreview) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (settingsOpen) setSettingsOpen(false);
@@ -122,7 +146,7 @@ export const ImmersiveMode: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [immersiveOpen, settingsOpen, setImmersiveOpen]);
+  }, [immersiveOpen, embeddedPreview, settingsOpen, setImmersiveOpen]);
 
   const calcTime = (clientX: number) => {
     const el = barRef.current;
@@ -151,7 +175,7 @@ export const ImmersiveMode: React.FC = () => {
   const space3dEnabled = settings.fullscreenSpace3d ?? true;
   const cosmicDustEnabled = settings.cosmicDust ?? true;
   useEffect(() => {
-    if (!immersiveOpen || !space3dEnabled || settings.gameMode) return;
+    if (!isActive || !space3dEnabled || settings.gameMode) return;
     const canvas = spaceCanvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -268,11 +292,11 @@ export const ImmersiveMode: React.FC = () => {
       window.removeEventListener('resize', resize);
       window.removeEventListener('mousemove', onMouse);
     };
-  }, [immersiveOpen, space3dEnabled, cosmicDustEnabled, settings.gameMode]);
+  }, [isActive, space3dEnabled, cosmicDustEnabled, settings.gameMode]);
 
   // 2. 60fps Audio Visualizer (Spectrum / Mirror / Wave) + Bass Beat-Bounce Cover Engine
   useEffect(() => {
-    if (!immersiveOpen) return;
+    if (!isActive) return;
     let rafId = 0;
     let smoothBass = 0;
     let vinylAngle = 0;
@@ -459,7 +483,7 @@ export const ImmersiveMode: React.FC = () => {
 
     rafId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(rafId);
-  }, [immersiveOpen]);
+  }, [isActive]);
 
   const layout = settings.fullscreenLayout || 'split';
   const lyricsPos = settings.fullscreenLyricsPos || 'right';
@@ -543,13 +567,20 @@ export const ImmersiveMode: React.FC = () => {
 
   return (
     <AnimatePresence>
-      {immersiveOpen && currentTrack && (
+      {isActive && currentTrack && (
         <motion.div
-          initial={{ opacity: 0, scale: 0.96, filter: 'blur(10px)' }}
+          initial={{ opacity: 0, scale: embeddedPreview ? 0.99 : 0.96, filter: embeddedPreview ? 'none' : 'blur(10px)' }}
           animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }}
-          exit={{ opacity: 0, scale: 1.03, filter: 'blur(10px)' }}
-          transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
-          className="fixed inset-0 z-[100] bg-[#040408] text-white overflow-hidden flex flex-col select-none"
+          exit={{ opacity: 0, scale: embeddedPreview ? 0.99 : 1.03, filter: embeddedPreview ? 'none' : 'blur(10px)' }}
+          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+          style={
+            embeddedPreview && previewWidth
+              ? { width: previewWidth, right: 'auto' }
+              : undefined
+          }
+          className={`${
+            embeddedPreview ? 'absolute inset-y-0 left-0 z-[45]' : 'fixed inset-0 z-[100]'
+          } bg-[#040408] text-white overflow-hidden flex flex-col select-none`}
         >
           {/* Blurred Cover Ambient Layer */}
           {settings.fullscreenBlur && currentTrack.coverUrl && (
@@ -585,6 +616,7 @@ export const ImmersiveMode: React.FC = () => {
           />
 
           {/* ==================== TOP FLOATING HEADER ==================== */}
+          {!embeddedPreview && (
           <div className="relative z-30 flex items-center justify-between px-6 sm:px-8 pt-5 pb-2 shrink-0">
             <div className="flex items-center gap-3">
               {!topBarHidden && (
@@ -642,6 +674,7 @@ export const ImmersiveMode: React.FC = () => {
               </motion.button>
             </div>
           </div>
+          )}
 
           {/* ==================== MAIN 3D STAGE (COVER + LYRICS) ==================== */}
           <div className="relative z-10 flex-1 min-h-0 flex items-center justify-center px-6 sm:px-12 py-4">

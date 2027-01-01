@@ -11,6 +11,7 @@ import {
   isNoBloomTheme
 } from './utils/themeColors';
 import { AnimatedBackground } from './components/AnimatedBackground';
+import { CosmicParticlesBackdrop } from './components/CosmicParticlesBackdrop';
 import { SplashScreen } from './components/SplashScreen';
 import { TitleBar } from './components/TitleBar';
 import { Sidebar } from './components/Sidebar';
@@ -82,6 +83,14 @@ class ViewErrorBoundary extends React.Component<
   }
 }
 
+// Module-level transform template so re-renders on setting changes NEVER re-trigger stage transform jitter
+const stageTransformTemplate = ({ x, scale }: { x?: string | number; scale?: string | number }) => {
+  const zeroX = x === 0 || x === '0px' || x === '0';
+  const unitScale = scale === undefined || Number(scale) === 1;
+  if (zeroX && unitScale) return 'none';
+  return `translate3d(${typeof x === 'number' ? `${x}px` : x || '0px'}, 0px, 0px) scale(${scale ?? 1})`;
+};
+
 export const App: React.FC = () => {
   if (typeof window !== 'undefined' && window.location.hash === '#mini-widget') {
     document.getElementById('boot-splash')?.remove();
@@ -95,6 +104,7 @@ export const App: React.FC = () => {
   // Granular Zustand selectors so App NEVER re-renders on 4x/sec currentTime/buffered ticks!
   const appReady = usePlayerStore((s) => s.appReady);
   const activeView = usePlayerStore((s) => s.activeView);
+  const settingsFocus = usePlayerStore((s) => s.settingsFocus);
   const activePlaylistId = usePlayerStore((s) => s.activePlaylistId);
   const activeFriendId = usePlayerStore((s) => s.activeFriendId);
   const activeArtistName = usePlayerStore((s) => s.activeArtistProfile?.name);
@@ -146,16 +156,18 @@ export const App: React.FC = () => {
   }
   const isSettingsModalOpen = activeView === 'settings';
   const renderedMainView = isSettingsModalOpen ? lastNonSettingsViewRef.current : activeView;
+  const activeFocus = isSettingsModalOpen ? settingsFocus : 'none';
+  const effectiveMainView = activeFocus === 'wave' ? 'home' : renderedMainView;
 
   // Responsive width for the slide-out left Settings drawer so the live app always peeks ~36-42% on the right
-  const [drawerWidth, setDrawerWidth] = useState<number>(() => {
-    if (typeof window === 'undefined') return 780;
-    return Math.round(Math.max(520, Math.min(820, window.innerWidth * 0.60)));
-  });
+  const [viewportWidth, setViewportWidth] = useState<number>(() =>
+    typeof window === 'undefined' ? 1440 : window.innerWidth
+  );
+  const drawerWidth = Math.round(Math.max(520, Math.min(820, viewportWidth * 0.60)));
 
   useEffect(() => {
     const onResize = () => {
-      setDrawerWidth(Math.round(Math.max(520, Math.min(820, window.innerWidth * 0.60))));
+      setViewportWidth(window.innerWidth);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -299,7 +311,6 @@ export const App: React.FC = () => {
     }
     const basePx = settings.fontSize === 'sm' ? '14.5px' : settings.fontSize === 'lg' ? '17px' : '16px';
     html.style.fontSize = basePx;
-    window.norzi?.setZoom(settings.uiScale);
   }, [
     settings.theme,
     settings.fontFamily,
@@ -308,10 +319,14 @@ export const App: React.FC = () => {
     settings.animSpeed,
     settings.trackDensity,
     settings.fontSize,
-    settings.uiScale,
     settings.enable3dTilt,
     settings.customTheme
   ]);
+
+  // Dedicated zoom effect so changing theme/font/blur/bloom NEVER triggers Electron zoom relayout!
+  useEffect(() => {
+    window.norzi?.setZoom(settings.uiScale);
+  }, [settings.uiScale]);
 
   // Global zero-lag 3D Tilt + 1px cursor-lit border engine for all panels, buttons & track rows
   // Tracks parent panel and child button/row independently so hovering a button inside a panel NEVER resets the panel's 3D tilt!
@@ -673,13 +688,13 @@ export const App: React.FC = () => {
   };
 
   const viewKey =
-    renderedMainView === 'playlist'
+    effectiveMainView === 'playlist'
       ? `playlist_${activePlaylistId}`
-      : renderedMainView === 'artist'
+      : effectiveMainView === 'artist'
         ? `artist_${activeArtistName || 'loading'}`
-        : renderedMainView === 'friend-profile'
+        : effectiveMainView === 'friend-profile'
           ? `friend_${activeFriendId || 'none'}`
-          : renderedMainView;
+          : effectiveMainView;
 
   const isLightStage = isLightThemeId(settings.theme);
   const stageBackdropBg = isNoBloomTheme(settings.theme)
@@ -687,6 +702,14 @@ export const App: React.FC = () => {
     : isLightStage
       ? '#ECEFF4'
       : '#050507';
+
+  const isEffectsFocus = activeFocus === 'effects';
+  const isNavFocus = activeFocus === 'navigation';
+  const isWaveFocus = activeFocus === 'wave';
+  const isMiniPlayerFocus = activeFocus === 'miniplayer';
+  const isFullscreenFocus = activeFocus === 'fullscreen';
+  const showPlayerBarNow = hasCurrentTrack || isMiniPlayerFocus;
+  const embeddedFullscreenWidth = Math.max(420, Math.round((viewportWidth - drawerWidth - 18) / 0.945));
 
   return (
     <div
@@ -698,18 +721,15 @@ export const App: React.FC = () => {
     >
       <SplashScreen visible={showSplash} />
 
-      <motion.div
-        initial={{ opacity: 0, y: -16 }}
-        animate={showSplash ? { opacity: 0, y: -16 } : { opacity: 1, y: 0 }}
-        transition={{ duration: 0.45, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-        className="shrink-0 z-50"
+      <div
+        className={`shrink-0 z-50 transition-opacity duration-300 ${showSplash ? 'opacity-0' : 'opacity-100'}`}
       >
         <TitleBar />
-      </motion.div>
+      </div>
 
       {/* ==================== SPLIT STAGE: LEFT SLIDE-OUT SETTINGS + LIVE APP SHIFTED RIGHT ==================== */}
       <div className="relative flex-1 min-h-0 overflow-hidden">
-        {/* Left Slide-Out Settings Panel (stays open until user clicks the X button!) */}
+        {/* Left Slide-Out Settings Panel (NEVER dimmed; stays open until user clicks X!) */}
         <Suspense fallback={null}>
           <AnimatePresence>
             {isSettingsModalOpen && (
@@ -731,18 +751,14 @@ export const App: React.FC = () => {
         {/* Live Application Stage (ALL views + Sidebar + PlayerBar slide right smoothly & update in real time!) */}
         <motion.div
           data-live-app-stage={isSettingsModalOpen ? 'shifted' : 'normal'}
+          data-settings-focus={activeFocus}
           animate={
             isSettingsModalOpen
               ? { x: drawerWidth + 16, scale: 0.945, borderRadius: 24 }
               : { x: 0, scale: 1, borderRadius: 0 }
           }
           transition={{ duration: 0.44, ease: [0.22, 1, 0.36, 1] }}
-          transformTemplate={({ x, scale }) => {
-            const zeroX = x === 0 || x === '0px' || x === '0';
-            const unitScale = scale === undefined || Number(scale) === 1;
-            if (zeroX && unitScale) return 'none';
-            return `translate3d(${typeof x === 'number' ? `${x}px` : x || '0px'}, 0px, 0px) scale(${scale ?? 1})`;
-          }}
+          transformTemplate={stageTransformTemplate}
           style={{
             transformOrigin: '0% 50%',
             backgroundColor: 'var(--bg-base)',
@@ -755,7 +771,23 @@ export const App: React.FC = () => {
           className="relative w-full h-full flex flex-col overflow-hidden z-20 will-change-transform"
         >
           {/* Hide global theme background on profiles so app theme never tints user/friend profiles */}
-          {renderedMainView !== 'profile' && renderedMainView !== 'friend-profile' && <AnimatedBackground />}
+          {effectiveMainView !== 'profile' && effectiveMainView !== 'friend-profile' && <AnimatedBackground />}
+
+          {/* Pure Background & Particles Showcase Layer during "Фон и эффекты" (stays 100% crisp while foreground UI fades!) */}
+          <AnimatePresence>
+            {isEffectsFocus && (
+              <motion.div
+                key="effects-particles-layer"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                className="pointer-events-none absolute inset-0 z-[5]"
+              >
+                <CosmicParticlesBackdrop starCount={115} dustCount={38} />
+              </motion.div>
+            )}
+          </AnimatePresence>
 
           <div
             style={(() => {
@@ -776,85 +808,103 @@ export const App: React.FC = () => {
                 '--sidebar-inset-right': !isTop && isRight ? `${effW}px` : '0px'
               } as React.CSSProperties;
             })()}
-            className={`flex-1 flex min-h-0 relative overflow-hidden z-10 ${
+            className={`flex-1 flex min-h-0 relative overflow-hidden ${
               settings.sidebarPosition === 'top' ? 'flex-col' : 'flex-row'
             }`}
           >
-            <motion.div
-              initial={{
-                opacity: 0,
-                x: settings.sidebarPosition === 'top' ? 0 : settings.sidebarPosition === 'right' ? 24 : -24,
-                y: settings.sidebarPosition === 'top' ? -16 : 0
+            {/* Sidebar Wrapper — zero splash/re-render jitter; bright on Навигация, smoothly dimmed on Волна/Мини-плеер, faded out on Фон */}
+            <div
+              style={{
+                opacity: showSplash
+                  ? 0
+                  : isEffectsFocus
+                    ? 0
+                    : isWaveFocus || isMiniPlayerFocus
+                      ? 0.14
+                      : 1,
+                pointerEvents: isEffectsFocus || isWaveFocus || isMiniPlayerFocus ? 'none' : undefined
               }}
-              animate={
-                showSplash
-                  ? {
-                      opacity: 0,
-                      x: settings.sidebarPosition === 'top' ? 0 : settings.sidebarPosition === 'right' ? 24 : -24,
-                      y: settings.sidebarPosition === 'top' ? -16 : 0
-                    }
-                  : { opacity: 1, x: 0, y: 0 }
-              }
-              transition={{ duration: 0.5, delay: 0.14, ease: [0.22, 1, 0.36, 1] }}
-              className={
+              className={`transition-opacity duration-300 ${
                 settings.sidebarPosition === 'top'
-                  ? 'w-full shrink-0 z-20'
-                  : `absolute top-0 bottom-0 z-20 ${settings.sidebarPosition === 'right' ? 'right-0' : 'left-0'}`
-              }
+                  ? `w-full shrink-0 ${isNavFocus ? 'z-[35]' : 'z-20'}`
+                  : `absolute top-0 bottom-0 ${isNavFocus ? 'z-[35]' : 'z-20'} ${
+                      settings.sidebarPosition === 'right' ? 'right-0' : 'left-0'
+                    }`
+              }`}
             >
               <Sidebar />
-            </motion.div>
+            </div>
 
-            <motion.main
-              initial={{ opacity: 0, y: 20, scale: 0.985 }}
-              animate={showSplash ? { opacity: 0, y: 20, scale: 0.985 } : { opacity: 1, y: 0, scale: 1 }}
-              transition={{ duration: 0.55, delay: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="flex-1 w-full min-w-0 relative overflow-hidden flex flex-col"
+            <main
+              style={{
+                opacity: showSplash
+                  ? 0
+                  : isEffectsFocus
+                    ? 0
+                    : isNavFocus || isMiniPlayerFocus
+                      ? 0.14
+                      : 1,
+                pointerEvents: isEffectsFocus || isNavFocus || isMiniPlayerFocus ? 'none' : undefined
+              }}
+              className="flex-1 w-full min-w-0 relative overflow-hidden flex flex-col z-10 transition-opacity duration-300"
             >
               <motion.div
                 key={viewKey}
-                initial={{ opacity: 0, y: 12, scale: 0.994 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.85 }}
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                 className="relative z-10 flex-1 min-h-0 h-full"
               >
                 <ViewErrorBoundary viewKey={viewKey}>
                   <Suspense fallback={null}>
-                    {renderedMainView === 'home' && <HomeView />}
-                    {renderedMainView === 'discover' && <DiscoverView />}
-                    {renderedMainView === 'search' && <SearchView />}
-                    {renderedMainView === 'taste-map' && <TasteMapView />}
-                    {renderedMainView === 'library' && <LibraryView />}
-                    {renderedMainView === 'offline' && <OfflineVaultView />}
-                    {renderedMainView === 'playlist' && <PlaylistView />}
-                    {renderedMainView === 'playlists-hub' && <PlaylistsHubView />}
-                    {renderedMainView === 'stats' && <StatsView />}
-                    {renderedMainView === 'settings' && <SettingsView />}
-                    {renderedMainView === 'artist' && <ArtistView />}
-                    {renderedMainView === 'profile' && <ProfileView />}
-                    {renderedMainView === 'friends' && <FriendsView />}
-                    {renderedMainView === 'friend-profile' && <FriendProfileView />}
+                    {effectiveMainView === 'home' && <HomeView />}
+                    {effectiveMainView === 'discover' && <DiscoverView />}
+                    {effectiveMainView === 'search' && <SearchView />}
+                    {effectiveMainView === 'taste-map' && <TasteMapView />}
+                    {effectiveMainView === 'library' && <LibraryView />}
+                    {effectiveMainView === 'offline' && <OfflineVaultView />}
+                    {effectiveMainView === 'playlist' && <PlaylistView />}
+                    {effectiveMainView === 'playlists-hub' && <PlaylistsHubView />}
+                    {effectiveMainView === 'stats' && <StatsView />}
+                    {effectiveMainView === 'settings' && <SettingsView />}
+                    {effectiveMainView === 'artist' && <ArtistView />}
+                    {effectiveMainView === 'profile' && <ProfileView />}
+                    {effectiveMainView === 'friends' && <FriendsView />}
+                    {effectiveMainView === 'friend-profile' && <FriendProfileView />}
                   </Suspense>
                 </ViewErrorBoundary>
               </motion.div>
-            </motion.main>
+            </main>
           </div>
 
-          {/* Hide bottom PlayerBar smoothly until a track is playing/loaded */}
+          {/* Bottom PlayerBar — bright on Мини-плеер, smoothly dimmed on Навигация/Волна, faded out on Фон */}
           <AnimatePresence>
-            {hasCurrentTrack && (
+            {showPlayerBarNow && (
               <motion.div
                 key="player-bar-wrap"
                 initial={{ y: 96, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
+                animate={{
+                  y: 0,
+                  opacity: isEffectsFocus ? 0 : isNavFocus || isWaveFocus ? 0.14 : 1
+                }}
                 exit={{ y: 96, opacity: 0 }}
-                transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-                className="shrink-0 z-30"
+                transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                style={{
+                  pointerEvents: isEffectsFocus || isNavFocus || isWaveFocus ? 'none' : undefined
+                }}
+                className={`shrink-0 ${isMiniPlayerFocus ? 'z-[35]' : 'z-20'}`}
               >
                 <PlayerBar />
               </motion.div>
             )}
           </AnimatePresence>
+
+          {/* Live Embedded Fullscreen Mode Preview centered perfectly inside the visible right stage */}
+          <Suspense fallback={null}>
+            {isFullscreenFocus && (
+              <ImmersiveMode embeddedPreview previewWidth={embeddedFullscreenWidth} />
+            )}
+          </Suspense>
         </motion.div>
       </div>
 

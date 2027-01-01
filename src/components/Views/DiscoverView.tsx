@@ -458,7 +458,7 @@ export const DiscoverView: React.FC = () => {
               />
             )}
 
-            {/* Top Header Row: Title in Druk Wide + Style Picker (Небула / Импульс / Минимал) */}
+            {/* Top Header Row: Title in Druk Wide */}
             <div className="relative z-10 flex flex-wrap items-center justify-between gap-4 mb-6">
               <h2
                 style={{ fontFamily: "'Druk Wide Bold', sans-serif" }}
@@ -468,41 +468,6 @@ export const DiscoverView: React.FC = () => {
               >
                 Сейчас играет
               </h2>
-
-              <div className="inline-flex p-1 rounded-2xl bg-black/35 backdrop-blur-xl border border-white/[0.10]">
-                {(
-                  [
-                    { id: 'nebula', label: 'Небула' },
-                    { id: 'pulse', label: 'Импульс' },
-                    { id: 'minimal', label: 'Минимал' }
-                  ] as const
-                ).map((st) => {
-                  const active = nowPlayingStyle === st.id;
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => updateSettings({ nowPlayingStyle: st.id })}
-                      className={`relative px-3.5 py-1.5 rounded-xl text-[11px] font-semibold transition-colors ${
-                        active
-                          ? 'text-black'
-                          : isLightTheme
-                            ? 'text-zinc-600 hover:text-black'
-                            : 'text-zinc-400 hover:text-white'
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="now-playing-style-pill"
-                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-                          className="absolute inset-0 rounded-xl bg-white"
-                        />
-                      )}
-                      <span className="relative z-10">{st.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
             </div>
 
             {/* Main Row: Left (Sphere + Cover + Track Info) | Right (Big Play/Pause Button) */}
