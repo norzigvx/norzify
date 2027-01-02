@@ -1469,18 +1469,22 @@ html[data-brand-theme='true'] aside[data-sidebar-style='zen-rail'] {
   border-color: var(--surface-border) !important;
 }
 
-/* Brand Settings Modal: 100% Opaque Solid Cards & Native Brand Sliders */
+/* Brand Settings Modal: 100% Opaque Solid Borderless Cards & Native Brand Sliders */
+html[data-brand-theme='true'] [data-minimal-settings-modal='true'] :is(.mono-surface, aside, nav, header, footer, section, div, button, input, select, [class*='border-white/'], [class*='border-black/'], [class*='border-zinc-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-keep-border='true']) {
+  border-color: transparent !important;
+}
+
 html[data-brand-theme='true'] [data-minimal-settings-modal='true'] section.mono-surface:not([data-theme='oled']):not([data-theme='oled'] *) {
   background: var(--brand-modal-card) !important;
   background-image: none !important;
-  border: 1px solid var(--brand-modal-border) !important;
+  border: 1px solid transparent !important;
   border-radius: 14px !important;
   padding: 1.25rem 1.4rem !important;
   box-shadow: none !important;
 }
 
 html[data-brand-theme='true'] [data-minimal-settings-modal='true'] section.mono-surface > .border-t {
-  border-top-color: var(--brand-modal-border) !important;
+  border-top-color: transparent !important;
 }
 
 html[data-brand-theme='true'] [data-minimal-settings-modal='true'] input[type='range'] {
@@ -2036,8 +2040,8 @@ html[data-minimal='true'] :is([aria-hidden='true'][style*='radial-gradient'], [a
   pointer-events: none !important;
 }
 
-/* Borderless flat matte panels across main app chrome (sidebar, search, wave, cards, player bar) */
-html[data-minimal='true'] :is(.mono-surface, aside, nav, header, footer, section, [class*='border-white/'], [class*='border-zinc-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-minimal-settings-modal='true']):not([data-minimal-settings-modal='true'] *):not([data-keep-gradient='true']) {
+/* Borderless flat matte panels across the ENTIRE app including Settings (sidebar, search, wave, cards, player bar, settings drawer) */
+html[data-minimal='true'] :is(.mono-surface, aside, nav, header, footer, section, [class*='border-white/'], [class*='border-black/'], [class*='border-zinc-']):not([data-theme='oled']):not([data-theme='oled'] *):not([data-keep-gradient='true']):not([data-keep-border='true']) {
   border-color: transparent !important;
   background-image: none !important;
 }
@@ -2068,18 +2072,22 @@ html[data-minimal='true'] .bg-white:not([data-theme='oled'] *):not([data-update-
   background-color: var(--min-btn-hover) !important;
 }
 
-/* ==================== MINIMAL SETTINGS MODAL WINDOW (1:1 Reference Styling, Minimal themes only) ==================== */
+/* ==================== MINIMAL SETTINGS DRAWER (Completely Borderless Matte Surfaces) ==================== */
+html[data-minimal='true'] [data-minimal-settings-modal='true'] :is(div, section, aside, header, footer, button, input, select, .border-t, .border-b, .border-r, .border-l):not([data-theme='oled']):not([data-theme='oled'] *):not([data-keep-border='true']) {
+  border-color: transparent !important;
+}
+
 html[data-minimal='true'] [data-minimal-settings-modal='true'] section.mono-surface:not([data-theme='oled']):not([data-theme='oled'] *) {
   background: var(--min-modal-card) !important;
   background-image: none !important;
-  border: 1px solid var(--min-modal-border) !important;
-  border-radius: 14px !important;
+  border: 1px solid transparent !important;
+  border-radius: 16px !important;
   padding: 1.25rem 1.4rem !important;
   box-shadow: none !important;
 }
 
 html[data-minimal='true'] [data-minimal-settings-modal='true'] section.mono-surface > .border-t {
-  border-top-color: var(--min-modal-border) !important;
+  border-top-color: transparent !important;
 }
 
 html[data-minimal='true'] [data-minimal-settings-modal='true'] input[type='range'] {

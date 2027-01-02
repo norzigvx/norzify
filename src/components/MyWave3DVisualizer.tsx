@@ -332,10 +332,19 @@ export const MyWave3DVisualizer: React.FC<MyWave3DVisualizerProps> = ({ containe
           rafId = 0;
         }
       } else if (!rafId) {
+        resize();
+        rafId = requestAnimationFrame(render);
+      }
+    };
+    const onWake = () => {
+      if (!document.hidden && !rafId) {
+        resize();
         rafId = requestAnimationFrame(render);
       }
     };
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('norzify:wake-canvases', onWake);
 
     if (!document.hidden) rafId = requestAnimationFrame(render);
     return () => {
@@ -344,6 +353,8 @@ export const MyWave3DVisualizer: React.FC<MyWave3DVisualizerProps> = ({ containe
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerleave', onPointerLeave);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('norzify:wake-canvases', onWake);
     };
   }, [gameMode, containerRef]);
 

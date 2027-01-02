@@ -1018,23 +1018,31 @@ export const Sidebar: React.FC = () => {
           <button
             type="button"
             onClick={() => (user ? setActiveView('profile') : openAuthModal('login'))}
-            className="relative w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 transition-transform"
+            className="relative w-9 h-9 rounded-full flex items-center justify-center hover:scale-105 transition-transform cursor-pointer"
             title={user ? user.displayName : 'Войти в аккаунт'}
           >
             <div className="w-9 h-9 rounded-full overflow-hidden bg-zinc-900 border border-white/15 flex items-center justify-center text-xs font-bold text-white">
-              {user?.avatarUrl ? (
-                <img src={user.avatarUrl} alt="" className="w-full h-full object-cover" />
+              {user ? (
+                user.avatarUrl ? (
+                  <img key={user.id} src={user.avatarUrl} alt="" className="w-full h-full object-cover" />
+                ) : (
+                  <span>{(user.displayName || user.username || 'U').slice(0, 1).toUpperCase()}</span>
+                )
               ) : (
-                <span>{(user?.displayName || 'N').slice(0, 1).toUpperCase()}</span>
+                <User className="w-4 h-4 text-zinc-400" />
               )}
             </div>
             {user && <AvatarFrameOverlay frameId={zenAvatarFrame} />}
-            <span className="absolute -bottom-0.5 -right-0.5 z-30 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0a0a0d] shadow-[0_0_8px_#34d399]" />
+            {user && (
+              <span className="absolute -bottom-0.5 -right-0.5 z-30 w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#0a0a0d] shadow-[0_0_8px_#34d399]" />
+            )}
           </button>
         </div>
       </aside>
     );
   }
+
+  const isLight = isLightThemeId(settings.theme);
 
   return (
     <aside
@@ -1430,26 +1438,34 @@ export const Sidebar: React.FC = () => {
         )}
 
         <div className="relative">
-          {/* Fast Account Switcher Popover */}
+          {/* Fast Account Switcher Popover (Clean editorial, zero scroll) */}
           {switcherOpen && (
             <div
               onClick={(e) => e.stopPropagation()}
-              className="absolute bottom-full left-0 right-0 mb-2 rounded-2xl bg-[#0a0a10]/96 backdrop-blur-2xl border border-white/15 shadow-[0_20px_60px_rgba(0,0,0,0.85)] p-2 z-50 space-y-1.5 min-w-[215px]"
+              className={`absolute bottom-full left-0 right-0 mb-2.5 rounded-[22px] backdrop-blur-2xl border shadow-[0_24px_64px_rgba(0,0,0,0.78)] p-2.5 z-50 space-y-2 min-w-[238px] ${
+                isLight
+                  ? 'bg-white/96 border-black/[0.08] text-zinc-900'
+                  : 'bg-[#101014]/98 border-white/[0.09] text-white'
+              }`}
             >
-              <div className="px-2 pt-0.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                Быстрая смена аккаунта
+              <div className={`px-2 pt-0.5 text-xs font-semibold ${isLight ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                Аккаунты
               </div>
-              <div className="space-y-1 max-h-48 overflow-y-auto">
-                {savedAccounts.map((acc) => {
+              <div className="space-y-1">
+                {savedAccounts.slice(0, 6).map((acc) => {
                   const isCurrent = user?.id === acc.id;
                   const isBusy = switchingId === acc.id;
                   return (
                     <div
                       key={acc.id}
-                      className={`group flex items-center gap-2 p-1.5 rounded-xl border transition-all ${
+                      className={`group flex items-center gap-2 p-2 rounded-2xl transition-colors ${
                         isCurrent
-                          ? 'bg-white/[0.10] border-white/20'
-                          : 'bg-white/[0.02] hover:bg-white/[0.08] border-transparent'
+                          ? isLight
+                            ? 'bg-black/[0.07]'
+                            : 'bg-white/[0.10]'
+                          : isLight
+                            ? 'hover:bg-black/[0.05]'
+                            : 'hover:bg-white/[0.06]'
                       }`}
                     >
                       <button
@@ -1469,9 +1485,9 @@ export const Sidebar: React.FC = () => {
                             setSwitchingId(null);
                           }
                         }}
-                        className="flex items-center gap-2 flex-1 min-w-0 text-left cursor-pointer disabled:cursor-default"
+                        className="flex items-center gap-2.5 flex-1 min-w-0 text-left cursor-pointer disabled:cursor-default"
                       >
-                        <div className="w-7 h-7 rounded-full overflow-hidden bg-zinc-900 border border-white/15 shrink-0 flex items-center justify-center">
+                        <div className="w-8 h-8 rounded-full overflow-hidden bg-zinc-900 shrink-0 flex items-center justify-center">
                           {acc.avatarUrl ? (
                             <img src={acc.avatarUrl} alt={acc.displayName} className="w-full h-full object-cover" />
                           ) : (
@@ -1479,13 +1495,15 @@ export const Sidebar: React.FC = () => {
                           )}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-[11px] font-semibold text-white truncate">{acc.displayName}</div>
-                          <div className="text-[9.5px] text-zinc-400 truncate">@{acc.username}</div>
+                          <div className={`text-xs font-semibold truncate ${isLight ? 'text-zinc-900' : 'text-white'}`}>
+                            {acc.displayName}
+                          </div>
+                          <div className="text-[11px] text-zinc-400 truncate">@{acc.username}</div>
                         </div>
                         {isBusy ? (
-                          <RefreshCw className="w-3 h-3 text-white animate-spin shrink-0" />
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
                         ) : isCurrent ? (
-                          <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          <Check className="w-3.5 h-3.5 shrink-0 opacity-85" />
                         ) : null}
                       </button>
                       {!isCurrent && (
@@ -1495,10 +1513,10 @@ export const Sidebar: React.FC = () => {
                             e.stopPropagation();
                             setSavedAccounts(removeSavedAccount(acc.id));
                           }}
-                          title="Забыть аккаунт"
-                          className="w-5 h-5 rounded-full hover:bg-white/10 text-zinc-500 hover:text-rose-400 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                          title="Убрать из списка"
+                          className="w-6 h-6 rounded-full hover:bg-white/10 text-zinc-500 hover:text-rose-400 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                         >
-                          <Trash2 className="w-2.5 h-2.5" />
+                          <Trash2 className="w-3 h-3" />
                         </button>
                       )}
                     </div>
@@ -1511,7 +1529,11 @@ export const Sidebar: React.FC = () => {
                   setSwitcherOpen(false);
                   openAuthModal('login');
                 }}
-                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.13] border border-white/[0.08] text-[11px] font-semibold text-white transition-colors cursor-pointer"
+                className={`w-full flex items-center justify-center gap-1.5 py-2.5 rounded-2xl text-xs font-semibold transition-colors cursor-pointer ${
+                  isLight
+                    ? 'bg-black/[0.06] hover:bg-black/[0.11] text-zinc-900'
+                    : 'bg-white/[0.07] hover:bg-white/[0.13] text-white'
+                }`}
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>Добавить аккаунт</span>
@@ -1555,8 +1577,12 @@ export const Sidebar: React.FC = () => {
                   }
                   className="w-9 h-9 rounded-full overflow-hidden bg-zinc-950 border border-white/15 flex items-center justify-center"
                 >
-                  {user?.avatarUrl ? (
-                    <img src={user.avatarUrl} alt={user.displayName} className="w-full h-full object-cover" />
+                  {user ? (
+                    user.avatarUrl ? (
+                      <img key={user.id} src={user.avatarUrl} alt={user.displayName} className="w-full h-full object-cover" />
+                    ) : (
+                      <User className="w-4 h-4 text-zinc-400" />
+                    )
                   ) : (
                     <User className="w-4 h-4 text-zinc-400" />
                   )}

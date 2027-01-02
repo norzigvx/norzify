@@ -341,6 +341,7 @@ export interface NorziAPI {
   setZoom: (factor: number) => void;
   clearRendererCache?: () => void;
   onTrimMemory?: (cb: () => void) => () => void;
+  onWindowRestored?: (cb: () => void) => () => void;
   getLibrary: () => Promise<Track[]>;
   getOfflineTracks: () => Promise<Track[]>;
   getRecentTracks: () => Promise<Track[]>;

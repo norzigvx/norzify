@@ -116,17 +116,29 @@ const CosmosShootingStars: React.FC = () => {
           rafId = 0;
         }
       } else if (!rafId) {
+        resize();
+        nextSpawnAt = performance.now() + 300;
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    const onWake = () => {
+      if (!document.hidden && !rafId) {
+        resize();
         nextSpawnAt = performance.now() + 300;
         rafId = requestAnimationFrame(tick);
       }
     };
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('norzify:wake-canvases', onWake);
 
     if (!document.hidden) rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('norzify:wake-canvases', onWake);
     };
   }, []);
 

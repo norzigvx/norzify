@@ -182,10 +182,19 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
           animId = 0;
         }
       } else if (!animId) {
+        resize();
+        animId = requestAnimationFrame(render);
+      }
+    };
+    const onWake = () => {
+      if (!document.hidden && !animId) {
+        resize();
         animId = requestAnimationFrame(render);
       }
     };
     document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('norzify:wake-canvases', onWake);
 
     if (!document.hidden) animId = requestAnimationFrame(render);
     return () => {
@@ -193,6 +202,8 @@ export const CosmicParticlesBackdrop: React.FC<CosmicParticlesBackdropProps> = (
       ro.disconnect();
       window.removeEventListener('mousemove', onMove);
       document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('norzify:wake-canvases', onWake);
     };
   }, [gameMode, cosmicDust, starCount, dustCount]);
 

@@ -137,15 +137,30 @@ export const App: React.FC = () => {
   }, [activeView]);
 
   useEffect(() => {
-    const unsub = window.norzi?.onTrimMemory?.(() => {
-      window.norzi?.clearRendererCache?.();
+    const unsubTrim = window.norzi?.onTrimMemory?.(() => {
+      if (document.hidden) {
+        window.norzi?.clearRendererCache?.();
+      }
     });
-    const onVis = () => {
-      if (document.hidden) window.norzi?.clearRendererCache?.();
+    const wakeUi = () => {
+      // Force compositor layer repaint & wake background RAF loops after Windows minimize/restore
+      window.dispatchEvent(new Event('norzify:wake-canvases'));
+      const root = document.documentElement;
+      root.style.opacity = '0.9999';
+      window.requestAnimationFrame(() => {
+        root.style.opacity = '';
+      });
     };
+    const unsubRestored = window.norzi?.onWindowRestored?.(wakeUi);
+    const onVis = () => {
+      if (!document.hidden) wakeUi();
+    };
+    window.addEventListener('focus', wakeUi);
     document.addEventListener('visibilitychange', onVis);
     return () => {
-      unsub?.();
+      unsubTrim?.();
+      unsubRestored?.();
+      window.removeEventListener('focus', wakeUi);
       document.removeEventListener('visibilitychange', onVis);
     };
   }, []);

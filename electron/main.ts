@@ -29,9 +29,23 @@ import { ProxyConfig, ProxyService } from './proxyService';
 // Identify cleanly as Norzify in Windows Volume Mixer, SMTC, Wallpaper Engine & Windhawk
 app.setAppUserModelId('Norzify');
 app.commandLine.appendSwitch('enable-features', 'HardwareMediaKeyHandling,MediaSessionService');
+// Prevent Windows Chromium native occlusion from freezing frameless Electron UI after minimize/restore
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 // Keep Chromium disk & media caches lean without affecting playback or UI
 app.commandLine.appendSwitch('disk-cache-size', String(50 * 1024 * 1024));
 app.commandLine.appendSwitch('media-cache-size', String(30 * 1024 * 1024));
+
+function isSafeExternalHttpUrl(rawUrl: unknown): rawUrl is string {
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 2048 || /[\r\n\0]/.test(trimmed)) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
 
 let mainWindow: BrowserWindow | null = null;
 let miniWidgetWindow: BrowserWindow | null = null;
@@ -148,7 +162,7 @@ function registerInstallerHandlers(): void {
   });
 
   ipcMain.on('shell:openExternal', (_, url: string) => {
-    if (url && /^https?:\/\//i.test(url)) shell.openExternal(url);
+    if (isSafeExternalHttpUrl(url)) shell.openExternal(url);
   });
 
   ipcMain.handle('installer:getDefaultPath', () => getDefaultInstallDir());
@@ -246,17 +260,40 @@ function createWindow(): void {
     }
   });
 
-  // Free decoded image bitmaps & trim audio caches when hidden to tray or minimized
-  const trimOnHide = () => {
+  // Debounced memory trim ONLY after staying hidden/minimized >= 3.5s (prevents D3D11 compositor freeze on quick minimize/restore)
+  let trimHideTimer: NodeJS.Timeout | null = null;
+  const scheduleTrimOnHide = () => {
+    if (trimHideTimer) clearTimeout(trimHideTimer);
+    trimHideTimer = setTimeout(() => {
+      trimHideTimer = null;
+      if (!mainWindow || mainWindow.isDestroyed()) return;
+      if (!mainWindow.isMinimized() && mainWindow.isVisible()) return;
+      try {
+        audioServer?.trimCaches(true);
+        mainWindow.webContents.send('app:trim-memory');
+      } catch {
+        // ignore
+      }
+    }, 3500);
+  };
+  const wakeCompositor = () => {
+    if (trimHideTimer) {
+      clearTimeout(trimHideTimer);
+      trimHideTimer = null;
+    }
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     try {
-      audioServer?.trimCaches(true);
-      mainWindow?.webContents.send('app:trim-memory');
+      mainWindow.webContents.invalidate();
+      mainWindow.webContents.send('app:window-restored');
     } catch {
       // ignore
     }
   };
-  mainWindow.on('hide', trimOnHide);
-  mainWindow.on('minimize', trimOnHide);
+  mainWindow.on('hide', scheduleTrimOnHide);
+  mainWindow.on('minimize', scheduleTrimOnHide);
+  mainWindow.on('restore', wakeCompositor);
+  mainWindow.on('show', wakeCompositor);
+  mainWindow.on('focus', wakeCompositor);
 }
 
 function updateDynamicTray(state: any): void {
@@ -354,7 +391,7 @@ function registerIpcHandlers(): void {
   });
 
   ipcMain.on('shell:openExternal', (_, url: string) => {
-    if (url && /^https?:\/\//i.test(url)) shell.openExternal(url);
+    if (isSafeExternalHttpUrl(url)) shell.openExternal(url);
   });
 
   ipcMain.handle('library:getAll', () => db.getAllTracks());
@@ -1391,14 +1428,34 @@ function registerIpcHandlers(): void {
       return authService.updateProfile(patch);
     }
   );
+  const getFallbackSecretKey = (): Buffer => {
+    const keyPath = path.join(app.getPath('userData'), '.norzify-secret.key');
+    try {
+      if (fs.existsSync(keyPath)) {
+        const raw = fs.readFileSync(keyPath);
+        if (raw.length === 32) return raw;
+      }
+      const generated = crypto.randomBytes(32);
+      fs.writeFileSync(keyPath, generated, { mode: 0o600 });
+      return generated;
+    } catch {
+      return crypto.createHash('sha256').update(`${app.getPath('userData')}::norzify-fallback-kdf`).digest();
+    }
+  };
+
   ipcMain.handle('auth:logout', () => authService.logout());
   ipcMain.handle('auth:encryptSecret', (_, plaintext: string) => {
     try {
-      if (typeof plaintext !== 'string' || !plaintext) return '';
+      if (typeof plaintext !== 'string' || !plaintext || plaintext.length > 16384) return '';
       if (safeStorage.isEncryptionAvailable()) {
         return `dpapi:${safeStorage.encryptString(plaintext).toString('base64')}`;
       }
-      return plaintext;
+      const key = getFallbackSecretKey();
+      const iv = crypto.randomBytes(12);
+      const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+      const enc = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+      const tag = cipher.getAuthTag();
+      return `aesgcm:${Buffer.concat([iv, tag, enc]).toString('base64')}`;
     } catch {
       return '';
     }
@@ -1410,6 +1467,16 @@ function registerIpcHandlers(): void {
         if (!safeStorage.isEncryptionAvailable()) return '';
         const buf = Buffer.from(ciphertext.slice('dpapi:'.length), 'base64');
         return safeStorage.decryptString(buf);
+      }
+      if (ciphertext.startsWith('aesgcm:')) {
+        const raw = Buffer.from(ciphertext.slice('aesgcm:'.length), 'base64');
+        if (raw.length < 29) return '';
+        const iv = raw.subarray(0, 12);
+        const tag = raw.subarray(12, 28);
+        const enc = raw.subarray(28);
+        const decipher = crypto.createDecipheriv('aes-256-gcm', getFallbackSecretKey(), iv);
+        decipher.setAuthTag(tag);
+        return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
       }
       return ciphertext;
     } catch {

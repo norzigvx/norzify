@@ -5,6 +5,7 @@ export interface NorziBridge {
   setZoom: (factor: number) => void;
   clearRendererCache: () => void;
   onTrimMemory: (cb: () => void) => () => void;
+  onWindowRestored: (cb: () => void) => () => void;
   getLibrary: () => Promise<any[]>;
   getOfflineTracks: () => Promise<any[]>;
   getRecentTracks: () => Promise<any[]>;
@@ -181,6 +182,11 @@ const api: NorziBridge = {
     const listener = () => cb();
     ipcRenderer.on('app:trim-memory', listener);
     return () => ipcRenderer.removeListener('app:trim-memory', listener);
+  },
+  onWindowRestored: (cb) => {
+    const listener = () => cb();
+    ipcRenderer.on('app:window-restored', listener);
+    return () => ipcRenderer.removeListener('app:window-restored', listener);
   },
   getLibrary: () => ipcRenderer.invoke('library:getAll'),
   getOfflineTracks: () => ipcRenderer.invoke('library:getOffline'),

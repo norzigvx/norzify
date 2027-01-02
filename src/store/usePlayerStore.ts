@@ -2908,9 +2908,18 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         sharedPlUnsub();
         sharedPlUnsub = null;
       }
-      await get().leaveListeningRoom();
+      const prevUser = get().user;
+      // Save fresh encrypted tokens BEFORE local signOut so 1-click re-login works for 2 days (48h)
+      if (prevUser) {
+        await saveCurrentAccountSession(prevUser).catch(() => {});
+      }
+      try {
+        await get().leaveListeningRoom();
+      } catch {
+        // never block logout on room network errors
+      }
       audioEngine.pause();
-      await Promise.all([
+      await Promise.allSettled([
         window.norzi?.authLogout(),
         window.norzi?.clearAccountLocalState(),
         logoutCloud()
@@ -2946,12 +2955,15 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
         isPlaying: false,
         currentTime: 0,
         duration: 0,
-        activeView: s.activeView === 'playlist' && s.activePlaylistId !== 'my-likes' ? 'home' : s.activeView,
+        activeView:
+          s.activeView === 'profile' || (s.activeView === 'playlist' && s.activePlaylistId !== 'my-likes')
+            ? 'home'
+            : s.activeView,
         activePlaylistId: s.activePlaylistId !== 'my-likes' ? null : s.activePlaylistId
       }));
       await get().refreshLibrary();
       await get().refreshStats();
-      get().setToast('Вы вышли из аккаунта · включён гостевой режим');
+      get().setToast('Вы вышли из аккаунта · гостевой режим');
     },
 
     hostListeningRoom: async (opts) => {

@@ -262,7 +262,7 @@ async function ensureProfileRow(userId: string, email: string, displayName?: str
     numeric_id: randomNumericId(),
     email,
     username: `${baseHandle}_${suffix}`,
-    display_name: (displayName || baseHandle).trim(),
+    display_name: sanitizeText(displayName || baseHandle, 48) || baseHandle,
     status_text: '',
     bio: '',
     badge: '',
@@ -427,9 +427,81 @@ export interface SavedAccountEntry {
   accessToken: string;
   refreshToken: string;
   lastUsedAt: number;
+  sessionExpiresAt?: number;
 }
 
 const SAVED_ACCOUNTS_KEY = 'norzify_saved_accounts_v1';
+export const SAVED_SESSION_TTL_MS = 48 * 60 * 60 * 1000; // 2 full days (48 hours)
+
+function decodeJwtExpMs(jwt: string): number {
+  try {
+    const parts = jwt.split('.');
+    if (parts.length !== 3) return 0;
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4 === 0 ? b64 : b64 + '='.repeat(4 - (b64.length % 4));
+    const payload = JSON.parse(atob(pad));
+    return Number(payload?.exp) ? Number(payload.exp) * 1000 : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function protectToken(raw: string | undefined, fallback: string): Promise<string> {
+  if (!raw) return fallback;
+  if (raw.startsWith('dpapi:') || raw.startsWith('aesgcm:')) return raw;
+  if (typeof window !== 'undefined' && window.norzi?.encryptSecret) {
+    const enc = await window.norzi.encryptSecret(raw).catch(() => '');
+    if (enc) return enc;
+  }
+  return raw;
+}
+
+async function unprotectToken(val: string | undefined): Promise<string> {
+  if (!val) return '';
+  if ((val.startsWith('dpapi:') || val.startsWith('aesgcm:')) && typeof window !== 'undefined' && window.norzi?.decryptSecret) {
+    return (await window.norzi.decryptSecret(val).catch(() => '')) || '';
+  }
+  return val;
+}
+
+// Keep saved account tokens synchronized on EVERY Supabase background token rotation (prevents instant session expiry!)
+if (typeof window !== 'undefined') {
+  supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_OUT') {
+      cachedPresenceAuth = null;
+      return;
+    }
+    if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user?.id && session.refresh_token) {
+      cachedPresenceAuth = { uid: session.user.id, token: session.access_token };
+      void (async () => {
+        try {
+          const prev = getSavedAccounts();
+          const idx = prev.findIndex(
+            (a) => a.id === session.user.id || (session.user.email && a.email === session.user.email.toLowerCase())
+          );
+          if (idx === -1) return;
+          const existing = prev[idx];
+          const [encAccess, encRefresh] = await Promise.all([
+            protectToken(session.access_token, existing.accessToken),
+            protectToken(session.refresh_token, existing.refreshToken)
+          ]);
+          const updated: SavedAccountEntry = {
+            ...existing,
+            accessToken: encAccess,
+            refreshToken: encRefresh,
+            lastUsedAt: Date.now(),
+            sessionExpiresAt: Date.now() + SAVED_SESSION_TTL_MS
+          };
+          const next = [updated, ...prev.filter((_, i) => i !== idx)].slice(0, 8);
+          localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+          window.dispatchEvent(new CustomEvent('norzify:saved-accounts-updated'));
+        } catch {
+          // ignore
+        }
+      })();
+    }
+  });
+}
 
 export function getSavedAccounts(): SavedAccountEntry[] {
   try {
@@ -447,21 +519,23 @@ export function getSavedAccounts(): SavedAccountEntry[] {
 
 export async function saveCurrentAccountSession(user: UserAccount): Promise<SavedAccountEntry[]> {
   try {
-    const { data } = await supabase.auth.getSession();
-    const sess = data.session;
+    let { data } = await supabase.auth.getSession();
+    let sess = data.session;
+    // If active access_token is within 5 min of expiry, proactively refresh so saved session is 100% fresh for 2 days
+    if (sess?.refresh_token) {
+      const expMs = decodeJwtExpMs(sess.access_token);
+      if (expMs > 0 && expMs - Date.now() < 5 * 60 * 1000) {
+        const refreshed = await supabase.auth.refreshSession({ refresh_token: sess.refresh_token }).catch(() => null);
+        if (refreshed?.data?.session) {
+          sess = refreshed.data.session;
+        }
+      }
+    }
     const prev = getSavedAccounts();
     const existing = prev.find((a) => a.id === user.id || (a.email && a.email === user.email));
-    const protect = async (raw: string | undefined, fallback: string): Promise<string> => {
-      if (!raw) return fallback;
-      if (raw.startsWith('dpapi:')) return raw;
-      if (typeof window !== 'undefined' && window.norzi?.encryptSecret) {
-        const enc = await window.norzi.encryptSecret(raw).catch(() => '');
-        if (enc) return enc;
-      }
-      return raw;
-    };
-    const encAccess = await protect(sess?.access_token, existing?.accessToken || '');
-    const encRefresh = await protect(sess?.refresh_token, existing?.refreshToken || '');
+    const encAccess = await protectToken(sess?.access_token, existing?.accessToken || '');
+    const encRefresh = await protectToken(sess?.refresh_token, existing?.refreshToken || '');
+    const now = Date.now();
     const entry: SavedAccountEntry = {
       id: user.id,
       email: user.email || existing?.email || '',
@@ -472,7 +546,8 @@ export async function saveCurrentAccountSession(user: UserAccount): Promise<Save
       provider: user.provider === 'google' ? 'google' : existing?.provider || 'email',
       accessToken: encAccess,
       refreshToken: encRefresh,
-      lastUsedAt: Date.now()
+      lastUsedAt: now,
+      sessionExpiresAt: encRefresh ? now + SAVED_SESSION_TTL_MS : existing?.sessionExpiresAt || 0
     };
     const next = [entry, ...prev.filter((a) => a.id !== entry.id && a.email !== entry.email)].slice(0, 8);
     localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
@@ -495,18 +570,22 @@ export function removeSavedAccount(accountId: string): SavedAccountEntry[] {
 }
 
 export async function switchToSavedAccount(entry: SavedAccountEntry): Promise<UserAccount> {
-  const unprotect = async (val: string | undefined): Promise<string> => {
-    if (!val) return '';
-    if (val.startsWith('dpapi:') && typeof window !== 'undefined' && window.norzi?.decryptSecret) {
-      return (await window.norzi.decryptSecret(val).catch(() => '')) || '';
-    }
-    return val;
-  };
-  const accessToken = await unprotect(entry.accessToken);
-  const refreshToken = await unprotect(entry.refreshToken);
+  // Enforce explicit 2-day (48h) saved session lifetime
+  if (entry.sessionExpiresAt && Date.now() > entry.sessionExpiresAt) {
+    throw new Error('SESSION_EXPIRED');
+  }
 
-  // 1. Try restoring session via saved access/refresh token
-  if (accessToken && refreshToken) {
+  const accessToken = await unprotectToken(entry.accessToken);
+  const refreshToken = await unprotectToken(entry.refreshToken);
+  if (!refreshToken && !accessToken) {
+    throw new Error('SESSION_EXPIRED');
+  }
+
+  const expMs = accessToken ? decodeJwtExpMs(accessToken) : 0;
+  const accessStillValid = expMs > Date.now() + 30_000;
+
+  // 1. Only call setSession when access_token is still valid (prevents double-consuming single-use refresh tokens!)
+  if (accessStillValid && accessToken && refreshToken) {
     try {
       const { data, error } = await supabase.auth.setSession({
         access_token: accessToken,
@@ -520,11 +599,11 @@ export async function switchToSavedAccount(entry: SavedAccountEntry): Promise<Us
         }
       }
     } catch {
-      // fall through to refreshSession
+      // fall through to single refresh attempt
     }
   }
 
-  // 2. Try refreshing via refreshToken directly
+  // 2. Refresh cleanly via refreshToken once (rotates & saves fresh tokens for another 48 hours)
   if (refreshToken) {
     try {
       const { data, error } = await supabase.auth.refreshSession({ refresh_token: refreshToken });
@@ -562,7 +641,8 @@ export async function logoutCloud(): Promise<void> {
   } catch {
     // ignore
   }
-  // Use local scope so saved refresh tokens stay valid for 1-click re-login & fast account switching
+  cachedPresenceAuth = null;
+  // Use local scope ONLY so saved refresh tokens remain valid on server for 48h 1-click re-login & account switching
   await supabase.auth.signOut({ scope: 'local' }).catch(() => {});
 }
 
@@ -634,6 +714,30 @@ export async function uploadCloudImage(localUrl: string, kind: 'avatar' | 'banne
       /^(https?:|data:|blob:|file:)/i.test(localUrl)
         ? localUrl
         : `file:///${localUrl.replace(/\\/g, '/')}`;
+
+    // Strictly allow only safe image sources (blocks SSRF to internal/metadata endpoints)
+    const isAllowedUploadSource = (() => {
+      if (normalizedUrl.startsWith('blob:') || normalizedUrl.startsWith('data:image/') || normalizedUrl.startsWith('file:///')) {
+        return true;
+      }
+      try {
+        const u = new URL(normalizedUrl);
+        if (u.protocol === 'http:' && u.hostname === '127.0.0.1' && u.pathname.startsWith('/file')) return true;
+        if (u.protocol === 'https:') {
+          const h = u.hostname.toLowerCase();
+          if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':')) {
+            return false;
+          }
+          return true;
+        }
+        return false;
+      } catch {
+        return false;
+      }
+    })();
+    if (!isAllowedUploadSource) {
+      throw new Error('Недопустимый источник изображения');
+    }
 
     const res = await fetch(normalizedUrl);
     if (!res.ok) return null;

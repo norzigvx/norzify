@@ -108,6 +108,7 @@ export class AuthService {
   private currentUser: StoredUser | null = null;
   private users = new Map<string, StoredUser>();
   private pendingCodes = new Map<string, PendingCode>();
+  private loginFailures = new Map<string, number[]>();
   private googleConfig: GoogleOAuthConfig = {
     clientId: DEFAULT_GOOGLE_CLIENT_ID,
     clientSecret: DEFAULT_GOOGLE_CLIENT_SECRET
@@ -173,11 +174,55 @@ export class AuthService {
   }
 
   saveGoogleConfig(clientId: string, clientSecret: string): void {
+    const cleanCid = String(clientId || '').trim().slice(0, 200);
+    const cleanSec = String(clientSecret || '').trim().slice(0, 200);
+    if (cleanCid && !/^[a-zA-Z0-9._-]+\.apps\.googleusercontent\.com$/i.test(cleanCid)) {
+      throw new Error('Некорректный формат Google Client ID');
+    }
     this.googleConfig = {
-      clientId: clientId.trim() || DEFAULT_GOOGLE_CLIENT_ID,
-      clientSecret: clientSecret.trim() || this.googleConfig.clientSecret || DEFAULT_GOOGLE_CLIENT_SECRET
+      clientId: cleanCid || DEFAULT_GOOGLE_CLIENT_ID,
+      clientSecret: cleanSec || this.googleConfig.clientSecret || DEFAULT_GOOGLE_CLIENT_SECRET
     };
-    fs.writeFileSync(this.oauthFile, JSON.stringify(this.googleConfig, null, 2));
+    fs.writeFileSync(this.oauthFile, JSON.stringify(this.googleConfig, null, 2), { mode: 0o600 });
+  }
+
+  private sanitizeTextField(val: unknown, maxLen: number): string {
+    return String(val ?? '')
+      .replace(/[\u0000-\u001F\u007F\u200B-\u200D\uFEFF]/g, '')
+      .trim()
+      .slice(0, maxLen);
+  }
+
+  private sanitizeLocalProfileUrl(val: unknown): string | null {
+    if (val === null || val === undefined || val === '') return null;
+    const raw = String(val).trim();
+    if (!raw || raw.length > 2048 || /[\r\n\0]/.test(raw)) return null;
+    try {
+      const u = new URL(raw);
+      if (u.protocol === 'https:') return u.toString();
+      if (u.protocol === 'http:' && u.hostname === '127.0.0.1') return u.toString();
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private assertLoginRateLimit(email: string): void {
+    const now = Date.now();
+    const windowMs = 2 * 60 * 1000;
+    const recent = (this.loginFailures.get(email) || []).filter((ts) => now - ts < windowMs);
+    this.loginFailures.set(email, recent);
+    if (recent.length >= 5) {
+      throw new Error('Слишком много неудачных попыток входа. Попробуйте через 2 минуты.');
+    }
+  }
+
+  private recordLoginFailure(email: string): void {
+    const now = Date.now();
+    const windowMs = 2 * 60 * 1000;
+    const recent = (this.loginFailures.get(email) || []).filter((ts) => now - ts < windowMs);
+    recent.push(now);
+    this.loginFailures.set(email, recent);
   }
 
   /**
@@ -185,11 +230,11 @@ export class AuthService {
    */
   registerWithEmail(emailRaw: string, password: string, displayName?: string): UserAccount {
     const email = emailRaw.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       throw new Error('Введите корректный адрес электронной почты');
     }
-    if (!password || password.length < 6) {
-      throw new Error('Пароль должен содержать минимум 6 символов');
+    if (!password || password.length < 6 || password.length > 128) {
+      throw new Error('Пароль должен содержать от 6 до 128 символов');
     }
     if (this.users.has(email)) {
       throw new Error('Аккаунт с такой почтой уже существует. Выполните вход.');
@@ -201,7 +246,7 @@ export class AuthService {
       id: `usr_${crypto.randomBytes(6).toString('hex')}`,
       numericId: generateNumericId(),
       email,
-      displayName: (displayName || handleBase).trim(),
+      displayName: this.sanitizeTextField(displayName || handleBase, 48) || handleBase,
       username: handleBase.toLowerCase(),
       bio: '',
       statusText: '',
@@ -223,27 +268,32 @@ export class AuthService {
   }
 
   /**
-   * Standard Email + Password Login
+   * Standard Email + Password Login (rate-limited, unified error message to prevent account enumeration)
    */
   loginWithEmail(emailRaw: string, password: string): UserAccount {
     const email = emailRaw.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       throw new Error('Введите корректный адрес электронной почты');
     }
-    const user = this.users.get(email);
-    if (!user) {
-      throw new Error('Аккаунт с такой почтой не найден. Сначала зарегистрируйтесь.');
+    if (!password || password.length > 128) {
+      throw new Error('Неверный email или пароль');
     }
-    if (!user.passwordHash || !user.passwordSalt) {
-      throw new Error('Этот аккаунт создан через Google. Используйте вход через Google.');
+    this.assertLoginRateLimit(email);
+
+    const user = this.users.get(email);
+    if (!user || !user.passwordHash || !user.passwordSalt) {
+      this.recordLoginFailure(email);
+      throw new Error('Неверный email или пароль');
     }
     const { hash } = hashPassword(password, user.passwordSalt);
     const hashBuf = Buffer.from(hash, 'utf8');
     const storedBuf = Buffer.from(user.passwordHash, 'utf8');
     if (hashBuf.length !== storedBuf.length || !crypto.timingSafeEqual(hashBuf, storedBuf)) {
-      throw new Error('Неверный пароль');
+      this.recordLoginFailure(email);
+      throw new Error('Неверный email или пароль');
     }
 
+    this.loginFailures.delete(email);
     this.currentUser = user;
     this.save();
     return toPublicUser(user);
@@ -300,7 +350,12 @@ export class AuthService {
 
           if (err || !code || !stateValid) {
             settled = true;
-            res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
+            res.writeHead(400, {
+              'Content-Type': 'text/html; charset=utf-8',
+              'X-Content-Type-Options': 'nosniff',
+              'X-Frame-Options': 'DENY',
+              'Cache-Control': 'no-store'
+            });
             res.end(
               '<body style="background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:60px"><h2>Ошибка авторизации Google</h2><p>Можно закрыть эту вкладку.</p></body>'
             );
@@ -310,7 +365,12 @@ export class AuthService {
           }
 
           settled = true;
-          res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'X-Content-Type-Options': 'nosniff',
+            'X-Frame-Options': 'DENY',
+            'Cache-Control': 'no-store'
+          });
           res.end(
             '<body style="background:#000;color:#fff;font-family:sans-serif;text-align:center;padding:60px"><h2>Ответ Google получен!</h2><p>Вернитесь в окно Norzify — эту вкладку можно закрыть.</p></body>'
           );
@@ -388,6 +448,9 @@ export class AuthService {
 
     const email = String(profile.email || '').toLowerCase();
     if (!email) throw new Error('Google не вернул адрес электронной почты');
+    if (profile.email_verified === false) {
+      throw new Error('Почта Google не подтверждена');
+    }
 
     // Google already verified the user's identity via OAuth.
     // Never reject based on local norzify-accounts.json alone, because the account may already exist
@@ -437,19 +500,35 @@ export class AuthService {
     >
   ): UserAccount {
     if (!this.currentUser) throw new Error('Вы не вошли в аккаунт');
+    const safePatch: Partial<UserAccount> = {};
     if (patch.username !== undefined) {
-      const clean = patch.username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '');
+      const clean = patch.username.trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 32);
       if (clean.length < 2) throw new Error('Юзернейм должен содержать минимум 2 символа');
       for (const u of this.users.values()) {
         if (u.id !== this.currentUser.id && u.username.toLowerCase() === clean) {
           throw new Error(`Юзернейм @${clean} уже занят другим аккаунтом`);
         }
       }
-      patch.username = clean;
+      safePatch.username = clean;
     }
+    if (patch.displayName !== undefined) {
+      safePatch.displayName = this.sanitizeTextField(patch.displayName, 48) || this.currentUser.displayName;
+    }
+    if (patch.bio !== undefined) safePatch.bio = this.sanitizeTextField(patch.bio, 300);
+    if (patch.statusText !== undefined) safePatch.statusText = this.sanitizeTextField(patch.statusText, 100);
+    if (patch.badge !== undefined) safePatch.badge = this.sanitizeTextField(patch.badge, 512);
+    if (patch.accentColor !== undefined) {
+      safePatch.accentColor = /^#[0-9a-fA-F]{6}$/.test(String(patch.accentColor || '').trim())
+        ? String(patch.accentColor).trim()
+        : '#FFFFFF';
+    }
+    if (patch.avatarUrl !== undefined) safePatch.avatarUrl = this.sanitizeLocalProfileUrl(patch.avatarUrl);
+    if (patch.bannerUrl !== undefined) safePatch.bannerUrl = this.sanitizeLocalProfileUrl(patch.bannerUrl);
+    if (patch.backgroundUrl !== undefined) safePatch.backgroundUrl = this.sanitizeLocalProfileUrl(patch.backgroundUrl);
+
     this.currentUser = hydrateUser({
       ...this.currentUser,
-      ...patch
+      ...safePatch
     });
     this.users.set(this.currentUser.email.toLowerCase(), this.currentUser);
     this.save();
@@ -484,13 +563,32 @@ export class AuthService {
   }
 
   parseSyncBundle(rawJson: string): { account: Partial<UserAccount> | null; stats: AccountStatsSnapshot } {
+    if (typeof rawJson !== 'string' || rawJson.length > 5 * 1024 * 1024) {
+      throw new Error('Файл синхронизации слишком большой или повреждён');
+    }
     const parsed = JSON.parse(rawJson);
-    if (!parsed || parsed.format !== 'norzify-sync-v1' || !parsed.stats) {
+    if (!parsed || parsed.format !== 'norzify-sync-v1' || !parsed.stats || typeof parsed.stats !== 'object') {
       throw new Error('Неверный формат файла синхронизации .norzify');
     }
+    const rawTracks = Array.isArray(parsed.stats.tracks) ? parsed.stats.tracks.slice(0, 5000) : [];
+    const safeStats: AccountStatsSnapshot = {
+      listeningSeconds: Math.max(0, Math.min(1e9, Number(parsed.stats.listeningSeconds) || 0)),
+      updatedAt: Number(parsed.stats.updatedAt) || Date.now(),
+      tracks: rawTracks
+    };
+    const rawAcc = parsed.account && typeof parsed.account === 'object' ? parsed.account : null;
+    const safeAcc: Partial<UserAccount> | null = rawAcc
+      ? {
+          displayName: this.sanitizeTextField(rawAcc.displayName, 48),
+          bio: this.sanitizeTextField(rawAcc.bio, 300),
+          statusText: this.sanitizeTextField(rawAcc.statusText, 100),
+          badge: this.sanitizeTextField(rawAcc.badge, 512),
+          accentColor: /^#[0-9a-fA-F]{6}$/.test(String(rawAcc.accentColor || '')) ? String(rawAcc.accentColor) : '#FFFFFF'
+        }
+      : null;
     return {
-      account: parsed.account || null,
-      stats: parsed.stats as AccountStatsSnapshot
+      account: safeAcc,
+      stats: safeStats
     };
   }
 
