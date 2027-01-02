@@ -59,6 +59,7 @@ export interface NorziBridge {
   onMiniWidgetState: (cb: (state: any) => void) => () => void;
   sendMiniWidgetCommand: (cmd: 'prev' | 'toggle' | 'next' | 'close') => void;
   onMiniWidgetCommand: (cb: (cmd: 'prev' | 'toggle' | 'next' | 'close') => void) => () => void;
+  trayAction: (action: 'open' | 'quit' | 'prev' | 'toggle' | 'next' | 'close') => void;
   setAutoCacheOnExit: (enabled: boolean) => void;
   setGameMode: (enabled: boolean) => void;
   getHomeRecommendations: () => Promise<{ tracks: any[]; albums: any[] }>;
@@ -248,6 +249,7 @@ const api: NorziBridge = {
     ipcRenderer.on('miniwidget:cmd', listener);
     return () => ipcRenderer.removeListener('miniwidget:cmd', listener);
   },
+  trayAction: (action) => ipcRenderer.send('tray:action', action),
   setAutoCacheOnExit: (enabled) => ipcRenderer.send('settings:setAutoCacheOnExit', enabled),
   setGameMode: (enabled) => ipcRenderer.send('settings:setGameMode', enabled),
   getHomeRecommendations: () => ipcRenderer.invoke('home:recommendations'),

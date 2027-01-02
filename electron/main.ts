@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, safeStorage, shell, Tray } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, Notification, safeStorage, screen, shell, Tray } from 'electron';
 import path from 'path';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -49,6 +49,8 @@ function isSafeExternalHttpUrl(rawUrl: unknown): rawUrl is string {
 
 let mainWindow: BrowserWindow | null = null;
 let miniWidgetWindow: BrowserWindow | null = null;
+let trayPopupWindow: BrowserWindow | null = null;
+let trayPopupLastBlur = 0;
 let lastMiniWidgetState: any = null;
 let autoCacheOnExit = true;
 let tray: Tray | null = null;
@@ -307,22 +309,123 @@ function updateDynamicTray(state: any): void {
   tray.setToolTip(tip.slice(0, 120));
 }
 
+const TRAY_POPUP_W = 318;
+const TRAY_POPUP_H = 228;
+
+function ensureTrayPopupWindow(): BrowserWindow {
+  if (trayPopupWindow && !trayPopupWindow.isDestroyed()) {
+    return trayPopupWindow;
+  }
+  const win = new BrowserWindow({
+    width: TRAY_POPUP_W,
+    height: TRAY_POPUP_H,
+    frame: false,
+    transparent: true,
+    thickFrame: false,
+    roundedCorners: false,
+    alwaysOnTop: true,
+    resizable: false,
+    movable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    show: false,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      sandbox: true
+    }
+  });
+  hardenWebContents(win);
+  const devUrl = process.env.VITE_DEV_SERVER_URL;
+  if (devUrl) {
+    win.loadURL(`${devUrl}#tray-popup`);
+  } else {
+    win.loadFile(path.join(__dirname, '../dist/index.html'), { hash: 'tray-popup' });
+  }
+  win.webContents.once('did-finish-load', () => {
+    if (!win.isDestroyed() && lastMiniWidgetState) {
+      win.webContents.send('miniwidget:state', lastMiniWidgetState);
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('miniwidget:cmd', 'sync');
+    }
+  });
+  win.on('blur', () => {
+    trayPopupLastBlur = Date.now();
+    if (!win.isDestroyed() && win.isVisible()) {
+      win.hide();
+    }
+  });
+  win.on('closed', () => {
+    if (trayPopupWindow === win) trayPopupWindow = null;
+  });
+  trayPopupWindow = win;
+  return win;
+}
+
+function showTrayPopup(trayBounds?: Electron.Rectangle): void {
+  if (trayPopupWindow && !trayPopupWindow.isDestroyed() && trayPopupWindow.isVisible()) {
+    trayPopupWindow.hide();
+    return;
+  }
+  if (Date.now() - trayPopupLastBlur < 160) {
+    return;
+  }
+  const win = ensureTrayPopupWindow();
+  const cursor = screen.getCursorScreenPoint();
+  const anchorX =
+    trayBounds && trayBounds.width > 0 ? Math.round(trayBounds.x + trayBounds.width / 2) : cursor.x;
+  const anchorY =
+    trayBounds && trayBounds.height > 0 ? Math.round(trayBounds.y) : cursor.y;
+  const display = screen.getDisplayNearestPoint({ x: anchorX, y: anchorY });
+  const work = display.workArea;
+
+  let x = Math.round(anchorX - TRAY_POPUP_W / 2);
+  let y = Math.round(anchorY - TRAY_POPUP_H - 4);
+  if (y < work.y + 8) {
+    y = Math.round((trayBounds ? trayBounds.y + trayBounds.height : cursor.y) + 8);
+  }
+  x = Math.max(work.x + 8, Math.min(work.x + work.width - TRAY_POPUP_W - 8, x));
+  y = Math.max(work.y + 8, Math.min(work.y + work.height - TRAY_POPUP_H - 8, y));
+
+  win.setBounds({ x, y, width: TRAY_POPUP_W, height: TRAY_POPUP_H });
+  if (lastMiniWidgetState && !win.webContents.isLoading()) {
+    win.webContents.send('miniwidget:state', lastMiniWidgetState);
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('miniwidget:cmd', 'sync');
+  }
+  win.show();
+  win.focus();
+}
+
 function setupTray(): void {
   tray = new Tray(createTrayIcon());
   tray.setToolTip('Norzify');
-  const menu = Menu.buildFromTemplate([
-    { label: 'Открыть Norzify', click: () => { mainWindow?.show(); mainWindow?.focus(); } },
-    { type: 'separator' },
-    { label: 'Воспроизвести / Пауза', click: () => mainWindow?.webContents.send('media:key', 'play-pause') },
-    { label: 'Следующий трек', click: () => mainWindow?.webContents.send('media:key', 'next') },
-    { label: 'Предыдущий трек', click: () => mainWindow?.webContents.send('media:key', 'prev') },
-    { type: 'separator' },
-    { label: 'Выйти', click: () => { isQuitting = true; app.quit(); } }
-  ]);
-  tray.setContextMenu(menu);
+  tray.on('right-click', (_event, bounds) => {
+    showTrayPopup(bounds);
+  });
+  tray.on('click', () => {
+    if (trayPopupWindow && !trayPopupWindow.isDestroyed() && trayPopupWindow.isVisible()) {
+      trayPopupWindow.hide();
+      return;
+    }
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
+  });
   tray.on('double-click', () => {
-    mainWindow?.show();
-    mainWindow?.focus();
+    if (trayPopupWindow && !trayPopupWindow.isDestroyed()) trayPopupWindow.hide();
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.show();
+      mainWindow.focus();
+    }
   });
 }
 
@@ -1313,10 +1416,36 @@ function registerIpcHandlers(): void {
     if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) {
       miniWidgetWindow.webContents.send('miniwidget:state', state);
     }
+    if (trayPopupWindow && !trayPopupWindow.isDestroyed()) {
+      trayPopupWindow.webContents.send('miniwidget:state', state);
+    }
   });
   ipcMain.on('miniwidget:cmd', (_, cmd: string) => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('miniwidget:cmd', cmd);
+    }
+  });
+  ipcMain.on('tray:action', (_, action: string) => {
+    if (action === 'open') {
+      if (trayPopupWindow && !trayPopupWindow.isDestroyed()) trayPopupWindow.hide();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
+    } else if (action === 'quit') {
+      if (trayPopupWindow && !trayPopupWindow.isDestroyed()) {
+        trayPopupWindow.destroy();
+        trayPopupWindow = null;
+      }
+      isQuitting = true;
+      app.quit();
+    } else if (action === 'close') {
+      if (trayPopupWindow && !trayPopupWindow.isDestroyed()) trayPopupWindow.hide();
+    } else if (action === 'prev' || action === 'toggle' || action === 'next') {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('miniwidget:cmd', action);
+      }
     }
   });
   ipcMain.on('settings:setAutoCacheOnExit', (_, enabled: boolean) => {
@@ -1646,7 +1775,7 @@ app.whenReady().then(async () => {
     soundcloud.invalidateStream(sourceUrl);
     ytdlp.invalidateStream(sourceUrl);
   });
-  waveService = new WaveService(db, soundcloud, ytdlp);
+  waveService = new WaveService(db, soundcloud, ytdlp, userDataDir);
   authService = new AuthService(userDataDir);
   discordRpc = new DiscordRpcService(userDataDir);
   lyricsService = new LyricsService();
@@ -1703,6 +1832,10 @@ app.on('will-quit', () => {
   if (miniWidgetWindow && !miniWidgetWindow.isDestroyed()) {
     miniWidgetWindow.close();
     miniWidgetWindow = null;
+  }
+  if (trayPopupWindow && !trayPopupWindow.isDestroyed()) {
+    trayPopupWindow.destroy();
+    trayPopupWindow = null;
   }
   globalShortcut.unregisterAll();
   discordRpc?.disconnect();

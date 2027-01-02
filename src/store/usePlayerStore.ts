@@ -1909,7 +1909,13 @@ export const usePlayerStore = create<PlayerState>((set, get) => {
       try {
         const followedNames = (get().settings.followedArtists || []).map((a) => a.name);
         const diversity = get().settings.waveDiversity ?? 20;
-        const tracks = await window.norzi.generateWave(targetMood, [], targetLang, followedNames, diversity);
+        const prevWaveIds = Array.from(
+          new Set([
+            ...get().waveTracks.map((t) => t.id),
+            ...get().queue.slice(0, 24).map((t) => t.id)
+          ])
+        ).slice(0, 60);
+        const tracks = await window.norzi.generateWave(targetMood, prevWaveIds, targetLang, followedNames, diversity);
         set({ waveTracks: tracks, isWaveLoading: false });
         if (tracks.length > 0) {
           await get().playTrack(tracks[0], tracks, false, true);

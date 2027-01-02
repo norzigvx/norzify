@@ -1,3 +1,5 @@
+import fs from 'fs';
+import path from 'path';
 import { NorziDatabase, DbTrack } from './database';
 import { ArtistAlbum, SoundCloudService } from './soundcloudService';
 import { YtDlpService } from './ytdlpService';
@@ -14,6 +16,12 @@ export interface HomeRecommendations {
   albums: RecommendedAlbum[];
 }
 
+interface WaveHistoryStore {
+  trackIds: string[];
+  titles: string[];
+  lastWaveArtists: string[];
+}
+
 const HAS_CYRILLIC = /[а-яА-ЯёЁ]/;
 const JUNK_WAVE_RE =
   /\b(dj\s*set|live\s*set|megamix|continuous\s*mix|deep\s*house|tech\s*house|house\s*mix|podcast|подкаст|radio\s*show|type\s*beat|slowed|reverb|nightcore|sped\s*up|8d\s*audio|karaoke|mashup|1\s*hour|2\s*hours|микс|сет)\b/i;
@@ -21,6 +29,23 @@ const JUNK_WAVE_RE =
 // Known Russian/CIS artists whose stage names are frequently written in Latin
 const RU_LATIN_ARTIST_RE =
   /\b(icegergert|madk1d|friendly\s*thug|alblak|52\s*ngg|big\s*baby\s*tape|og\s*buda|mayot|soda\s*luv|scally\s*milano|kizaru|kai\s*angel|9mice|viperr|heronwater|toxi\$|toxis|pharaoh|miyagi|andy\s*panda|rocket|lildrughill|aarne|bushido\s*zho|whole\s*lotta\s*swag|fortuna\s*812|baby\s*melo|morgenshtern|saluki|markul|oxxxymiron|skryptonite|scriptonite|lida|cmh|dekma|shadowraze|zxcursed|pyrokinesis|sqwore|rizza|17\s*seventeen|macan|jakone|a\.v\.g|xcho|jony|yanix|obladaet|feduk|eldzhey|gone\.fludd|cakeboy|lovv66|163onmyneck|uglystephan|blago\s*white|thrill\s*pill|ic3peak|norzi|n0rzi|elyaplugg|krestall|platina|molchat\s*doma|kehlani\s*ru|buerak|ssshhhiiittt)\b/i;
+
+function shuffleArray<T>(arr: readonly T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function pickRandom<T>(arr: readonly T[], count: number): T[] {
+  return shuffleArray(arr).slice(0, Math.max(0, count));
+}
+
+function randomInt(min: number, max: number): number {
+  return Math.floor(Math.random() * (max - min + 1)) + min;
+}
 
 function isRussianTrack(t: DbTrack): boolean {
   const hay = `${t.title || ''} ${t.artist || ''} ${t.album || ''}`;
@@ -54,8 +79,7 @@ function normToken(s: string): string {
 
 /**
  * Extracts all artist identities referenced in BOTH `track.artist` AND `track.title`
- * (catches SC reuploads like artist="user99" title="темный принц - отвратительный король"
- *  or even title without dash: "темный принц папа feat tewiq").
+ * (catches SC reuploads like artist="user99" title="темный принц - отвратительный король").
  */
 function extractArtistEntities(t: DbTrack, knownEntities: string[], dynamicEntities: Iterable<string> = []): string[] {
   const entities = new Set<string>();
@@ -70,7 +94,6 @@ function extractArtistEntities(t: DbTrack, knownEntities: string[], dynamicEntit
   }
 
   const titleStr = (t.title || '').trim();
-  // 1) "Artist - Song" pattern
   const dashSplit = titleStr.split(/\s+[-–—]\s+/);
   if (dashSplit.length >= 2 && dashSplit[0].length <= 48) {
     for (const part of splitArtists(dashSplit[0])) {
@@ -79,7 +102,6 @@ function extractArtistEntities(t: DbTrack, knownEntities: string[], dynamicEntit
     }
   }
 
-  // 2) Featured artists inside "(feat. X)" / "ft. X" / "with X"
   const featMatch = /(?:feat\.?|ft\.?|with)\s+([^)\]]+)/i.exec(titleStr);
   if (featMatch && featMatch[1]) {
     for (const part of splitArtists(featMatch[1])) {
@@ -88,8 +110,6 @@ function extractArtistEntities(t: DbTrack, knownEntities: string[], dynamicEntit
     }
   }
 
-  // 3) Reupload shield: check if ANY known artist OR any artist already seen in this wave
-  //    appears anywhere inside title or artist (even without dash or on a random SC uploader account!)
   const hay = ` ${normToken(t.artist)} ${normToken(t.title)} `;
   for (const k of knownEntities) {
     if (k.length >= 3 && hay.includes(` ${k} `)) {
@@ -112,10 +132,6 @@ function getNormalizedSongTitle(t: DbTrack): string {
   return normToken(core);
 }
 
-/**
- * Fuzzy duplicate check for song titles across different SoundCloud reuploads
- * (e.g., "отвратительный король" vs "темный принц отвратительный король full").
- */
 function isDuplicateSongTitle(normTitle: string, seenTitles: Set<string>): boolean {
   if (normTitle.length < 3) return false;
   if (seenTitles.has(normTitle)) return true;
@@ -141,32 +157,137 @@ function isDuplicateSongTitle(normTitle: string, seenTitles: Set<string>): boole
   return false;
 }
 
-function getTimeContextMultiplier(mood: WaveMood): 'morning' | 'day' | 'night' | 'energy' | 'calm' {
-  if (mood === 'energy') return 'energy';
-  if (mood === 'calm') return 'calm';
-  const hour = new Date().getHours();
-  if (hour >= 6 && hour < 12) return 'morning';
-  if (hour >= 12 && hour < 18) return 'day';
-  return 'night';
-}
+const DISCOVERY_MODIFIERS_RU: Record<WaveMood, string[]> = {
+  'for-you': ['underground', 'new wave', 'plugg', 'cloud', 'alt', 'vibe', '2025', '2026', 'архив', 'звук', 'андеграунд', 'вайб'],
+  energy: ['rage', 'opium', 'hard', 'hyperpop', 'phonk', 'drill', 'banger', '2025', '2026', 'кач', 'агрессивный'],
+  calm: ['ambient', 'chill', 'sad', 'night', 'dream', 'melodic', 'lofi', 'лирика', 'ночной', 'грустный', 'атмосферный']
+};
+
+const DISCOVERY_MODIFIERS_EN: Record<WaveMood, string[]> = {
+  'for-you': ['underground', 'new wave', 'pluggnb', 'alternative', 'indie', 'alt', 'vibe', '2025', '2026', 'rare', 'gem'],
+  energy: ['rage', 'opium', 'hype', 'trap', 'hyperpop', 'electronic', 'hard', '2025', '2026', 'club'],
+  calm: ['ambient', 'dreamy', 'late night', 'melodic', 'chill', 'atmospheric', 'bedroom', 'indie']
+};
+
+const BROAD_DISCOVERY_QUERIES_RU: Record<WaveMood, string[]> = {
+  'for-you': [
+    'русский андеграунд 2025',
+    'ру рэп новинки 2026',
+    'soundcloud ru underground',
+    'hyperpop russia 2025',
+    'plugg ru 2025',
+    'dark plugg russia',
+    'альтернатива ру 2025',
+    'ру инди 2025',
+    'new wave ru rap',
+    'ru cloud rap 2025'
+  ],
+  energy: [
+    'rage rap ru 2025',
+    'opium russia 2025',
+    'ру дрилл 2025',
+    'ру рейдж 2026',
+    'hyperpop ru banger',
+    'ru trap 2025'
+  ],
+  calm: [
+    'ночной ру рэп',
+    'грустный андеграунд ру',
+    'ru chill alt 2025',
+    'меланхоличный ру инди',
+    'ambient ru 2025',
+    'лирика ру 2025'
+  ]
+};
+
+const BROAD_DISCOVERY_QUERIES_EN: Record<WaveMood, string[]> = {
+  'for-you': [
+    'underground rap 2025',
+    'pluggnb 2025',
+    'alternative rnb 2025',
+    'dark trap 2025',
+    'indie alt 2025',
+    'new wave soundcloud 2026',
+    'cloud rap 2025',
+    'experimental hip hop 2025'
+  ],
+  energy: [
+    'rage trap 2025',
+    'opium type 2025',
+    'hyperpop 2025',
+    'uk drill 2025',
+    'electronic bass 2025'
+  ],
+  calm: [
+    'late night rnb 2025',
+    'ambient electronic 2025',
+    'dream pop 2025',
+    'chill indie 2025',
+    'melodic cloud 2025'
+  ]
+};
 
 /**
- * Smart Weighted 3-Pool «Моя волна» Engine v2 (25% Core / 45% Genre-Bridge / 30% Viral TikTok & SC Discovery):
- * - Pool 1 (25% Core): Top/followed artists + direct /related (capped so one artist never dominates!)
- * - Pool 2 (45% Genre-Bridge): OTHER artists in the EXACT same genre/scene via fan playlists + 2nd-hop /related + co-occurrence scoring
- * - Pool 3 (30% Viral TikTok & SC Discovery): Viral TikTok & SoundCloud hits strictly matching user's detected genre scene & language
- * - SoundCloud Reupload Shield: detects artist names inside BOTH `artist` and `title` (even without dash) + fuzzy song title dedup
- * - Hard diversity limits: max 2 tracks per artist across the whole 20-track wave, min distance 5 tracks, never 2 in a row
+ * High-Variety Dynamic «Моя волна» Engine v3:
+ * - Persistent cross-session history (remembers last 240 shown tracks + 90 titles + last wave artists)
+ *   so every restart or refresh generates a genuinely fresh, non-repeating queue!
+ * - True Fisher-Yates randomization + randomized SoundCloud API offsets + wide rotating seed artists
+ * - Real 0%..80% Diversity scaling: at 80% diversity, pulls deep multi-hop related + varied scene/mood queries
+ *   with strict 1-track-per-artist cap and zero deterministic popularity sorting.
  */
 export class WaveService {
   private db: NorziDatabase;
   private soundcloud: SoundCloudService;
   private ytdlp: YtDlpService;
+  private historyFile: string | null;
+  private history: WaveHistoryStore;
 
-  constructor(db: NorziDatabase, soundcloud: SoundCloudService, ytdlp: YtDlpService) {
+  constructor(db: NorziDatabase, soundcloud: SoundCloudService, ytdlp: YtDlpService, userDataDir?: string) {
     this.db = db;
     this.soundcloud = soundcloud;
     this.ytdlp = ytdlp;
+    this.historyFile = userDataDir ? path.join(userDataDir, 'wave-history.json') : null;
+    this.history = this.loadHistory();
+  }
+
+  private loadHistory(): WaveHistoryStore {
+    if (!this.historyFile) return { trackIds: [], titles: [], lastWaveArtists: [] };
+    try {
+      if (fs.existsSync(this.historyFile)) {
+        const parsed = JSON.parse(fs.readFileSync(this.historyFile, 'utf8'));
+        return {
+          trackIds: Array.isArray(parsed?.trackIds) ? parsed.trackIds.slice(-240) : [],
+          titles: Array.isArray(parsed?.titles) ? parsed.titles.slice(-90) : [],
+          lastWaveArtists: Array.isArray(parsed?.lastWaveArtists) ? parsed.lastWaveArtists.slice(-20) : []
+        };
+      }
+    } catch {
+      // ignore corrupted history
+    }
+    return { trackIds: [], titles: [], lastWaveArtists: [] };
+  }
+
+  private saveHistory(wave: DbTrack[], knownEntities: string[]): void {
+    if (!wave.length) return;
+    const nextIds = Array.from(new Set([...this.history.trackIds, ...wave.map((t) => t.id)])).slice(-240);
+    const waveTitles = wave.map((t) => getNormalizedSongTitle(t)).filter((s) => s.length >= 3);
+    const nextTitles = Array.from(new Set([...this.history.titles, ...waveTitles])).slice(-90);
+    const waveArtists = Array.from(
+      new Set(wave.flatMap((t) => extractArtistEntities(t, knownEntities)))
+    ).slice(0, 20);
+
+    this.history = {
+      trackIds: nextIds,
+      titles: nextTitles,
+      lastWaveArtists: waveArtists
+    };
+
+    if (!this.historyFile) return;
+    try {
+      fs.writeFileSync(this.historyFile, JSON.stringify(this.history), 'utf8');
+    } catch {
+      // ignore disk write errors
+    }
   }
 
   async generateWave(
@@ -180,7 +301,7 @@ export class WaveService {
     const divRatio = clampedDiversity / 80; // 0.0 .. 1.0
 
     const liked = this.db.getLikedTracks();
-    const recent = this.db.getRecentTracks(40);
+    const recent = this.db.getRecentTracks(60);
     const library = this.db.getAllTracks();
     const skippedIds = this.db.getRecentSkippedIds(80);
     const skippedArtists = this.db.getRecentSkippedArtists(50);
@@ -189,12 +310,18 @@ export class WaveService {
     const dislikedTokens = this.db.getDislikedTokens();
     const playedLast7Days = this.db.getPlayedTrackIdsSince(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-    const excluded = new Set<string>([
+    // Hard exclusions (user explicitly skipped/disliked/played or already in active queue)
+    const hardExcluded = new Set<string>([
       ...excludeIds,
       ...Array.from(skippedIds),
       ...Array.from(dislikedIds),
       ...Array.from(playedLast7Days)
     ]);
+
+    // Soft exclusions (tracks/titles already served in recent waves — strictly avoided unless pool runs dry)
+    const recentWaveTrackIds = new Set<string>(this.history.trackIds);
+    const recentWaveTitles = new Set<string>(this.history.titles);
+    const lastWaveArtistsSet = new Set<string>(this.history.lastWaveArtists);
 
     const isDislikedStyle = (t: DbTrack): boolean => {
       if (dislikedIds.has(t.id)) return true;
@@ -213,7 +340,6 @@ export class WaveService {
       new Set((followedArtists || []).map((a) => String(a || '').trim()).filter((a) => a.length >= 2))
     );
 
-    // Detect user's language profile from likes + recent plays (exact 1.4.85 behavior)
     const tasteSample = [...liked, ...recent];
     let ruCount = 0;
     for (const t of tasteSample) {
@@ -240,7 +366,7 @@ export class WaveService {
       if (norm) knownArtists.add(norm);
     }
 
-    // 1.4.85 artist scoring + gentle +4 boost for followed artists
+    // Build wide artist taste graph (up to 24 artists) with jitter + anti-repetition penalty for last wave
     const artistScores = new Map<string, number>();
     const addScore = (artist: string, weight: number) => {
       const clean = (artist || '').trim();
@@ -250,152 +376,227 @@ export class WaveService {
     };
 
     recent.forEach((t, idx) => {
-      const recencyBoost = Math.max(1, 5 - idx * 0.2);
-      addScore(t.artist, 4 + recencyBoost + Math.min(6, t.playCount * 1.2));
+      const recencyBoost = Math.max(1, 5 - idx * 0.15);
+      addScore(t.artist, 3.5 + recencyBoost + Math.min(5, t.playCount * 1.1));
     });
     liked.forEach((t) => addScore(t.artist, 5.5));
-    library.slice(0, 20).forEach((t) => addScore(t.artist, 1));
+    library.slice(0, 40).forEach((t) => addScore(t.artist, 1.5));
     cleanFollowed.forEach((fa) => {
       if (!dislikedArtists.has(fa.toLowerCase())) {
-        addScore(fa, 4);
+        addScore(fa, 5.0);
       }
     });
 
-    const topArtists = Array.from(artistScores.entries())
+    const rankedArtists = Array.from(artistScores.entries())
       .filter(([, score]) => score > 0)
       .sort((a, b) => b[1] - a[1])
       .map(([artist]) => artist)
-      .slice(0, 8);
+      .slice(0, 24);
 
+    // Rotate seeds every run! Mix top-tier + mid-tier + random followed artists with random weighting
+    const rotatedArtists = rankedArtists
+      .map((artist, idx) => {
+        const baseWeight = Math.max(0.25, 1.0 - idx * 0.035);
+        const repeatPenalty = lastWaveArtistsSet.has(normToken(artist)) ? 0.45 : 1.0;
+        return { artist, sortKey: Math.random() * baseWeight * repeatPenalty };
+      })
+      .sort((a, b) => b.sortKey - a.sortKey)
+      .map((x) => x.artist);
+
+    const topArtists = rankedArtists.slice(0, 8);
     const knownEntities = Array.from(
       new Set([
-        ...topArtists.map((a) => normToken(a)),
+        ...rankedArtists.map((a) => normToken(a)),
         ...cleanFollowed.map((a) => normToken(a)),
         ...Array.from(knownArtists)
       ])
     ).filter((k) => k.length >= 3);
 
-    // 1) CORE + FAN-PLAYLIST COLLABORATIVE FILTERING (exact 1.4.85 source logic — strictly anchored to user's taste!)
-    const scSeeds = [...liked, ...recent]
-      .filter((t) => t.sourceUrl && t.sourceUrl.includes('soundcloud.com'))
-      .sort(() => Math.random() - 0.5)
-      .slice(0, 4);
+    // Pick fresh random SoundCloud seed tracks from ALL likes + recent + library
+    const allScTracks = Array.from(
+      new Map(
+        [...liked, ...recent, ...library]
+          .filter((t) => t.sourceUrl && t.sourceUrl.includes('soundcloud.com'))
+          .map((t) => [t.id, t])
+      ).values()
+    );
+    const scSeeds = pickRandom(allScTracks, divRatio >= 0.5 ? 5 : 4);
 
-    const coreQueries =
-      topArtists.length > 0
-        ? topArtists.slice(0, 3)
+    const fallbackRu = shuffleArray(['ICEGERGERT', 'FRIENDLY THUG 52 NGG', 'Платина', 'OG Buda', 'Kai Angel', 'SALUKI', 'ROCKET', '9mice', 'MAYOT', 'GONE.Fludd']);
+    const fallbackEn = shuffleArray(['The Weeknd', 'Playboi Carti', 'Travis Scott', 'Frank Ocean', 'Don Toliver', 'SZA', 'Destroy Lonely', 'Ken Carson', 'Joji', 'Brent Faiyaz']);
+    const fallbackMixed = shuffleArray([...fallbackRu.slice(0, 5), ...fallbackEn.slice(0, 5)]);
+
+    const seedArtistsForRun =
+      rotatedArtists.length > 0
+        ? rotatedArtists.slice(0, 4)
         : preferRussianOnly
-          ? ['ICEGERGERT', 'FRIENDLY THUG 52 NGG', 'Платина']
+          ? fallbackRu.slice(0, 4)
           : preferEnglishOnly
-            ? ['The Weeknd', 'Playboi Carti', 'Travis Scott']
-            : ['ICEGERGERT', 'The Weeknd'];
+            ? fallbackEn.slice(0, 4)
+            : fallbackMixed.slice(0, 4);
+
+    // Randomized SoundCloud API offsets so every run pulls different slices of search & playlists!
+    const coreOffsetA = randomInt(0, 18);
+    const coreOffsetB = randomInt(0, 24);
+    const plOffsetA = randomInt(0, 12);
+    const plOffsetB = randomInt(0, 16);
 
     const [coreRelated, coreSearches, fanPlaylistLists] = await Promise.all([
-      Promise.all(scSeeds.map((s) => this.soundcloud.getRelatedTracks(s.sourceUrl!, 16).catch(() => []))),
-      Promise.all(coreQueries.slice(0, 2).map((q) => this.soundcloud.search(q, 10).catch(() => []))),
-      Promise.all(coreQueries.slice(0, 2).map((q) => this.soundcloud.searchPlaylists(q, 3).catch(() => [])))
+      Promise.all(scSeeds.map((s) => this.soundcloud.getRelatedTracks(s.sourceUrl!, 20).catch(() => []))),
+      Promise.all([
+        seedArtistsForRun[0] ? this.soundcloud.search(seedArtistsForRun[0], 14, coreOffsetA).catch(() => []) : Promise.resolve([]),
+        seedArtistsForRun[1] ? this.soundcloud.search(seedArtistsForRun[1], 14, coreOffsetB).catch(() => []) : Promise.resolve([])
+      ]),
+      Promise.all([
+        seedArtistsForRun[0] ? this.soundcloud.searchPlaylists(seedArtistsForRun[0], 8, plOffsetA).catch(() => []) : Promise.resolve([]),
+        seedArtistsForRun[2] || seedArtistsForRun[1]
+          ? this.soundcloud.searchPlaylists(seedArtistsForRun[2] || seedArtistsForRun[1], 8, plOffsetB).catch(() => [])
+          : Promise.resolve([])
+      ])
     ]);
 
-    const fanPlaylistIds = Array.from(
+    // Pick 4 RANDOM fan playlists (not always the first 3!)
+    const eligiblePlaylists = Array.from(
       new Set(
         fanPlaylistLists
           .flat()
-          .filter((pl) => pl.scPlaylistId && pl.trackCount >= 6)
+          .filter((pl) => pl.scPlaylistId && pl.trackCount >= 5)
           .map((pl) => pl.scPlaylistId!)
       )
-    ).slice(0, 3);
+    );
+    const fanPlaylistIds = pickRandom(eligiblePlaylists, 4);
 
     const fanTracksNested = await Promise.all(
       fanPlaylistIds.map((pid) => this.soundcloud.getAlbumTracks(pid).catch(() => []))
     );
-    const fanPool = fanTracksNested
-      .flat()
-      .filter((t) => isCleanWaveTrack(t) && matchesLanguage(t))
-      .sort(() => Math.random() - 0.5);
-
-    let corePool = [...coreRelated.flat(), ...coreSearches.flat()]
-      .filter((t) => isCleanWaveTrack(t) && matchesLanguage(t))
-      .sort(() => Math.random() - 0.5);
-
-    // 2) BRIDGES: Fan-playlist artists (different from user's top 2) + 2nd-hop /related
-    const topNormSet = new Set(topArtists.slice(0, divRatio >= 0.5 ? 3 : 2).map((a) => normToken(a)));
-    const bridgeSeeds = [...fanPool, ...corePool]
-      .filter((t) => t.sourceUrl && t.sourceUrl.includes('soundcloud.com'))
-      .slice(0, divRatio >= 0.5 ? 4 : 3);
-    const bridgeRelated = await Promise.all(
-      bridgeSeeds.map((s) => this.soundcloud.getRelatedTracks(s.sourceUrl!, 12).catch(() => []))
+    const fanPool = shuffleArray(
+      fanTracksNested.flat().filter((t) => isCleanWaveTrack(t) && matchesLanguage(t))
     );
-    const bridgePool = [...fanPool, ...bridgeRelated.flat()]
-      .filter((t) => {
+
+    let corePool = shuffleArray(
+      [...coreRelated.flat(), ...coreSearches.flat()].filter((t) => isCleanWaveTrack(t) && matchesLanguage(t))
+    );
+
+    // 2) BRIDGES: Fan-playlist artists + 2nd-hop /related from random non-top seeds
+    const topNormSet = new Set(topArtists.slice(0, divRatio >= 0.45 ? 4 : 2).map((a) => normToken(a)));
+    const bridgeCandidatesForHop = shuffleArray(
+      [...fanPool, ...corePool].filter(
+        (t) =>
+          t.sourceUrl &&
+          t.sourceUrl.includes('soundcloud.com') &&
+          !hardExcluded.has(t.id) &&
+          !recentWaveTrackIds.has(t.id)
+      )
+    );
+    // Pick seeds from DIFFERENT artists so 2nd-hop fans out widely
+    const bridgeSeeds: DbTrack[] = [];
+    const bridgeSeedArtists = new Set<string>();
+    for (const c of bridgeCandidatesForHop) {
+      const aNorm = normToken(c.artist);
+      if (aNorm && bridgeSeedArtists.has(aNorm)) continue;
+      if (aNorm) bridgeSeedArtists.add(aNorm);
+      bridgeSeeds.push(c);
+      if (bridgeSeeds.length >= (divRatio >= 0.5 ? 5 : 3)) break;
+    }
+
+    const bridgeRelated = await Promise.all(
+      bridgeSeeds.map((s) => this.soundcloud.getRelatedTracks(s.sourceUrl!, 16).catch(() => []))
+    );
+    const bridgePool = shuffleArray(
+      [...fanPool, ...bridgeRelated.flat()].filter((t) => {
         if (!isCleanWaveTrack(t) || !matchesLanguage(t)) return false;
         const ents = extractArtistEntities(t, knownEntities);
         return !ents.some((e) => topNormSet.has(e));
       })
-      .sort(() => Math.random() - 0.5);
+    );
 
-    // 3) DISCOVERY: 3rd-hop /related + anchor-artist TikTok viral (only fetched if diversity > 0)
-    const timeCtx = getTimeContextMultiplier(mood);
+    // 3) DISCOVERY: Deep 3rd-hop /related + rotating scene/mood queries with random offsets (NO deterministic popularity sort!)
     let discoveryPool: DbTrack[] = [];
     if (clampedDiversity > 0) {
-      const discoverySeeds = bridgePool
-        .filter((t) => t.sourceUrl && t.sourceUrl.includes('soundcloud.com'))
-        .slice(0, divRatio >= 0.5 ? 3 : 2);
-      const viralQuery =
-        topArtists[0]
-          ? `${topArtists[0]} tiktok`
-          : preferRussianOnly
-            ? 'тикток рэп хиты 2025'
-            : 'viral tiktok rap 2025';
-      const [discoveryRelated, viralSearch] = await Promise.all([
-        Promise.all(discoverySeeds.map((s) => this.soundcloud.getRelatedTracks(s.sourceUrl!, 12).catch(() => []))),
-        this.soundcloud.search(viralQuery, divRatio >= 0.5 ? 10 : 8).catch(() => [])
+      const discoverySeedCandidates = shuffleArray(
+        bridgePool.filter((t) => t.sourceUrl && t.sourceUrl.includes('soundcloud.com') && !recentWaveTrackIds.has(t.id))
+      );
+      const discoverySeeds: DbTrack[] = [];
+      const discSeedArtists = new Set<string>();
+      for (const c of discoverySeedCandidates) {
+        const aNorm = normToken(c.artist);
+        if (aNorm && discSeedArtists.has(aNorm)) continue;
+        if (aNorm) discSeedArtists.add(aNorm);
+        discoverySeeds.push(c);
+        if (discoverySeeds.length >= (divRatio >= 0.6 ? 5 : 3)) break;
+      }
+
+      const modDict = preferEnglishOnly ? DISCOVERY_MODIFIERS_EN[mood] : DISCOVERY_MODIFIERS_RU[mood];
+      const broadDict = preferEnglishOnly ? BROAD_DISCOVERY_QUERIES_EN[mood] : BROAD_DISCOVERY_QUERIES_RU[mood];
+      const pickedMods = pickRandom(modDict, 2);
+      const pickedBroad = pickRandom(broadDict, divRatio >= 0.6 ? 2 : 1);
+      const anchorA = pickRandom(seedArtistsForRun, 1)[0];
+      const anchorB = pickRandom(rotatedArtists.slice(1, 10), 1)[0] || seedArtistsForRun[1];
+
+      const discoveryQueries: string[] = [];
+      if (anchorA) discoveryQueries.push(`${anchorA} ${pickedMods[0]}`);
+      if (divRatio >= 0.45 && anchorB && pickedMods[1]) discoveryQueries.push(`${anchorB} ${pickedMods[1]}`);
+      discoveryQueries.push(...pickedBroad);
+
+      const [discoveryRelated, discoverySearches] = await Promise.all([
+        Promise.all(discoverySeeds.map((s) => this.soundcloud.getRelatedTracks(s.sourceUrl!, 16).catch(() => []))),
+        Promise.all(
+          discoveryQueries.slice(0, divRatio >= 0.6 ? 4 : 2).map((q) =>
+            this.soundcloud.search(q, 14, randomInt(0, 30)).catch(() => [])
+          )
+        )
       ]);
 
-      discoveryPool = [...discoveryRelated.flat(), ...viralSearch]
-        .filter((t) => {
+      // Optional YouTube discovery injection at high diversity for fresh non-SC tracks
+      let ytDiscovery: DbTrack[] = [];
+      if (divRatio >= 0.65 && pickedBroad[0]) {
+        ytDiscovery = await this.ytdlp.search(pickedBroad[0], 'youtube', 8).catch(() => []);
+      }
+
+      discoveryPool = shuffleArray(
+        [...discoveryRelated.flat(), ...discoverySearches.flat(), ...ytDiscovery].filter((t) => {
           if (!isCleanWaveTrack(t) || !matchesLanguage(t)) return false;
           const ents = extractArtistEntities(t, knownEntities);
           return !ents.some((e) => knownArtists.has(e));
         })
-        .sort((a, b) => {
-          if (timeCtx === 'energy' || timeCtx === 'morning' || divRatio >= 0.6) {
-            return (b.playbackCount || 0) - (a.playbackCount || 0);
-          }
-          return Math.random() - 0.5;
-        });
+      );
     }
 
-    if (corePool.length < 6 && coreQueries[0]) {
-      const ytCore = await this.ytdlp.search(coreQueries[0], 'youtube', 8).catch(() => []);
-      corePool = [...corePool, ...ytCore.filter((t) => isCleanWaveTrack(t) && matchesLanguage(t))];
+    if (corePool.length < 8 && seedArtistsForRun[0]) {
+      const ytCore = await this.ytdlp.search(seedArtistsForRun[0], 'youtube', 10).catch(() => []);
+      corePool = shuffleArray([...corePool, ...ytCore.filter((t) => isCleanWaveTrack(t) && matchesLanguage(t))]);
     }
 
     // Dynamic 20-track balance driven by user's Diversity slider (0% .. 80%)
-    // 0%  -> Core 16 / Bridge 4 / Discovery 0 (strictly your taste)
-    // 20% -> Core 12 / Bridge 6 / Discovery 2 (classic 1.4.85 balance)
-    // 50% -> Core 7  / Bridge 8 / Discovery 5 (fresh artists in your scene)
-    // 80% -> Core 4  / Bridge 9 / Discovery 7 (max diversity + TikTok/SC)
-    const discoveryTarget = clampedDiversity === 0 ? 0 : Math.round(divRatio * 7);
-    const bridgeTarget = Math.round(4 + divRatio * 5);
-    const coreTarget = Math.max(4, 20 - bridgeTarget - discoveryTarget);
+    // 0%  -> Core 15 / Bridge 5 / Discovery 0  (anchored to your artists, fresh tracks)
+    // 20% -> Core 9  / Bridge 7 / Discovery 4  (balanced daily mix)
+    // 50% -> Core 5  / Bridge 8 / Discovery 7  (mostly fresh artists in your vibe)
+    // 80% -> Core 2  / Bridge 7 / Discovery 11 (maximum exploration & brand new artists!)
+    const discoveryTarget = clampedDiversity === 0 ? 0 : Math.round(1 + divRatio * 10);
+    const bridgeTarget = Math.round(5 + Math.sin(divRatio * Math.PI) * 3 + divRatio * 2);
+    const coreTarget = Math.max(2, 20 - bridgeTarget - discoveryTarget);
 
-    // Reupload shield + smart anti-repeat
-    const seen = new Set<string>(excluded);
+    // Anti-repeat + reupload shield + strict per-artist cap
+    const seen = new Set<string>(hardExcluded);
     const seenTitles = new Set<string>();
     const wave: DbTrack[] = [];
     const waveEntityHistory: string[][] = [];
     const waveArtistCounts = new Map<string, number>();
     const dynamicSeenArtists = new Set<string>();
-    const deferred: DbTrack[] = [];
-    const strictDiversityMode = clampedDiversity >= 30;
+    const softDeferred: DbTrack[] = [];
+    const relaxedDeferred: DbTrack[] = [];
+    const maxTracksPerArtist = clampedDiversity >= 35 ? 1 : 2;
 
-    const canPlace = (item: DbTrack, relaxed = false): boolean => {
+    const canPlace = (item: DbTrack, mode: 'strict' | 'allowHistory' | 'relaxed'): boolean => {
       if (seen.has(item.id)) return false;
       if (!isCleanWaveTrack(item)) return false;
       if (isDislikedStyle(item)) return false;
 
+      if (mode === 'strict' && recentWaveTrackIds.has(item.id)) return false;
+
       const normTitle = getNormalizedSongTitle(item);
       if (isDuplicateSongTitle(normTitle, seenTitles)) return false;
+      if (mode === 'strict' && isDuplicateSongTitle(normTitle, recentWaveTitles)) return false;
 
       const ents = extractArtistEntities(item, knownEntities, dynamicSeenArtists);
       for (const e of ents) {
@@ -408,85 +609,94 @@ export class WaveService {
         if (ents.some((e) => prevEnts.includes(e))) return false;
       }
 
-      if (!relaxed && ents.length > 0) {
-        if (strictDiversityMode) {
-          const recentWindow = waveEntityHistory.slice(Math.max(0, n - 5));
-          for (const e of ents) {
-            for (const row of recentWindow) {
-              if (row.includes(e)) return false;
-            }
-            if ((waveArtistCounts.get(e) || 0) >= 2) return false;
+      // Keep the first 6 visible slots completely fresh from last wave's artists!
+      if (mode === 'strict' && n < 6 && ents.some((e) => lastWaveArtistsSet.has(e))) {
+        return false;
+      }
+
+      if (mode !== 'relaxed' && ents.length > 0) {
+        const minGap = clampedDiversity >= 35 ? 6 : 4;
+        const recentWindow = waveEntityHistory.slice(Math.max(0, n - minGap));
+        for (const e of ents) {
+          for (const row of recentWindow) {
+            if (row.includes(e)) return false;
           }
-        } else if (n >= 2) {
-          const recentWindow = waveEntityHistory.slice(Math.max(0, n - 10));
-          for (const e of ents) {
-            let countInWindow = 0;
-            for (const row of recentWindow) {
-              if (row.includes(e)) countInWindow++;
-            }
-            if (countInWindow >= 2) return false;
-          }
+          if ((waveArtistCounts.get(e) || 0) >= maxTracksPerArtist) return false;
         }
       }
 
       return true;
     };
 
-    const takeFrom = (pool: DbTrack[], count: number, relaxed = false) => {
+    const commitItem = (item: DbTrack) => {
+      seen.add(item.id);
+      const normTitle = getNormalizedSongTitle(item);
+      if (normTitle.length >= 3) seenTitles.add(normTitle);
+
+      const ents = extractArtistEntities(item, knownEntities, dynamicSeenArtists);
+      waveEntityHistory.push(ents);
+      for (const e of ents) {
+        waveArtistCounts.set(e, (waveArtistCounts.get(e) || 0) + 1);
+        if (e.length >= 3) dynamicSeenArtists.add(e);
+      }
+
+      const existing = this.db.getTrackById(item.id);
+      wave.push(existing ? { ...item, ...existing, popularity: item.popularity } : item);
+    };
+
+    const takeFrom = (pool: DbTrack[], count: number, mode: 'strict' | 'allowHistory' | 'relaxed') => {
       let added = 0;
       for (const item of pool) {
         if (added >= count || wave.length >= 20) break;
         if (seen.has(item.id)) continue;
-        if (!canPlace(item, relaxed)) {
-          if (!relaxed) deferred.push(item);
+        if (!canPlace(item, mode)) {
+          if (mode === 'strict') softDeferred.push(item);
+          else if (mode === 'allowHistory') relaxedDeferred.push(item);
           continue;
         }
-        seen.add(item.id);
-        const normTitle = getNormalizedSongTitle(item);
-        if (normTitle.length >= 3) seenTitles.add(normTitle);
-
-        const ents = extractArtistEntities(item, knownEntities, dynamicSeenArtists);
-        waveEntityHistory.push(ents);
-        for (const e of ents) {
-          waveArtistCounts.set(e, (waveArtistCounts.get(e) || 0) + 1);
-          if (e.length >= 3) dynamicSeenArtists.add(e);
-        }
-
-        const existing = this.db.getTrackById(item.id);
-        wave.push(existing ? { ...item, ...existing, popularity: item.popularity } : item);
+        commitItem(item);
         added++;
       }
     };
 
-    // Interleave Core / Bridge / Discovery smoothly across 4 rounds
+    // Randomize pool draw order each round so slot #1..#5 never follow a fixed template!
     let cRem = coreTarget;
     let bRem = bridgeTarget;
     let dRem = discoveryTarget;
-    for (let round = 0; round < 4 && wave.length < 20; round++) {
-      const roundsLeft = 4 - round;
-      const cTake = Math.ceil(cRem / roundsLeft);
-      const bTake = Math.ceil(bRem / roundsLeft);
-      const dTake = Math.ceil(dRem / roundsLeft);
-      if (cTake > 0) {
-        takeFrom(corePool, cTake);
-        cRem -= cTake;
-      }
-      if (bTake > 0) {
-        takeFrom(bridgePool, bTake);
-        bRem -= bTake;
-      }
-      if (dTake > 0) {
-        takeFrom(discoveryPool, dTake);
-        dRem -= dTake;
+    for (let round = 0; round < 5 && wave.length < 20; round++) {
+      const roundsLeft = 5 - round;
+      const buckets = shuffleArray([
+        { kind: 'core' as const, take: Math.ceil(cRem / roundsLeft) },
+        { kind: 'bridge' as const, take: Math.ceil(bRem / roundsLeft) },
+        { kind: 'discovery' as const, take: Math.ceil(dRem / roundsLeft) }
+      ]);
+      for (const b of buckets) {
+        if (b.take <= 0 || wave.length >= 20) continue;
+        if (b.kind === 'core') {
+          takeFrom(corePool, b.take, 'strict');
+          cRem = Math.max(0, cRem - b.take);
+        } else if (b.kind === 'bridge') {
+          takeFrom(bridgePool, b.take, 'strict');
+          bRem = Math.max(0, bRem - b.take);
+        } else {
+          takeFrom(discoveryPool, b.take, 'strict');
+          dRem = Math.max(0, dRem - b.take);
+        }
       }
     }
 
     if (wave.length < 20) {
-      takeFrom([...bridgePool, ...corePool, ...discoveryPool], 20 - wave.length, false);
+      takeFrom(shuffleArray([...discoveryPool, ...bridgePool, ...corePool]), 20 - wave.length, 'strict');
     }
     if (wave.length < 20) {
-      takeFrom([...deferred, ...bridgePool, ...corePool, ...discoveryPool], 20 - wave.length, true);
+      takeFrom(shuffleArray([...softDeferred, ...discoveryPool, ...bridgePool, ...corePool]), 20 - wave.length, 'allowHistory');
     }
+    if (wave.length < 20) {
+      takeFrom(shuffleArray([...relaxedDeferred, ...softDeferred]), 20 - wave.length, 'relaxed');
+    }
+
+    // Persist served wave so next launch / refresh NEVER repeats this queue!
+    this.saveHistory(wave, knownEntities);
 
     wave
       .filter((t) => t.sourceUrl && !t.localPath)
@@ -549,7 +759,6 @@ export class WaveService {
       if (!p) continue;
       const artistNorm = (p.name || '').trim().toLowerCase();
       if (!artistNorm || seenArtist.has(artistNorm)) continue;
-      // Pick at most 1 album per artist so artists NEVER repeat in "Альбомы для вас"!
       const bestAlbum = p.albums.find((alb) => !seenAlb.has(alb.id) && alb.tracks.length > 0);
       if (bestAlbum) {
         seenAlb.add(bestAlbum.id);
@@ -566,10 +775,7 @@ export class WaveService {
   }
 
   /**
-   * High-precision, diverse "Волна по треку" (Track Genre & Vibe Radio):
-   * Uses native SoundCloud /tracks/{id}/related (1st + 2nd hop across DIFFERENT artists)
-   * + strict seed-artist cap (max 1 extra track from seed artist, never back-to-back)
-   * so it plays diverse artists in the exact same genre & vibe!
+   * High-precision, diverse "Волна по треку" (Track Genre & Vibe Radio)
    */
   async generateWaveByTrack(seedTrack: DbTrack, excludeIds: string[] = []): Promise<DbTrack[]> {
     const excludeSet = new Set<string>([...excludeIds, seedTrack.id]);
@@ -609,7 +815,6 @@ export class WaveService {
       }
     };
 
-    // 1st hop: Native SoundCloud related tracks directly from the seed track
     if (scSeedId) {
       try {
         const rel1 = await this.soundcloud.getRelatedTracks(scSeedId, 36);
@@ -619,11 +824,9 @@ export class WaveService {
       }
     }
 
-    // 2nd hop: Pick up to 4 DIFFERENT non-seed artists from hop 1 and expand their related tracks
-    // This guarantees rich same-genre artist diversity instead of repeating the seed artist!
     const hop2Seeds: DbTrack[] = [];
     const hop2SeenArtists = new Set<string>();
-    for (const t of otherArtistPool) {
+    for (const t of shuffleArray(otherArtistPool)) {
       if (!t.id.startsWith('sc_')) continue;
       const aNorm = normToken(t.artist);
       if (!aNorm || hop2SeenArtists.has(aNorm)) continue;
@@ -639,31 +842,19 @@ export class WaveService {
       for (const arr of hop2Arrays) pushToPools(arr);
     }
 
-    // Fallback genre/vibe expansion if SoundCloud related returned too few different artists
     if (otherArtistPool.length < 12) {
       const vibeQueries: string[] = [];
       if (seedTrack.title) vibeQueries.push(`${seedTrack.title} ${seedIsRu ? 'русский' : ''}`.trim());
       if (seedTrack.artist) vibeQueries.push(`${seedTrack.artist} similar`);
       const extras = await Promise.all(
-        vibeQueries.map((q) => this.soundcloud.search(q, 14).catch(() => []))
+        vibeQueries.map((q) => this.soundcloud.search(q, 14, randomInt(0, 12)).catch(() => []))
       );
       for (const arr of extras) pushToPools(arr);
     }
 
-    // Shuffle otherArtistPool lightly for freshness while preserving top relevance
-    const shuffleChunk = (arr: DbTrack[]) => {
-      const copy = [...arr];
-      for (let i = copy.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [copy[i], copy[j]] = [copy[j], copy[i]];
-      }
-      return copy;
-    };
-
     const orderedCandidates: DbTrack[] = [
-      ...shuffleChunk(otherArtistPool.slice(0, 14)),
-      ...shuffleChunk(otherArtistPool.slice(14)),
-      ...sameArtistPool.slice(0, 2)
+      ...shuffleArray(otherArtistPool),
+      ...shuffleArray(sameArtistPool).slice(0, 2)
     ];
 
     const result: DbTrack[] = [];
@@ -684,18 +875,15 @@ export class WaveService {
       if (strictLang && isRussianTrack(t) !== seedIsRu) return false;
 
       const entities = extractArtistEntities(t, []);
-      // Never allow same artist back-to-back
       if (entities.some((e) => lastArtistEnts.has(e))) return false;
 
-      // Hard cap: at most 1 extra track by the seed artist in the whole wave (and never in the first 3 tracks)
       const isSeed = entities.some((e) => seedEntities.has(e));
       if (isSeed) {
         if (seedArtistUsed >= 1 || result.length < 3) return false;
       }
 
-      // Cap any other artist to max 2 tracks in the wave
       for (const ent of entities) {
-        if ((artistCount.get(ent) || 0) >= 2) return false;
+        if ((artistCount.get(ent) || 0) >= 1) return false;
       }
 
       seenIds.add(t.id);
@@ -709,13 +897,11 @@ export class WaveService {
       return true;
     };
 
-    // Pass 1: Strict language match (diverse artists in exact genre/vibe)
     for (const t of orderedCandidates) {
       if (result.length >= 24) break;
       acceptTrack(t, true);
     }
 
-    // Pass 2: Relax language only if fewer than 12 tracks found
     if (result.length < 12) {
       for (const t of orderedCandidates) {
         if (result.length >= 20) break;

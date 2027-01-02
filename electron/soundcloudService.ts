@@ -423,13 +423,14 @@ export class SoundCloudService {
     };
   }
 
-  async search(query: string, limit = 15): Promise<DbTrack[]> {
+  async search(query: string, limit = 15, offset = 0): Promise<DbTrack[]> {
     const cid = await this.ensureClientId();
     if (!cid) throw new Error('SoundCloud client_id unavailable');
 
     // Fetch extra items so we can drop 30s Go+ snippets in favor of full unofficial uploads
     const fetchLimit = Math.min(30, limit + 10);
-    const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${fetchLimit}`;
+    const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+    const url = `https://api-v2.soundcloud.com/search/tracks?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${fetchLimit}${safeOffset > 0 ? `&offset=${safeOffset}` : ''}`;
     const res = await this.scFetch(url, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
       signal: AbortSignal.timeout(5000)
@@ -549,11 +550,12 @@ export class SoundCloudService {
     }
   }
 
-  async searchPlaylists(query: string, limit = 8): Promise<ArtistAlbum[]> {
+  async searchPlaylists(query: string, limit = 8, offset = 0): Promise<ArtistAlbum[]> {
     const cid = await this.ensureClientId();
     if (!cid || !query.trim()) return [];
     try {
-      const url = `https://api-v2.soundcloud.com/search/playlists_without_albums?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${limit}`;
+      const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+      const url = `https://api-v2.soundcloud.com/search/playlists_without_albums?q=${encodeURIComponent(query.trim())}&client_id=${cid}&limit=${limit}${safeOffset > 0 ? `&offset=${safeOffset}` : ''}`;
       const res = await this.scFetch(url, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' },
         signal: AbortSignal.timeout(4500)

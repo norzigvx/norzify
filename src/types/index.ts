@@ -394,6 +394,7 @@ export interface NorziAPI {
   onMiniWidgetState: (cb: (state: any) => void) => () => void;
   sendMiniWidgetCommand: (cmd: 'prev' | 'toggle' | 'next' | 'close') => void;
   onMiniWidgetCommand: (cb: (cmd: 'prev' | 'toggle' | 'next' | 'close') => void) => () => void;
+  trayAction: (action: 'open' | 'quit' | 'prev' | 'toggle' | 'next' | 'close') => void;
   setAutoCacheOnExit: (enabled: boolean) => void;
   setGameMode: (enabled: boolean) => void;
   getHomeRecommendations: () => Promise<HomeRecommendations>;

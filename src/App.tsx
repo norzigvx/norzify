@@ -47,6 +47,7 @@ const ImmersiveMode = lazy(() => import('./components/ImmersiveMode').then((m) =
 const AmbientScreensaver = lazy(() => import('./components/AmbientScreensaver').then((m) => ({ default: m.AmbientScreensaver })));
 const LuffyEasterEgg = lazy(() => import('./components/LuffyEasterEgg').then((m) => ({ default: m.LuffyEasterEgg })));
 const MiniWidgetView = lazy(() => import('./components/MiniWidgetView').then((m) => ({ default: m.MiniWidgetView })));
+const TrayPopupView = lazy(() => import('./components/TrayPopupView').then((m) => ({ default: m.TrayPopupView })));
 
 class ViewErrorBoundary extends React.Component<
   { viewKey: string; children: React.ReactNode },
@@ -97,6 +98,14 @@ export const App: React.FC = () => {
     return (
       <Suspense fallback={null}>
         <MiniWidgetView />
+      </Suspense>
+    );
+  }
+  if (typeof window !== 'undefined' && window.location.hash === '#tray-popup') {
+    document.getElementById('boot-splash')?.remove();
+    return (
+      <Suspense fallback={null}>
+        <TrayPopupView />
       </Suspense>
     );
   }
@@ -652,12 +661,16 @@ export const App: React.FC = () => {
       const s = usePlayerStore.getState();
       window.norzi?.sendMiniWidgetState({
         title: s.currentTrack?.title || 'Norzify',
-        artist: s.currentTrack?.artist || 'Выберите трек',
+        artist: s.currentTrack?.artist || 'Нет активного трека',
         coverUrl: s.currentTrack?.coverUrl || null,
+        hasTrack: Boolean(s.currentTrack),
         isPlaying: s.isPlaying,
         bloomColor: s.coverBloomColor || 'rgb(148, 163, 255)',
         currentTime: s.currentTime || 0,
-        duration: s.duration || s.currentTrack?.duration || 0
+        duration: s.duration || s.currentTrack?.duration || 0,
+        theme: s.settings.theme,
+        noBloom: isNoBloomTheme(s.settings.theme),
+        isLight: isLightThemeId(s.settings.theme)
       });
     };
     pushState(true);
@@ -665,7 +678,8 @@ export const App: React.FC = () => {
       const importantChange =
         next.currentTrack?.id !== prev.currentTrack?.id ||
         next.isPlaying !== prev.isPlaying ||
-        next.coverBloomColor !== prev.coverBloomColor;
+        next.coverBloomColor !== prev.coverBloomColor ||
+        next.settings.theme !== prev.settings.theme;
       if (importantChange) {
         pushState(true);
       } else if (Math.abs((next.currentTime || 0) - (prev.currentTime || 0)) >= 0.8) {
