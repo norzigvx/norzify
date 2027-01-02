@@ -286,7 +286,8 @@ export const App: React.FC = () => {
   useEffect(() => {
     const htmlSplash = document.getElementById('boot-splash');
     if (htmlSplash) htmlSplash.remove();
-    const t = setTimeout(() => setMinSplashDone(true), 650);
+    const minMs = settings.animSpeed === 'off' ? 450 : 2450;
+    const t = setTimeout(() => setMinSplashDone(true), minMs);
     return () => clearTimeout(t);
   }, []);
 
